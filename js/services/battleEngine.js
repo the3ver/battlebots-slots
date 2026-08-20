@@ -1,0 +1,481 @@
+/**
+ * Battle Engine Service for Battlebots-Slots
+ * Pure logic for calculations, opponent generation, and combat resolutions
+ */
+import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
+import { ALL_PARTS } from '../data/parts.js';
+import { uuid } from '../utils/helpers.js';
+
+export function getRobotPower(robot) {
+    if (!robot) return 0;
+    return Object.values(robot).reduce((sum, item) => sum + (item ? (item.cost || 0) : 0), 0);
+}
+
+export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.random) {
+    const playerPower = getRobotPower(playerRobot);
+    const opponent = {
+        'L-Arm': null,
+        'R-Arm': null,
+        'Rumpf': null,
+        'Beine': null,
+        'Energie': null,
+    };
+
+    // 1. Zähle die vom Spieler ausgerüsteten Slots & Waffen
+    const playerSlots = Object.keys(playerRobot || {}).filter(s => playerRobot[s] !== null);
+    const playerWeaponCount = (playerRobot?.['L-Arm'] ? 1 : 0) + (playerRobot?.['R-Arm'] ? 1 : 0);
+    const playerHasLegs = !!playerRobot?.['Beine'];
+    const playerHasEnergy = !!playerRobot?.['Energie'];
+
+    // 2. Ziel-Budget: 85% bis 115% des Spielerwerts (in gleicher Liga/Klasse)
+    const powerMultiplier = 0.85 + rng() * 0.3; // 0.85 - 1.15
+    const targetPower = Math.max(20, Math.round(playerPower * powerMultiplier));
+    let remainingBudget = targetPower;
+    let currentPower = 0;
+
+    // 3. Bestimme die Slots, die der Gegner belegen soll
+    const slotsToFill = ['Rumpf', 'L-Arm'];
+
+    // Zweite Waffe nur, wenn der Spieler auch 2 Waffen führt und das Budget ausreicht
+    if (playerWeaponCount >= 2 && remainingBudget >= 60) {
+        slotsToFill.push('R-Arm');
+    }
+
+    // Beine spiegeln
+    if (playerHasLegs || playerSlots.length >= 3) {
+        slotsToFill.push('Beine');
+    }
+
+    // Energie-Kern spiegeln
+    if (playerHasEnergy || playerSlots.length >= 4) {
+        slotsToFill.push('Energie');
+    }
+
+    // Höchste Rarity-Stufe ermitteln, die der Spieler besitzt
+    const rarityRanks = { gewöhnlich: 1, selten: 2, super_selten: 3, episch: 4, legendär: 5 };
+    const maxPlayerRarityRank = Object.values(playerRobot || {}).reduce((max, part) => {
+        if (!part) return max;
+        return Math.max(max, rarityRanks[part.rarity] || 1);
+    }, 1);
+
+    // 4. Teile für jeden Slot auswählen, die ins Budget und die Rarity-Klasse passen
+    for (let i = 0; i < slotsToFill.length; i++) {
+        const slot = slotsToFill[i];
+        const partType = (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
+        const slotsRemaining = slotsToFill.length - i;
+        const idealSlotBudget = Math.max(15, Math.round(remainingBudget / slotsRemaining));
+        const maxCostForThisSlot = Math.max(15, remainingBudget - (slotsRemaining - 1) * 10);
+
+        // Kandidaten filtern
+        let candidates = allParts.filter(p =>
+            p.slot === partType &&
+            p.type !== 'Werkzeug' &&
+            p.cost <= maxCostForThisSlot &&
+            (rarityRanks[p.rarity] || 1) <= maxPlayerRarityRank + 1
+        );
+
+        // Fallback: Wenn keine Kandidaten im Budget, nimm das günstigste Teil des Typs
+        if (candidates.length === 0) {
+            const allOfSlot = allParts.filter(p => p.slot === partType && p.type !== 'Werkzeug');
+            if (allOfSlot.length > 0) {
+                const cheapest = allOfSlot.reduce((min, p) => p.cost < min.cost ? p : min, allOfSlot[0]);
+                candidates = [cheapest];
+            }
+        }
+
+        if (candidates.length > 0) {
+            // Sortiere nach Nähe zum idealen Slot-Budget
+            candidates.sort((a, b) => Math.abs(a.cost - idealSlotBudget) - Math.abs(b.cost - idealSlotBudget));
+            const pickIndex = Math.floor(rng() * Math.min(2, candidates.length));
+            const chosen = candidates[pickIndex];
+
+            opponent[slot] = {
+                ...chosen,
+                instanceId: uuid(),
+                currentHP: chosen.stats?.hp || 50
+            };
+            currentPower += chosen.cost;
+            remainingBudget = Math.max(0, targetPower - currentPower);
+        }
+    }
+
+    return opponent;
+}
+
+export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) {
+    const playerBattleParts = JSON.parse(JSON.stringify(playerRobot));
+    const opponentBattleParts = JSON.parse(JSON.stringify(opponentRobot));
+
+    playerBattleParts.lastStandUsed = false;
+    opponentBattleParts.lastStandUsed = false;
+    playerBattleParts.dashUntil = 0;
+    opponentBattleParts.dashUntil = 0;
+
+    // 1. Passive Antriebs-Boni (Speed / Tempo) anwenden -> senkt Waffen-Abklingzeit
+    const playerLegs = playerBattleParts['Beine'];
+    if (playerLegs && playerLegs.stats?.speed) {
+        const speedMultiplier = Math.max(0.5, 1 - playerLegs.stats.speed);
+        Object.values(playerBattleParts).forEach(weapon => {
+            if (weapon?.type === 'Waffe' && weapon.stats?.cooldown) {
+                weapon.stats.cooldown = Math.max(200, Math.round(weapon.stats.cooldown * speedMultiplier));
+            }
+        });
+    }
+
+    const opponentLegs = opponentBattleParts['Beine'];
+    if (opponentLegs && opponentLegs.stats?.speed) {
+        const speedMultiplier = Math.max(0.5, 1 - opponentLegs.stats.speed);
+        Object.values(opponentBattleParts).forEach(weapon => {
+            if (weapon?.type === 'Waffe' && weapon.stats?.cooldown) {
+                weapon.stats.cooldown = Math.max(200, Math.round(weapon.stats.cooldown * speedMultiplier));
+            }
+        });
+    }
+
+    // 2. Cooldown-Reduktionseffekte (z. B. aus Energiekernen)
+    Object.values(playerBattleParts).forEach(part => {
+        if (part?.special?.effect === 'cooldown_reduction') {
+            Object.values(playerBattleParts).forEach(weapon => {
+                if (weapon?.type === 'Waffe' && weapon.stats) {
+                    weapon.stats.cooldown = Math.max(200, weapon.stats.cooldown - part.special.value);
+                }
+            });
+        }
+    });
+
+    Object.values(opponentBattleParts).forEach(part => {
+        if (part?.special?.effect === 'cooldown_reduction') {
+            Object.values(opponentBattleParts).forEach(weapon => {
+                if (weapon?.type === 'Waffe' && weapon.stats) {
+                    weapon.stats.cooldown = Math.max(200, weapon.stats.cooldown - part.special.value);
+                }
+            });
+        }
+    });
+
+    const playerEnergyCore = Object.values(playerBattleParts).find(p => p?.slot === 'Energie');
+    let playerMaxEnergy = BASE_ENERGY_MAX + (playerEnergyCore?.stats?.maxEnergy || 0);
+    const playerEnergyRegen = BASE_ENERGY_REGEN + (playerEnergyCore?.stats?.energyGen || 0);
+    let playerCurrentEnergy = playerMaxEnergy;
+
+    const opponentEnergyCore = Object.values(opponentBattleParts).find(p => p?.slot === 'Energie');
+    let opponentMaxEnergy = BASE_ENERGY_MAX + (opponentEnergyCore?.stats?.maxEnergy || 0);
+    const opponentEnergyRegen = BASE_ENERGY_REGEN + (opponentEnergyCore?.stats?.energyGen || 0);
+    let opponentCurrentEnergy = opponentMaxEnergy;
+
+    // Initial Boost Effekte
+    const playerBoost = Object.values(playerBattleParts).find(p => p?.special?.effect === 'initial_boost');
+    if (playerBoost) playerCurrentEnergy *= playerBoost.special.value;
+
+    const opponentBoost = Object.values(opponentBattleParts).find(p => p?.special?.effect === 'initial_boost');
+    if (opponentBoost) opponentCurrentEnergy *= opponentBoost.special.value;
+
+    const playerStartHP = Object.values(playerRobot).reduce((sum, p) => sum + (p ? (p.currentHP || 0) : 0), 0);
+
+    const playerCooldowns = {};
+    const opponentCooldowns = {};
+    const lastPlayerAttack = {};
+    const lastOpponentAttack = {};
+
+    Object.entries(playerBattleParts).forEach(([slot, item]) => {
+        if (item && item.type === 'Waffe') {
+            playerCooldowns[slot] = 0;
+            lastPlayerAttack[slot] = 0;
+        }
+    });
+
+    Object.entries(opponentBattleParts).forEach(([slot, item]) => {
+        if (item && item.type === 'Waffe') {
+            opponentCooldowns[slot] = 0;
+            lastOpponentAttack[slot] = (item.stats?.cooldown || 2000) * rng();
+        }
+    });
+
+    return {
+        active: true,
+        playerBattleParts,
+        opponentBattleParts,
+        playerMaxEnergy,
+        playerEnergyRegen,
+        playerCurrentEnergy,
+        opponentMaxEnergy,
+        opponentEnergyRegen,
+        opponentCurrentEnergy,
+        playerStartHP,
+        playerCooldowns,
+        opponentCooldowns,
+        lastPlayerAttack,
+        lastOpponentAttack,
+        playerDashCooldown: 0,
+        lastPlayerDash: 0,
+        opponentDashCooldown: 0,
+        lastOpponentDash: 0,
+        lastFrameTime: (typeof performance !== 'undefined' ? performance.now() : 0)
+    };
+}
+
+export function performDash(battleState, isPlayer = true, energyCost = 8, cooldown = 5000, duration = 1200, timestamp = (typeof performance !== 'undefined' ? performance.now() : 0)) {
+    const parts = isPlayer ? battleState.playerBattleParts : battleState.opponentBattleParts;
+    const legs = parts?.['Beine'];
+    if (!legs || (typeof legs.currentHP === 'number' && legs.currentHP <= 0)) {
+        return { success: false, error: 'Keine funktionierenden Beine vorhanden' };
+    }
+
+    const currentEnergy = isPlayer ? battleState.playerCurrentEnergy : battleState.opponentCurrentEnergy;
+    if (currentEnergy < energyCost) {
+        return { success: false, error: 'Nicht genug Energie für Ausweich-Dash' };
+    }
+
+    const lastDash = isPlayer ? (battleState.lastPlayerDash || 0) : (battleState.lastOpponentDash || 0);
+    const elapsed = timestamp - lastDash;
+    if (elapsed < cooldown && lastDash > 0) {
+        return { success: false, error: 'Dash ist noch in Abklingzeit' };
+    }
+
+    if (isPlayer) {
+        battleState.playerCurrentEnergy -= energyCost;
+        battleState.lastPlayerDash = timestamp;
+        battleState.playerDashCooldown = cooldown;
+    } else {
+        battleState.opponentCurrentEnergy -= energyCost;
+        battleState.lastOpponentDash = timestamp;
+        battleState.opponentDashCooldown = cooldown;
+    }
+
+    parts.dashUntil = timestamp + duration;
+    return { success: true, legs, duration };
+}
+
+export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState = null, defenderEnergyState = null, rng = Math.random, timestamp = (typeof performance !== 'undefined' ? performance.now() : 0)) {
+    const events = [];
+    const weapon = attackerParts[weaponSlot];
+    if (!weapon || !weapon.stats) {
+        return { events, success: false };
+    }
+
+    // 1. Ausweich-Prüfung (Aktiv Dash oder Passiver Dodge)
+    const isDashing = defenderParts.dashUntil && timestamp < defenderParts.dashUntil;
+
+    const defLegs = defenderParts['Beine'];
+    const passiveDodge = (defLegs && defLegs.currentHP > 0 && typeof defLegs.stats?.dodge === 'number') ? defLegs.stats.dodge : 0;
+
+    const dodgePart = Object.values(defenderParts).find(p => p?.special?.effect === 'dodge_chance');
+    const specialDodge = (dodgePart && dodgePart.currentHP > 0) ? (dodgePart.special.value || 0) : 0;
+
+    const totalDodgeChance = passiveDodge + specialDodge;
+
+    if (isDashing || (totalDodgeChance > 0 && rng() < totalDodgeChance)) {
+        const torso = Object.values(defenderParts).find(p => p?.slot === 'Rumpf') || Object.values(defenderParts).find(p => p);
+        if (torso) {
+            events.push({ 
+                type: 'dodge', 
+                targetInstanceId: torso.instanceId, 
+                text: isDashing ? 'DASH!' : 'Ausgewichen!' 
+            });
+        }
+        return { events, success: true, dodged: true, isDashing };
+    }
+
+    // 2. Ziel ermitteln
+    const targetableParts = Object.values(defenderParts).filter(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    if (targetableParts.length === 0) {
+        return { events, success: false };
+    }
+
+    const targetIndex = Math.floor(rng() * targetableParts.length);
+    const target = targetableParts[targetIndex];
+
+    // 3. Basisschaden berechnen (80% - 120%)
+    let damage = Math.round(weapon.stats.damage * (0.8 + rng() * 0.4));
+
+    // Rüstungsdurchdringung (armor_pierce)
+    if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
+        damage = Math.round(damage * weapon.special.value);
+    }
+
+    // Rampage: Schaden skaliert mit fehlenden HP des Angreifers
+    if (weapon.special?.effect === 'rampage') {
+        const attackerTorso = Object.values(attackerParts).find(p => p?.slot === 'Rumpf');
+        if (attackerTorso && attackerTorso.stats?.hp) {
+            const missingHpPercent = 1 - (attackerTorso.currentHP / attackerTorso.stats.hp);
+            const damageMultiplier = 1 + (missingHpPercent * (weapon.special.value - 1));
+            damage = Math.round(damage * damageMultiplier);
+        }
+    }
+
+    // 4. Schadensreflexion (damage_reflect)
+    const reflectPart = Object.values(defenderParts).find(p => p?.special?.effect === 'damage_reflect');
+    if (reflectPart && reflectPart.currentHP > 0) {
+        const reflectDamage = Math.round(damage * reflectPart.special.value);
+        const attackerTorso = Object.values(attackerParts).find(p => p?.slot === 'Rumpf');
+        if (attackerTorso && reflectDamage > 0) {
+            attackerTorso.currentHP = Math.max(0, attackerTorso.currentHP - reflectDamage);
+            events.push({
+                type: 'reflect',
+                targetInstanceId: attackerTorso.instanceId,
+                damage: reflectDamage
+            });
+        }
+    }
+
+    // 5. Schaden zufügen
+    target.currentHP -= damage;
+
+    // Letztes Gefecht (last_stand)
+    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !defenderParts.lastStandUsed) {
+        target.currentHP = 1;
+        defenderParts.lastStandUsed = true;
+        events.push({
+            type: 'last_stand',
+            targetInstanceId: target.instanceId,
+            text: 'Überlebt!'
+        });
+    } else {
+        events.push({
+            type: 'damage',
+            targetInstanceId: target.instanceId,
+            damage
+        });
+    }
+
+    if (target.currentHP <= 0) {
+        target.currentHP = 0;
+    }
+
+    // 6. Lebensraub (lifesteal)
+    if (weapon.special?.effect === 'lifesteal') {
+        const healAmount = Math.round(damage * weapon.special.value);
+        const torso = Object.values(attackerParts).find(p => p?.slot === 'Rumpf');
+        if (torso && torso.stats?.hp) {
+            torso.currentHP = Math.min(torso.stats.hp, torso.currentHP + healAmount);
+            events.push({
+                type: 'heal',
+                targetInstanceId: torso.instanceId,
+                healAmount,
+                text: `+${healAmount}`
+            });
+        }
+    }
+
+    // 7. Energie-Absaugung (energy_drain)
+    if (weapon.special?.effect === 'energy_drain') {
+        const drainAmount = weapon.special.value;
+        if (defenderEnergyState) {
+            defenderEnergyState.currentEnergy = Math.max(0, defenderEnergyState.currentEnergy - drainAmount);
+        }
+        if (attackerEnergyState) {
+            attackerEnergyState.currentEnergy = Math.min(attackerEnergyState.maxEnergy, attackerEnergyState.currentEnergy + drainAmount);
+        }
+        events.push({
+            type: 'energy_drain',
+            drainAmount
+        });
+    }
+
+    // 8. Cooldown Haste (cooldown_haste)
+    const hastePart = Object.values(defenderParts).find(p => p?.special?.effect === 'cooldown_haste');
+    if (hastePart && hastePart.currentHP > 0 && defenderParts.lastAttackTimers) {
+        Object.keys(defenderParts.lastAttackTimers).forEach(slot => {
+            defenderParts.lastAttackTimers[slot] -= hastePart.special.value;
+        });
+    }
+
+    return { events, success: true, target, damage };
+}
+
+export function updateCombatTick(battleState, deltaTime) {
+    const playerEnergyCore = Object.values(battleState.playerBattleParts).find(p => p?.slot === 'Energie');
+    const opponentEnergyCore = Object.values(battleState.opponentBattleParts).find(p => p?.slot === 'Energie');
+
+    const playerCoreActive = playerEnergyCore && playerEnergyCore.currentHP > 0;
+    const opponentCoreActive = opponentEnergyCore && opponentEnergyCore.currentHP > 0;
+
+    battleState.playerMaxEnergy = BASE_ENERGY_MAX + (playerCoreActive ? (playerEnergyCore.stats?.maxEnergy || 0) : 0);
+    battleState.playerEnergyRegen = BASE_ENERGY_REGEN + (playerCoreActive ? (playerEnergyCore.stats?.energyGen || 0) : 0);
+
+    battleState.opponentMaxEnergy = BASE_ENERGY_MAX + (opponentCoreActive ? (opponentEnergyCore.stats?.maxEnergy || 0) : 0);
+    battleState.opponentEnergyRegen = BASE_ENERGY_REGEN + (opponentCoreActive ? (opponentEnergyCore.stats?.energyGen || 0) : 0);
+
+    battleState.playerCurrentEnergy = Math.min(
+        battleState.playerMaxEnergy,
+        battleState.playerCurrentEnergy + battleState.playerEnergyRegen * deltaTime
+    );
+    battleState.opponentCurrentEnergy = Math.min(
+        battleState.opponentMaxEnergy,
+        battleState.opponentCurrentEnergy + battleState.opponentEnergyRegen * deltaTime
+    );
+
+    // Frame-basierte Effekte (shield_recharge, self_repair)
+    const applyTickEffects = (parts, currentEnergy) => {
+        Object.values(parts).forEach(part => {
+            if (!part || !part.stats || typeof part.currentHP !== 'number' || part.currentHP <= 0) return;
+
+            if (part.special?.effect === 'shield_recharge' && currentEnergy > 0) {
+                part.currentHP = Math.min(part.stats.hp, part.currentHP + part.special.value * deltaTime);
+            }
+            if (part.special?.effect === 'self_repair') {
+                Object.values(parts).forEach(p_to_repair => {
+                    if (p_to_repair && p_to_repair.stats && typeof p_to_repair.currentHP === 'number' && p_to_repair.currentHP > 0) {
+                        p_to_repair.currentHP = Math.min(p_to_repair.stats.hp, p_to_repair.currentHP + part.special.value * deltaTime);
+                    }
+                });
+            }
+        });
+    };
+
+    applyTickEffects(battleState.playerBattleParts, battleState.playerCurrentEnergy);
+    applyTickEffects(battleState.opponentBattleParts, battleState.opponentCurrentEnergy);
+}
+
+export function checkEndCondition(playerParts, opponentParts) {
+    if (!playerParts || !opponentParts) return null;
+
+    const isPlayerAlive = Object.values(playerParts).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    const isOpponentAlive = Object.values(opponentParts).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+
+    // 1. Roboter komplett zerstört
+    if (!isPlayerAlive) return 'loss';
+    if (!isOpponentAlive) return 'win';
+
+    // 2. Waffen-Verfügbarkeit prüfen (T.K.O. / Wehrlosigkeit)
+    const playerHasWeapon = Object.values(playerParts).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
+    const opponentHasWeapon = Object.values(opponentParts).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
+
+    // Beide ohne Waffen -> Unentschieden
+    if (!playerHasWeapon && !opponentHasWeapon) return 'draw';
+
+    // Gegner ohne Waffen -> Sofortiges T.K.O. / Sieg für den Spieler!
+    if (!opponentHasWeapon) return 'win_tko';
+
+    // Spieler ohne Waffen -> Niederlage durch Entwaffnung
+    if (!playerHasWeapon) return 'loss_tko';
+
+    return null;
+}
+
+export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP) {
+    let baseReward = 0;
+    let bonusReward = 0;
+
+    const opponentPower = getRobotPower(opponent);
+
+    if (result === 'win' || result === 'win_tko') {
+        baseReward = 50 + Math.round(opponentPower * 0.2);
+        const hpLost = Math.max(0, playerStartHP - playerCurrentHP);
+        const hpLostPercentage = playerStartHP > 0 ? (hpLost / playerStartHP) : 0;
+        bonusReward = Math.max(0, Math.round(baseReward * (1 - hpLostPercentage)));
+    } else if (result === 'draw') {
+        baseReward = 25;
+        bonusReward = 0;
+    } else { // 'loss', 'loss_tko', 'surrender'
+        baseReward = 10;
+        bonusReward = 0;
+    }
+
+    return {
+        result,
+        baseReward,
+        bonusReward,
+        totalReward: baseReward + bonusReward
+    };
+}

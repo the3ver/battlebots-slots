@@ -3,101 +3,199 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Battlebots mit Slots</title>
+    <title>Battlebots mit Slots | Tactical Mech Battler</title>
     <!-- TailwindCSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Roboto Mono -->
-    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@500;600;700&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- Custom Styles -->
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="bg-gray-900">
+<body class="bg-gray-950 text-gray-100">
 
-<div class="game-container min-h-screen p-4 md:p-8">
-    <!-- Header / Status Bar -->
-    <header class="flex flex-wrap justify-between items-center mb-6 p-4 rounded-lg bg-gray-800 border border-gray-600">
-        <h1 class="text-2xl md:text-3xl font-bold text-emerald-400">Battlebots mit Slots</h1>
-        <div class="flex items-center space-x-4">
-            <div class="text-lg md:text-xl font-semibold">
-                Credits: <span id="player-credits" class="text-yellow-400">100</span>
+<div class="game-container px-3 py-3 md:px-6 md:py-4">
+    <!-- Header / HUD Status Bar with Integrated Navigation -->
+    <header class="hud-header flex flex-wrap justify-between items-center mb-4 p-3 md:p-3.5 rounded-xl gap-3">
+        <!-- Brand / Logo -->
+        <div class="flex items-center space-x-2.5">
+            <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></div>
+            <div>
+                <h1 class="text-base md:text-lg font-black bg-gradient-to-r from-cyan-400 via-teal-300 to-emerald-400 bg-clip-text text-transparent leading-none">
+                    BATTLEBOTS // SLOTS
+                </h1>
+                <span class="text-[9px] tracking-widest text-cyan-400/70 font-mono">TACTICAL MECH ARENA</span>
             </div>
-            <button id="save-game-btn" class="btn btn-secondary">Speichern</button>
+        </div>
+
+        <!-- Integrated Navigation Tabs -->
+        <nav class="cyber-nav flex items-center gap-1.5 order-last sm:order-none w-full sm:w-auto justify-center">
+            <button id="nav-market" class="btn btn-primary py-1.5 px-4 text-xs">Markt</button>
+            <button id="nav-workshop" class="btn btn-secondary py-1.5 px-4 text-xs">Werkstatt</button>
+            <button id="nav-arena" class="btn btn-danger py-1.5 px-4 text-xs">⚔️ KÄMPFEN!</button>
+        </nav>
+
+        <!-- Credits & Save Actions -->
+        <div class="flex items-center space-x-3">
+            <div class="hud-chip py-1 px-3">
+                <span class="text-[10px] uppercase text-gray-400 tracking-wider font-semibold">Credits</span>
+                <span id="player-credits" class="text-base md:text-lg font-black text-yellow-400 font-mono">100</span>
+                <span class="text-[10px] text-yellow-500 font-bold font-mono">C</span>
+            </div>
+            <button id="save-game-btn" class="btn btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3">
+                <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
+                </svg>
+                <span class="hidden md:inline">Speichern</span>
+            </button>
         </div>
     </header>
-
-    <!-- Navigation -->
-    <nav class="flex justify-center space-x-2 md:space-x-4 mb-6">
-        <button id="nav-market" class="btn btn-secondary">Markt</button>
-        <button id="nav-workshop" class="btn btn-secondary">Werkstatt</button>
-        <button id="nav-arena" class="btn btn-danger">KÄMPFEN!</button>
-    </nav>
 
     <main>
         <!-- Markt View -->
         <div id="market-view" class="view">
-            <h2 class="text-2xl font-bold mb-4 text-center">Markt</h2>
-            <p class="text-center mb-6 text-gray-400">Kaufe neue Teile für deinen Roboter. Das Angebot wechselt!</p>
-            <div id="market-items" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <!-- Kompakter Sektor-Header -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-gray-800/80">
+                <div class="flex items-center space-x-2">
+                    <span class="section-badge !mb-0 text-[10px]">Sektor // Schwarzmarkt</span>
+                    <h2 class="text-base md:text-lg font-bold text-white">Ausrüstungsmarkt</h2>
+                </div>
+                <span class="text-xs text-gray-400 font-mono hidden md:inline">Angebot wechselt nach jedem Gefecht</span>
+            </div>
+            
+            <!-- Filter-Kategorien Chips -->
+            <div id="market-filter-chips" class="flex flex-wrap justify-center sm:justify-start gap-1.5 mb-3">
+                <!-- Filter chips injected by JS -->
+            </div>
+
+            <div id="market-items" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 <!-- Market items will be injected here -->
             </div>
         </div>
 
         <!-- Werkstatt View -->
         <div id="workshop-view" class="view">
-            <h2 class="text-2xl font-bold mb-2 text-center">Werkstatt</h2>
-            <p class="text-center mb-2 text-gray-400">Rüste deinen Roboter aus und repariere beschädigte Teile.</p>
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <!-- Roboter Slots & Werkzeuge -->
-                <div class="lg:col-span-1 space-y-8">
-                    <div>
-                        <h3 class="text-xl font-semibold mb-4 text-center">Dein Roboter</h3>
-                        <!-- Container für die visuelle Silhouette -->
+            <!-- Kompakter Sektor-Header mit Schnellaktionen -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-gray-800/80">
+                <div class="flex items-center space-x-2">
+                    <span class="section-badge !mb-0 text-[10px]">Sektor // Hangar</span>
+                    <h2 class="text-base md:text-lg font-bold text-white">Mech-Werkstatt</h2>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button id="equip-all-btn" class="btn btn-primary text-xs py-1 px-2.5 flex items-center space-x-1" title="Beste verfügbare Module automatisch ausrüsten">
+                        <span>⚡</span>
+                        <span>Alles ausrüsten</span>
+                    </button>
+                    <button id="unequip-all-btn" class="btn btn-secondary text-xs py-1 px-2.5 flex items-center space-x-1 text-gray-300 hover:!text-red-400 hover:!border-red-400" title="Alle Module ins Inventar ablegen">
+                        <span>📦</span>
+                        <span>Alles ablegen</span>
+                    </button>
+                </div>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <!-- Linke Spalte: Roboter Silhouette & Slots (5 cols) -->
+                <div class="lg:col-span-5 space-y-3">
+                    <div class="card p-3">
+                        <div class="flex justify-between items-center mb-2 pb-1.5 border-b border-gray-800">
+                            <h3 class="text-sm font-bold text-cyan-400">Dein Roboter</h3>
+                            <span class="text-[10px] text-gray-400 font-mono">5 Slots</span>
+                        </div>
                         <div id="robot-slots-visual">
                             <!-- Slots werden hier per JS eingefügt -->
                         </div>
                     </div>
-                    <div>
-                        <h3 class="text-xl font-semibold mb-4 text-center">Werkzeuge</h3>
-                        <div id="workshop-tools" class="space-y-3">
-                            <!-- Owned tools will be injected here -->
+
+                    <!-- Werkzeuge & Set-Boni nebeneinander auf großem Screen -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="card p-3">
+                            <h3 class="text-xs font-bold mb-1.5 text-emerald-400 border-b border-gray-800 pb-1">Werkzeuge</h3>
+                            <div id="workshop-tools" class="space-y-1.5">
+                                <!-- Owned tools will be injected here -->
+                            </div>
                         </div>
-                    </div>
-                    <div>
-                        <h3 class="text-xl font-semibold mb-4 text-center">Aktive Set-Boni</h3>
-                        <div id="workshop-set-bonuses" class="space-y-3">
-                            <!-- Active bonuses will be injected here -->
+                        
+                        <div class="card p-3">
+                            <h3 class="text-xs font-bold mb-1.5 text-purple-400 border-b border-gray-800 pb-1">Set-Boni</h3>
+                            <div id="workshop-set-bonuses" class="space-y-1.5">
+                                <!-- Active bonuses will be injected here -->
+                            </div>
                         </div>
                     </div>
                 </div>
-                <!-- Inventar -->
-                <div class="lg:col-span-2">
-                    <h3 class="text-xl font-semibold mb-4 text-center">Inventar</h3>
-                    <div id="inventory-items" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                        <!-- Inventory items will be injected here -->
+
+                <!-- Rechte Spalte: Inventar (7 cols) -->
+                <div class="lg:col-span-7">
+                    <div class="card p-4">
+                        <div class="flex justify-between items-center mb-3 pb-2 border-b border-gray-800">
+                            <h3 class="text-sm font-bold text-white">Lager-Inventar</h3>
+                            <span class="text-xs text-gray-400 font-mono">Module im Besitz</span>
+                        </div>
+                        <div id="inventory-items" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <!-- Inventory items will be injected here -->
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
 
         <!-- Arena View -->
-        <div id="arena-view" class="view">
-            <h2 class="text-2xl font-bold mb-4 text-center">Arena</h2>
-            <div id="arena-container" class="grid grid-cols-1 md:grid-cols-2 gap-8 relative">
-                <!-- Player Robot -->
-                <div id="arena-player" class="text-center">
-                    <h3 class="text-xl font-semibold mb-4 text-emerald-400">Dein Roboter</h3>
-                    <div class="w-full h-4 rounded-full bg-gray-700 mb-2">
-                        <div id="player-energy-bar" class="h-full rounded-full bg-blue-500 transition-all duration-100"></div>
-                    </div>
-                    <div id="player-robot-parts" class="space-y-4"></div>
+        <div id="arena-view" class="view relative">
+            <!-- Kompakter Sektor-Header -->
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-gray-800/80">
+                <div class="flex items-center space-x-2">
+                    <span class="section-badge !border-red-500/50 !text-red-400 !bg-red-500/10 !mb-0 text-[10px]">Sektor // Kampfarene</span>
+                    <h2 class="text-base md:text-lg font-bold text-white">Automatisierte Kampfzone</h2>
                 </div>
-                <!-- Opponent Robot -->
-                <div id="arena-opponent" class="text-center">
-                    <h3 class="text-xl font-semibold mb-4 text-red-400">Gegner</h3>
-                    <div class="w-full h-4 rounded-full bg-gray-700 mb-2">
-                        <div id="opponent-energy-bar" class="h-full rounded-full bg-blue-500 transition-all duration-100"></div>
+                <div class="flex items-center space-x-3">
+                    <span class="text-xs text-red-400 font-mono animate-pulse hidden sm:inline">● LIVE COMBAT</span>
+                    <button id="arena-surrender-btn" class="btn btn-secondary text-xs text-red-400 border-red-500/40 hover:!border-red-400 py-1 px-3">🏳️ Aufgeben</button>
+                </div>
+            </div>
+
+            <div class="relative min-h-[300px]">
+                <!-- Arena Countdown Overlay -->
+                <div id="arena-countdown-overlay" class="absolute inset-0 bg-gray-950/90 backdrop-blur-md flex flex-col items-center justify-center z-40 rounded-xl hidden transition-opacity duration-300">
+                    <div class="text-center p-6">
+                        <div class="text-xs uppercase tracking-widest text-cyan-400 font-mono mb-1 animate-pulse">⚡ KAMPF-INITIALISIERUNG</div>
+                        <div id="countdown-number" class="text-7xl sm:text-9xl font-black font-heading bg-gradient-to-r from-cyan-400 via-teal-300 to-emerald-400 bg-clip-text text-transparent my-2 drop-shadow-[0_0_30px_rgba(0,242,254,0.6)] leading-none">
+                            3
+                        </div>
+                        <div id="countdown-subtext" class="text-xs sm:text-sm font-mono text-gray-300 mt-2 tracking-wider">SYSTEME WERDEN GELADEN...</div>
                     </div>
-                    <div id="opponent-robot-parts" class="space-y-4"></div>
+                </div>
+
+                <div id="arena-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 relative">
+                    <!-- Player Robot -->
+                    <div id="arena-player" class="card p-3.5 text-center border-emerald-500/30">
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-sm md:text-base font-bold text-emerald-400 flex items-center space-x-1.5">
+                                <span>🛡️</span>
+                                <span>Dein Roboter</span>
+                            </h3>
+                            <div class="text-[10px] text-blue-400 font-mono font-semibold">ENERGIE-KONDENSATOR</div>
+                        </div>
+                        <div class="w-full h-2 rounded-full health-bar-bg mb-3">
+                            <div id="player-energy-bar" class="h-full rounded-full energy-bar-fill transition-all duration-100"></div>
+                        </div>
+                        <div id="player-robot-parts" class="space-y-2"></div>
+                    </div>
+
+                    <!-- Opponent Robot -->
+                    <div id="arena-opponent" class="card p-3.5 text-center border-red-500/30">
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-sm md:text-base font-bold text-red-400 flex items-center space-x-1.5">
+                                <span>⚔️</span>
+                                <span>Gegner</span>
+                            </h3>
+                            <div class="text-[10px] text-red-400 font-mono font-semibold">ENERGIE-KONDENSATOR</div>
+                        </div>
+                        <div class="w-full h-2 rounded-full health-bar-bg mb-3">
+                            <div id="opponent-energy-bar" class="h-full rounded-full energy-bar-fill transition-all duration-100"></div>
+                        </div>
+                        <div id="opponent-robot-parts" class="space-y-2"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -106,34 +204,34 @@
 
 <!-- Modal für Kaufbestätigung -->
 <div id="confirm-buy-modal" class="modal-backdrop hidden">
-    <div class="card p-6 rounded-lg w-11/12 md:w-1/3 text-center">
-        <h3 class="text-xl font-bold mb-4">Kauf bestätigen</h3>
-        <p id="confirm-buy-text" class="mb-6"></p>
-        <div class="flex justify-center space-x-4">
-            <button id="confirm-buy-btn" class="btn btn-primary">Kaufen</button>
-            <button id="cancel-buy-btn" class="btn btn-secondary">Abbrechen</button>
+    <div class="card p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center border border-cyan-500/40 shadow-[0_0_30px_rgba(0,242,254,0.2)]">
+        <h3 class="text-lg font-black mb-2 text-cyan-400">Kauf bestätigen</h3>
+        <p id="confirm-buy-text" class="mb-5 text-gray-300 text-xs md:text-sm"></p>
+        <div class="flex justify-center space-x-3">
+            <button id="confirm-buy-btn" class="btn btn-primary py-1.5 px-4 text-xs">Kaufen</button>
+            <button id="cancel-buy-btn" class="btn btn-secondary py-1.5 px-4 text-xs">Abbrechen</button>
         </div>
     </div>
 </div>
 
 <!-- Modal für Kampf-Ergebnis -->
 <div id="battle-result-modal" class="modal-backdrop hidden">
-    <div class="card p-6 rounded-lg w-11/12 md:w-1/3 text-center">
-        <h3 id="battle-result-title" class="text-2xl font-bold mb-4"></h3>
-        <p id="battle-result-base" class="mb-2"></p>
-        <p id="battle-result-bonus" class="mb-2"></p>
-        <p id="battle-result-total" class="font-bold text-xl text-yellow-400 mb-6"></p>
-        <button id="battle-result-close-btn" class="btn btn-primary">Zurück zur Werkstatt</button>
+    <div class="card p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center border border-emerald-500/40 shadow-[0_0_40px_rgba(16,185,129,0.25)]">
+        <h3 id="battle-result-title" class="text-xl md:text-2xl font-black mb-3"></h3>
+        <p id="battle-result-base" class="mb-1.5 text-gray-300 text-xs font-semibold"></p>
+        <p id="battle-result-bonus" class="mb-1.5 text-emerald-400 text-xs font-semibold"></p>
+        <p id="battle-result-total" class="font-black text-xl text-yellow-400 mb-5"></p>
+        <button id="battle-result-close-btn" class="btn btn-primary w-full py-2 text-xs">Zurück zur Werkstatt</button>
     </div>
 </div>
 
 <!-- Toast Notification -->
-<div id="toast" class="hidden fixed bottom-5 right-5 bg-emerald-500 text-white py-2 px-4 rounded-lg shadow-lg animate-fade-in-out z-[1001]">
-    <p id="toast-message"></p>
+<div id="toast" class="hidden fixed bottom-5 right-5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold py-2.5 px-4 rounded-xl shadow-[0_4px_20px_rgba(16,185,129,0.4)] border border-emerald-400/40 z-[1001] transition-all">
+    <p id="toast-message" class="text-xs"></p>
 </div>
 
-<!-- Game Script -->
-<script src="js/battlebots.js"></script>
+<!-- Game Script (ES Modules) -->
+<script type="module" src="js/main.js"></script>
 
 </body>
 </html>
