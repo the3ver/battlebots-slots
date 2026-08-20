@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battlebots mit Slots</title>
+    <!-- TailwindCSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Roboto Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-gray-900">
+
+<div class="game-container min-h-screen p-4 md:p-8">
+    <!-- Header / Status Bar -->
+    <header class="flex flex-wrap justify-between items-center mb-6 p-4 rounded-lg bg-gray-800 border border-gray-600">
+        <h1 class="text-2xl md:text-3xl font-bold text-emerald-400">Battlebots mit Slots</h1>
+        <div class="flex items-center space-x-4">
+            <div class="text-lg md:text-xl font-semibold">
+                Credits: <span id="player-credits" class="text-yellow-400">100</span>
+            </div>
+            <button id="save-game-btn" class="btn btn-secondary">Speichern</button>
+        </div>
+    </header>
+
+    <!-- Navigation -->
+    <nav class="flex justify-center space-x-2 md:space-x-4 mb-6">
+        <button id="nav-market" class="btn btn-secondary">Markt</button>
+        <button id="nav-workshop" class="btn btn-secondary">Werkstatt</button>
+        <button id="nav-arena" class="btn btn-danger">KÄMPFEN!</button>
+    </nav>
+
+    <main>
+        <!-- Markt View -->
+        <div id="market-view" class="view">
+            <h2 class="text-2xl font-bold mb-4 text-center">Markt</h2>
+            <p class="text-center mb-6 text-gray-400">Kaufe neue Teile für deinen Roboter. Das Angebot wechselt!</p>
+            <div id="market-items" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <!-- Market items will be injected here -->
+            </div>
+        </div>
+
+        <!-- Werkstatt View -->
+        <div id="workshop-view" class="view">
+            <h2 class="text-2xl font-bold mb-2 text-center">Werkstatt</h2>
+            <p class="text-center mb-2 text-gray-400">Rüste deinen Roboter aus und repariere beschädigte Teile.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <!-- Roboter Slots & Werkzeuge -->
+                <div class="lg:col-span-1 space-y-8">
+                    <div>
+                        <h3 class="text-xl font-semibold mb-4 text-center">Dein Roboter</h3>
+                        <!-- Container für die visuelle Silhouette -->
+                        <div id="robot-slots-visual">
+                            <!-- Slots werden hier per JS eingefügt -->
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-semibold mb-4 text-center">Werkzeuge</h3>
+                        <div id="workshop-tools" class="space-y-3">
+                            <!-- Owned tools will be injected here -->
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-semibold mb-4 text-center">Aktive Set-Boni</h3>
+                        <div id="workshop-set-bonuses" class="space-y-3">
+                            <!-- Active bonuses will be injected here -->
+                        </div>
+                    </div>
+                </div>
+                <!-- Inventar -->
+                <div class="lg:col-span-2">
+                    <h3 class="text-xl font-semibold mb-4 text-center">Inventar</h3>
+                    <div id="inventory-items" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        <!-- Inventory items will be injected here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Arena View -->
+        <div id="arena-view" class="view">
+            <h2 class="text-2xl font-bold mb-4 text-center">Arena</h2>
+            <div id="arena-container" class="grid grid-cols-1 md:grid-cols-2 gap-8 relative">
+                <!-- Player Robot -->
+                <div id="arena-player" class="text-center">
+                    <h3 class="text-xl font-semibold mb-4 text-emerald-400">Dein Roboter</h3>
+                    <div class="w-full h-4 rounded-full bg-gray-700 mb-2">
+                        <div id="player-energy-bar" class="h-full rounded-full bg-blue-500 transition-all duration-100"></div>
+                    </div>
+                    <div id="player-robot-parts" class="space-y-4"></div>
+                </div>
+                <!-- Opponent Robot -->
+                <div id="arena-opponent" class="text-center">
+                    <h3 class="text-xl font-semibold mb-4 text-red-400">Gegner</h3>
+                    <div class="w-full h-4 rounded-full bg-gray-700 mb-2">
+                        <div id="opponent-energy-bar" class="h-full rounded-full bg-blue-500 transition-all duration-100"></div>
+                    </div>
+                    <div id="opponent-robot-parts" class="space-y-4"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+</div>
+
+<!-- Modal für Kaufbestätigung -->
+<div id="confirm-buy-modal" class="modal-backdrop hidden">
+    <div class="card p-6 rounded-lg w-11/12 md:w-1/3 text-center">
+        <h3 class="text-xl font-bold mb-4">Kauf bestätigen</h3>
+        <p id="confirm-buy-text" class="mb-6"></p>
+        <div class="flex justify-center space-x-4">
+            <button id="confirm-buy-btn" class="btn btn-primary">Kaufen</button>
+            <button id="cancel-buy-btn" class="btn btn-secondary">Abbrechen</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal für Kampf-Ergebnis -->
+<div id="battle-result-modal" class="modal-backdrop hidden">
+    <div class="card p-6 rounded-lg w-11/12 md:w-1/3 text-center">
+        <h3 id="battle-result-title" class="text-2xl font-bold mb-4"></h3>
+        <p id="battle-result-base" class="mb-2"></p>
+        <p id="battle-result-bonus" class="mb-2"></p>
+        <p id="battle-result-total" class="font-bold text-xl text-yellow-400 mb-6"></p>
+        <button id="battle-result-close-btn" class="btn btn-primary">Zurück zur Werkstatt</button>
+    </div>
+</div>
+
+<!-- Toast Notification -->
+<div id="toast" class="hidden fixed bottom-5 right-5 bg-emerald-500 text-white py-2 px-4 rounded-lg shadow-lg animate-fade-in-out z-[1001]">
+    <p id="toast-message"></p>
+</div>
+
+<!-- Game Script -->
+<script src="js/battlebots.js"></script>
+
+</body>
+</html>

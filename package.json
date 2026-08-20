@@ -1,0 +1,19 @@
+{
+  "name": "battlebots-slots",
+  "version": "1.0.0",
+  "description": "Ein taktisches Mech-Baukasten- und Arena-Battler-Browserspiel",
+  "main": "index.html",
+  "scripts": {
+    "dev": "npx serve ."
+  },
+  "keywords": [
+    "browsergame",
+    "battlebots",
+    "rpg",
+    "autobattler",
+    "canvas",
+    "html5"
+  ],
+  "author": "frank",
+  "license": "MIT"
+}
