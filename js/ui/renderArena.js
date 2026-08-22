@@ -2,6 +2,7 @@
  * Arena UI Rendering for Battlebots-Slots
  */
 import { RARITY_CONFIG } from '../config/rarity.js';
+import { getEffectiveCooldown } from '../services/battleEngine.js';
 
 export function createArenaPartHTML(part, originalPart, slot, isPlayer) {
     if (!part) {
@@ -47,6 +48,32 @@ export function createArenaPartHTML(part, originalPart, slot, isPlayer) {
     `;
 }
 
+function renderArenaSetBadges(containerId, setBonuses, isPlayer) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (!setBonuses || Object.keys(setBonuses).length === 0) return;
+
+    Object.entries(setBonuses).forEach(([setName, count]) => {
+        if (count < 2) return;
+        const colorClass = isPlayer
+            ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40'
+            : 'bg-purple-950/80 text-purple-300 border-purple-500/40';
+
+        let badgeTitle = `${setName} (${count} Teile aktiv)`;
+        if (count >= 4) badgeTitle += ' - Unsterblichkeit!';
+        else if (count >= 3) badgeTitle += ' - Jagd!';
+        else if (count >= 2) badgeTitle += ' - Durst!';
+
+        container.innerHTML += `
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${colorClass} shadow-sm animate-pulse" title="${badgeTitle}">
+                ✨ ${setName} (${count}/4)
+            </span>
+        `;
+    });
+}
+
 export function renderArena(battleState, originalPlayerRobot, originalOpponentRobot) {
     const playerPartsEl = document.getElementById('player-robot-parts');
     const opponentPartsEl = document.getElementById('opponent-robot-parts');
@@ -59,6 +86,9 @@ export function renderArena(battleState, originalPlayerRobot, originalOpponentRo
     opponentPartsEl.innerHTML = Object.entries(battleState.opponentBattleParts || {})
         .map(([slot, part]) => createArenaPartHTML(part, originalOpponentRobot?.[slot], slot, false))
         .join('');
+
+    renderArenaSetBadges('player-arena-sets', battleState.playerBattleParts?.setBonuses, true);
+    renderArenaSetBadges('opponent-arena-sets', battleState.opponentBattleParts?.setBonuses, false);
 
     updateEnergyBars(battleState);
 }
@@ -111,7 +141,7 @@ export function updateCooldownsAndButtons(battleState, timestamp) {
     // Waffen Cooldowns
     Object.entries(battleState.playerBattleParts).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.stats) {
-            const cooldown = item.stats.cooldown;
+            const cooldown = getEffectiveCooldown(item, battleState.playerBattleParts, battleState.opponentBattleParts);
             const elapsed = timestamp - (battleState.lastPlayerAttack[slot] || 0);
             const cooldownPercentage = Math.min(100, (elapsed / cooldown) * 100);
             battleState.playerCooldowns[slot] = Math.max(0, cooldown - elapsed);
@@ -156,17 +186,36 @@ export function updateCooldownsAndButtons(battleState, timestamp) {
     }
 }
 
-export function showDamagePopup(partInstanceId, damage, specialText = null) {
+export function showDamagePopup(partInstanceId, damage, specialText = null, customColor = null) {
     const partEl = document.getElementById(`part-${partInstanceId}`);
     if (!partEl) return;
 
     const damageEl = document.createElement('div');
     damageEl.className = 'damage-popup';
     damageEl.innerText = specialText ? specialText : `-${damage}`;
-    damageEl.style.color = specialText ? '#22c55e' : '#EF4444';
-    damageEl.style.left = `${Math.random() * 50 + 25}%`;
-    damageEl.style.top = `${Math.random() * 50 + 25}%`;
+
+    if (customColor) {
+        damageEl.style.color = customColor;
+    } else if (specialText) {
+        if (specialText.includes('WIEDERBELEBT') || specialText.includes('🩸')) {
+            damageEl.style.color = '#f43f5e'; // Vibrant Rose / Blood
+            damageEl.style.textShadow = '0 0 10px rgba(244, 63, 94, 0.9)';
+        } else if (specialText.includes('+')) {
+            damageEl.style.color = '#10B981'; // Emerald Heal
+            damageEl.style.textShadow = '0 0 10px rgba(16, 185, 129, 0.9)';
+        } else {
+            damageEl.style.color = '#06b6d4'; // Cyan Dodge / Dash
+            damageEl.style.textShadow = '0 0 10px rgba(6, 182, 212, 0.9)';
+        }
+    } else {
+        damageEl.style.color = '#EF4444';
+        damageEl.style.textShadow = '0 0 8px rgba(239, 68, 68, 0.8)';
+    }
+
+    damageEl.style.left = `${Math.random() * 40 + 30}%`;
+    damageEl.style.top = `${Math.random() * 30 + 30}%`;
     partEl.appendChild(damageEl);
 
-    setTimeout(() => damageEl.remove(), 1000);
+    setTimeout(() => damageEl.remove(), 1100);
 }
+

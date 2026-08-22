@@ -15,8 +15,10 @@ import {
     handleAttack,
     updateCombatTick,
     checkEndCondition,
-    calculateBattleRewards
+    calculateBattleRewards,
+    getEffectiveCooldown
 } from './services/battleEngine.js';
+
 import { showToast } from './ui/toast.js';
 import { renderMarket } from './ui/renderMarket.js';
 import { renderWorkshop } from './ui/renderWorkshop.js';
@@ -288,6 +290,9 @@ function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyS
                 showDamagePopup(evt.targetInstanceId, evt.damage);
             } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand') {
                 showDamagePopup(evt.targetInstanceId, 0, evt.text);
+            } else if (evt.type === 'revive') {
+                showDamagePopup(evt.targetInstanceId, 0, evt.text);
+                showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
             }
         });
     }
@@ -297,10 +302,12 @@ function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyS
 export function playerAttack(slot) {
     const bs = gameState.battleState;
     const weapon = bs.playerBattleParts[slot];
-    const cooldownRemaining = bs.playerCooldowns[slot] || 0;
     const energyCost = weapon?.stats?.energyCost || 0;
+    const effectiveCooldown = getEffectiveCooldown(weapon, bs.playerBattleParts, bs.opponentBattleParts);
+    const lastAttack = bs.lastPlayerAttack[slot] || 0;
+    const elapsed = lastAttack === 0 ? effectiveCooldown : (performance.now() - lastAttack);
 
-    if (!weapon || cooldownRemaining > 0 || bs.playerCurrentEnergy < energyCost || !bs.active) {
+    if (!weapon || elapsed < effectiveCooldown || bs.playerCurrentEnergy < energyCost || !bs.active) {
         return;
     }
 
@@ -362,7 +369,7 @@ export function gameLoop(timestamp) {
     // Gegnerische Angriffe ausführen
     Object.entries(bs.opponentBattleParts || {}).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.currentHP > 0 && item.stats) {
-            const cooldown = item.stats.cooldown || 2000;
+            const cooldown = getEffectiveCooldown(item, bs.opponentBattleParts, bs.playerBattleParts);
             const elapsed = timestamp - (bs.lastOpponentAttack[slot] || 0);
             const energyCost = item.stats.energyCost || 0;
 
@@ -372,6 +379,7 @@ export function gameLoop(timestamp) {
             }
         }
     });
+
 
     const playerCanAttack = Object.values(bs.playerBattleParts || {}).some(p => p?.type === 'Waffe' && p.currentHP > 0);
     const opponentCanAttack = Object.values(bs.opponentBattleParts || {}).some(p => p?.type === 'Waffe' && p.currentHP > 0);

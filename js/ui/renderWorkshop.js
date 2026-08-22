@@ -253,16 +253,19 @@ export function renderActiveSetBonuses(player) {
         const setInfo = SET_BONUSES[setName];
         if (!setInfo) return;
 
-        let bonusHTML = `<div class="card p-3 border-l-2 border-emerald-400">`;
-        bonusHTML += `<div class="font-bold text-sm text-emerald-400">${setName} (${count} Teile)</div>`;
+        let bonusHTML = `<div class="card p-3 border-l-2 border-emerald-400 bg-gray-900/60">`;
+        bonusHTML += `<div class="font-bold text-sm text-emerald-400 flex items-center justify-between"><span>✨ ${setName}</span><span class="text-xs font-mono bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/30">${count}/4 Teile</span></div>`;
 
         for (let i = 2; i <= 4; i++) {
             if (setInfo[i]) {
                 const active = count >= i;
-                bonusHTML += `<div class="text-xs mt-1 font-mono ${active ? 'text-white font-semibold' : 'text-gray-500'}">(${i}) ${setInfo[i].text}</div>`;
+                const icon = active ? '🟢' : '⚪';
+                const textStyle = active ? 'text-emerald-300 font-semibold drop-shadow-[0_0_6px_rgba(52,211,153,0.3)]' : 'text-gray-500';
+                bonusHTML += `<div class="text-[11px] mt-1.5 font-mono ${textStyle} flex items-start gap-1.5"><span class="text-[9px] mt-0.5">${icon}</span><span>${setInfo[i].text}</span></div>`;
             }
         }
         bonusHTML += `</div>`;
         bonusEl.innerHTML += bonusHTML;
     });
 }
+

@@ -7,8 +7,10 @@ import {
     handleAttack,
     updateCombatTick,
     checkEndCondition,
-    calculateBattleRewards
+    calculateBattleRewards,
+    getEffectiveCooldown
 } from '../js/services/battleEngine.js';
+
 
 describe('Battle Engine Service', () => {
     const mockPlayerRobot = {
@@ -432,4 +434,98 @@ describe('Battle Engine Service', () => {
             expect(res2.success).toBe(false);
         });
     });
+
+    describe('Set-Boni Mechanics ("Waffen des Blutsaugers")', () => {
+        it('initializes set bonuses in setupBattleState', () => {
+            const bloodsuckerBot = {
+                'L-Arm': { id: 'wpn018', name: 'Vampirzähne', type: 'Waffe', slot: 'Arm', setName: 'Waffen des Blutsaugers', stats: { damage: 50, cooldown: 2000, hp: 100 }, currentHP: 100 },
+                'R-Arm': null,
+                'Rumpf': { id: 'arm014', name: 'Vampirumhang', type: 'Panzerung', slot: 'Rumpf', setName: 'Waffen des Blutsaugers', stats: { hp: 500 }, currentHP: 500 },
+                'Beine': { id: 'leg014', name: 'Fledermausflügel', type: 'Antrieb', slot: 'Beine', setName: 'Waffen des Blutsaugers', stats: { hp: 300 }, currentHP: 300 },
+                'Energie': { id: 'pwr013', name: 'Stählerner Blutspender', type: 'Energie', slot: 'Energie', setName: 'Waffen des Blutsaugers', stats: { hp: 200 }, currentHP: 200 }
+            };
+
+            const opp = {
+                'L-Arm': { id: 'wpn001', stats: { hp: 50 } },
+                'Rumpf': { id: 'arm001', stats: { hp: 100 } }
+            };
+
+            const state = setupBattleState(bloodsuckerBot, opp);
+            expect(state.playerBattleParts.setBonuses['Waffen des Blutsaugers']).toBe(4);
+            expect(state.playerBattleParts.setReviveUsed).toBe(false);
+        });
+
+        it('Durst (2 Teile): applies +10% lifesteal to regular weapons and heals attacker torso', () => {
+            const attacker = {
+                'L-Arm': { type: 'Waffe', stats: { damage: 100, hp: 100 }, currentHP: 100 },
+                'Rumpf': { instanceId: 'att-torso', slot: 'Rumpf', stats: { hp: 500 }, currentHP: 200 },
+                setBonuses: { 'Waffen des Blutsaugers': 2 }
+            };
+
+            const defender = {
+                'Rumpf': { instanceId: 'def-torso', slot: 'Rumpf', stats: { hp: 500 }, currentHP: 500 }
+            };
+
+            // deterministic rng: 0.5 -> damage = 100 * (0.8 + 0.5 * 0.4) = 100
+            const result = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            expect(result.success).toBe(true);
+            expect(result.damage).toBe(100);
+            expect(defender['Rumpf'].currentHP).toBe(400);
+
+            // 10% of 100 damage = 10 heal -> Torso goes from 200 to 210
+            expect(attacker['Rumpf'].currentHP).toBe(210);
+            const healEvent = result.events.find(e => e.type === 'heal');
+            expect(healEvent).toBeDefined();
+            expect(healEvent.healAmount).toBe(10);
+        });
+
+        it('Jagd (3 Teile): reduces cooldown by 20% when defender total HP is below 50%', () => {
+            const attacker = {
+                'L-Arm': { type: 'Waffe', stats: { cooldown: 2000, hp: 100 } },
+                setBonuses: { 'Waffen des Blutsaugers': 3 }
+            };
+
+            // Full HP defender (100%) -> normal cooldown 2000ms
+            const healthyDefender = {
+                'Rumpf': { slot: 'Rumpf', stats: { hp: 200 }, currentHP: 200 },
+                'L-Arm': { slot: 'Arm', stats: { hp: 100 }, currentHP: 100 }
+            };
+            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, healthyDefender)).toBe(2000);
+
+            // Weakened defender (40% HP: 120/300) -> 20% faster cooldown: 2000 * 0.8 = 1600ms
+            const weakenedDefender = {
+                'Rumpf': { slot: 'Rumpf', stats: { hp: 200 }, currentHP: 70 },
+                'L-Arm': { slot: 'Arm', stats: { hp: 100 }, currentHP: 50 }
+            };
+            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, weakenedDefender)).toBe(1600);
+        });
+
+        it('Unsterblichkeit (4 Teile): intercepts fatal damage to torso and revives to 30% HP once per battle', () => {
+            const attacker = {
+                'L-Arm': { type: 'Waffe', stats: { damage: 200, hp: 100 }, currentHP: 100 }
+            };
+
+            const defender = {
+                'Rumpf': { instanceId: 'vamp-torso', slot: 'Rumpf', stats: { hp: 300 }, currentHP: 50 },
+                setBonuses: { 'Waffen des Blutsaugers': 4 },
+                setReviveUsed: false
+            };
+
+            // Attack deals 200 damage to 50 HP torso -> lethal damage!
+            const result1 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            expect(result1.success).toBe(true);
+            // Revives to 30% of 300 max HP = 90 HP
+            expect(defender['Rumpf'].currentHP).toBe(90);
+            expect(defender.setReviveUsed).toBe(true);
+            const reviveEvent = result1.events.find(e => e.type === 'revive');
+            expect(reviveEvent).toBeDefined();
+            expect(reviveEvent.healAmount).toBe(90);
+
+            // Subsequent fatal attack -> cannot revive second time, torso is destroyed
+            const result2 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            expect(result2.success).toBe(true);
+            expect(defender['Rumpf'].currentHP).toBe(0);
+        });
+    });
 });
+

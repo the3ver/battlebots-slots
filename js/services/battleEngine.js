@@ -5,6 +5,7 @@
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
 import { ALL_PARTS } from '../data/parts.js';
 import { uuid } from '../utils/helpers.js';
+import { getActiveSetBonuses } from './workshop.js';
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
@@ -108,8 +109,12 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
 
     playerBattleParts.lastStandUsed = false;
     opponentBattleParts.lastStandUsed = false;
+    playerBattleParts.setReviveUsed = false;
+    opponentBattleParts.setReviveUsed = false;
     playerBattleParts.dashUntil = 0;
     opponentBattleParts.dashUntil = 0;
+    playerBattleParts.setBonuses = getActiveSetBonuses(playerRobot);
+    opponentBattleParts.setBonuses = getActiveSetBonuses(opponentRobot);
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) anwenden -> senkt Waffen-Abklingzeit
     const playerLegs = playerBattleParts['Beine'];
@@ -246,6 +251,39 @@ export function performDash(battleState, isPlayer = true, energyCost = 8, cooldo
     return { success: true, legs, duration };
 }
 
+export function getEffectiveCooldown(weapon, attackerParts, defenderParts) {
+    if (!weapon || !weapon.stats) return 2000;
+    let cd = weapon.stats.cooldown || 2000;
+
+    // Check Jagd (3 Teile Waffen des Blutsaugers: +20% Angriffsgeschwindigkeit bei < 50% Gegner-HP)
+    const bloodsuckerCount = getBloodsuckerSetCount(attackerParts);
+    if (bloodsuckerCount >= 3 && defenderParts) {
+        let defMaxHP = 0;
+        let defCurrentHP = 0;
+        Object.values(defenderParts).forEach(part => {
+            if (part && typeof part.stats?.hp === 'number') {
+                defMaxHP += part.stats.hp;
+                defCurrentHP += Math.max(0, part.currentHP || 0);
+            }
+        });
+
+        if (defMaxHP > 0 && (defCurrentHP / defMaxHP) < 0.50) {
+            cd = Math.max(200, Math.round(cd * 0.80)); // 20% verkürzte Abklingzeit
+        }
+    }
+
+    return cd;
+}
+
+function getBloodsuckerSetCount(parts) {
+    if (!parts) return 0;
+    if (parts.setBonuses && typeof parts.setBonuses['Waffen des Blutsaugers'] === 'number') {
+        return parts.setBonuses['Waffen des Blutsaugers'];
+    }
+    const bonuses = getActiveSetBonuses(parts);
+    return bonuses['Waffen des Blutsaugers'] || 0;
+}
+
 export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState = null, defenderEnergyState = null, rng = Math.random, timestamp = (typeof performance !== 'undefined' ? performance.now() : 0)) {
     const events = [];
     const weapon = attackerParts[weaponSlot];
@@ -330,6 +368,18 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
             targetInstanceId: target.instanceId,
             text: 'Überlebt!'
         });
+    } else if (target.currentHP <= 0 && target.slot === 'Rumpf' && getBloodsuckerSetCount(defenderParts) >= 4 && !defenderParts.setReviveUsed) {
+        // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
+        defenderParts.setReviveUsed = true;
+        const maxTorsoHP = target.stats?.hp || 100;
+        const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
+        target.currentHP = reviveAmount;
+        events.push({
+            type: 'revive',
+            targetInstanceId: target.instanceId,
+            healAmount: reviveAmount,
+            text: '🩸 WIEDERBELEBT!'
+        });
     } else {
         events.push({
             type: 'damage',
@@ -342,20 +392,27 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
         target.currentHP = 0;
     }
 
-    // 6. Lebensraub (lifesteal)
-    if (weapon.special?.effect === 'lifesteal') {
-        const healAmount = Math.round(damage * weapon.special.value);
+    // 6. Lebensraub (lifesteal) & Durst (2 Teile Waffen des Blutsaugers: +10% Lebensraub)
+    let lifestealRate = (weapon.special?.effect === 'lifesteal') ? (weapon.special.value || 0) : 0;
+    const attackerBloodsuckerCount = getBloodsuckerSetCount(attackerParts);
+    if (attackerBloodsuckerCount >= 2) {
+        lifestealRate += 0.10;
+    }
+
+    if (lifestealRate > 0 && damage > 0) {
+        const healAmount = Math.round(damage * lifestealRate);
         const torso = Object.values(attackerParts).find(p => p?.slot === 'Rumpf');
-        if (torso && torso.stats?.hp) {
+        if (torso && torso.stats?.hp && healAmount > 0) {
             torso.currentHP = Math.min(torso.stats.hp, torso.currentHP + healAmount);
             events.push({
                 type: 'heal',
                 targetInstanceId: torso.instanceId,
                 healAmount,
-                text: `+${healAmount}`
+                text: `+${healAmount} 🩸`
             });
         }
     }
+
 
     // 7. Energie-Absaugung (energy_drain)
     if (weapon.special?.effect === 'energy_drain') {

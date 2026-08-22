@@ -25,11 +25,12 @@ Mit den richtigen Teilen und Credits können Waffen in der Werkstatt veredelt we
 - **Modulare Ausrüstung mit Sub-Slots**:
   - Rumpf- und Waffenkomponenten mit internen Mini-Slots, in die zusätzliche Mikrokristalle / Energiezellen eingesetzt werden können.
 
-### 3. Set-Boni Vertiefung
+### 3. Set-Boni Vertiefung (✅ Umgesetzt)
 - Vollständige Implementierung der Fähigkeiten für Sets wie **"Waffen des Blutsaugers"**:
-  - (2) Durst: +10% Lebensraub auf alle Angriffe
-  - (3) Jagd: +20% Angriffsgeschwindigkeit bei geschwächten Gegnern (< 50% HP)
-  - (4) Unsterblichkeit: Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
+  - [x] **(2) Durst**: +10% Lebensraub auf alle Angriffe (heilt Rumpf, stapelt mit Waffen-Lebensraub)
+  - [x] **(3) Jagd**: +20% Angriffsgeschwindigkeit bei geschwächten Gegnern (< 50% HP)
+  - [x] **(4) Unsterblichkeit**: Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP bei tödlichem Rumpfschaden
+
 
 ---
 

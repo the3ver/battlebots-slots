@@ -1,4 +1,4 @@
-# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.1.0
+# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.2.0
 
 > Ein strategisches Mech-Baukasten- und Arena-Battler-Browserspiel mit Markt, Werkstatt, dynamischen Roboter-Slots, Teilschaden, fairem Matchmaking und persistentem Speichersystem.
 
@@ -24,7 +24,8 @@
     - **`📦 Alles ablegen`**: Legt alle montierten Module mit einem Klick zurück ins Inventar.
   - Ausrüsten, Ablegen, Verkaufen und Reparieren von beschädigten Teilen.
   - Werkzeuge gewähren passive Boni (z. B. 10–25% Reparatur-Rabatt).
-  - Set-Boni (z. B. *Waffen des Blutsaugers*).
+  - **Set-Boni**: Vollständig integriertes Set-System (z. B. *Waffen des Blutsaugers* mit Lebensraub, Jagd-Tempo und Rumpf-Wiederbelebung).
+
 
 - **⚔️ Arena (Kampf)**:
   - **3-Sekunden Countdown & Sperr-Overlay**: Beim Betreten der Arena sichert ein animiertes Cyberpunk-Overlay die Systeme und zählt das Gefecht ein (`3` ➔ `2` ➔ `1` ➔ `KÄMPFEN!`).
