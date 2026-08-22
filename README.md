@@ -1,9 +1,13 @@
 # 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.0
 
+[![Live Demo](https://img.shields.io/badge/Play%20Live-GitHub%20Pages-brightgreen?style=for-the-badge&logo=github)](https://the3ver.github.io/battlebots-slots/)
+
+> **🎮 Direkt im Browser spielen:** **[https://the3ver.github.io/battlebots-slots/](https://the3ver.github.io/battlebots-slots/)**
+> 
 > Ein strategisches Mech-Baukasten- und Arena-Battler-Browserspiel mit Markt, Werkstatt, dynamischen Roboter-Slots, Teilschaden, fairem Matchmaking und persistentem Speichersystem.
 
-
 ---
+
 
 ## 🎮 Gameplay & Features
 
@@ -106,7 +110,7 @@ Um dieses Repository auf GitHub zu veröffentlichen:
 2. Führe im Terminal folgende Befehle aus:
 
 ```bash
-git remote add origin https://github.com/<DEIN-BENUTZERNAME>/battlebots-slots.git
+git remote add origin https://github.com/the3ver/battlebots-slots.git
 git branch -M main
 git push -u origin main
 ```
@@ -114,7 +118,8 @@ git push -u origin main
 ### 🌍 Kostenloses Hosting via GitHub Pages
 1. Navigiere im GitHub-Repository zu **Settings > Pages**.
 2. Wähle als Source `Deploy from a branch` und Branch `main` / `root`.
-3. Klicke auf **Save**. Nach wenigen Augenblicken ist dein Spiel weltweit unter `https://<DEIN-BENUTZERNAME>.github.io/battlebots-slots/` spielbar!
+3. Klicke auf **Save**. Nach wenigen Augenblicken ist dein Spiel weltweit unter **[https://the3ver.github.io/battlebots-slots/](https://the3ver.github.io/battlebots-slots/)** spielbar!
+
 
 ---
 
