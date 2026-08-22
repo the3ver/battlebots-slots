@@ -1,6 +1,7 @@
-# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.2.0
+# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.0
 
 > Ein strategisches Mech-Baukasten- und Arena-Battler-Browserspiel mit Markt, Werkstatt, dynamischen Roboter-Slots, Teilschaden, fairem Matchmaking und persistentem Speichersystem.
+
 
 ---
 

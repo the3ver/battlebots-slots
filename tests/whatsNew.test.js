@@ -24,28 +24,29 @@ describe('What\'s New / Changelog Feature', () => {
 
         it('saves and loads the last seen version', () => {
             const storage = createStorageMock();
-            setLastSeenVersion('1.2.0', storage);
-            expect(getLastSeenVersion(storage)).toBe('1.2.0');
-            expect(mockStorage[LAST_SEEN_VERSION_KEY]).toBe('1.2.0');
+            setLastSeenVersion(CURRENT_VERSION, storage);
+            expect(getLastSeenVersion(storage)).toBe(CURRENT_VERSION);
+            expect(mockStorage[LAST_SEEN_VERSION_KEY]).toBe(CURRENT_VERSION);
         });
 
         it('shouldShowWhatsNew returns true when no version is stored', () => {
             const storage = createStorageMock();
-            expect(shouldShowWhatsNew('1.2.0', storage)).toBe(true);
+            expect(shouldShowWhatsNew(CURRENT_VERSION, storage)).toBe(true);
         });
 
         it('shouldShowWhatsNew returns true when an older version is stored', () => {
             const storage = createStorageMock();
             setLastSeenVersion('1.1.0', storage);
-            expect(shouldShowWhatsNew('1.2.0', storage)).toBe(true);
+            expect(shouldShowWhatsNew(CURRENT_VERSION, storage)).toBe(true);
         });
 
         it('shouldShowWhatsNew returns false when current version is stored', () => {
             const storage = createStorageMock();
-            setLastSeenVersion('1.2.0', storage);
-            expect(shouldShowWhatsNew('1.2.0', storage)).toBe(false);
+            setLastSeenVersion(CURRENT_VERSION, storage);
+            expect(shouldShowWhatsNew(CURRENT_VERSION, storage)).toBe(false);
         });
     });
+
 
     describe('Changelog Data Integrity', () => {
         it('has changelog history with valid entries', () => {

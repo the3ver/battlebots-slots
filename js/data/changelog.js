@@ -3,10 +3,27 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.0',
+        title: "Interaktiver 'Was gibt's Neues' Screen & Archiv",
+        date: 'Februar 2026',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '📋',
+                title: "Versions-News & Changelog",
+                description: "Automatische Information über neue Updates beim Start und direkter Abruf über den Versions-Chip im Header."
+            },
+            {
+                icon: '📜',
+                title: "Patchnotes-Archiv",
+                description: "Einklappbare Historie aller vergangenen Spielversionen und Neuerungen im 'Was gibt's Neues'-Modal."
+            }
+        ]
+    },
+    {
         version: '1.2.0',
         title: 'Set-Boni System & Kampf-Evolution',
         date: 'Februar 2026',
-        badge: 'NEU',
         highlights: [
             {
                 icon: '🩸',
@@ -17,14 +34,10 @@ export const CHANGELOG_HISTORY = [
                 icon: '⚔️',
                 title: 'Arena Live-Badges & Farbige Popups',
                 description: 'Aktive Set-Boni werden jetzt direkt im Arena-Gefecht mit animierten Badges angezeigt. Schadens-, Heilungs- (+X 🩸) und Wiederbelebungs-Popups besitzen neue dynamische Cyberpunk-Animationen.'
-            },
-            {
-                icon: '📋',
-                title: 'Interaktive Versions-News',
-                description: 'Über neue Features wirst du direkt beim Start informiert und kannst die Patchnotes jederzeit über den Versions-Chip im Header abrufen.'
             }
         ]
     },
+
     {
         version: '1.1.0',
         title: 'Arena-Countdown, Dash & Werkstatt-Quick-Actions',
