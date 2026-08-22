@@ -3,9 +3,13 @@ import { test, expect } from '@playwright/test';
 test.describe('Game Save & Load Flow', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => localStorage.clear());
+        await page.evaluate(() => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', '1.2.0');
+        });
         await page.reload();
     });
+
 
     test('should save game and reload it from localStorage', async ({ page }) => {
         // 1. Buy an item

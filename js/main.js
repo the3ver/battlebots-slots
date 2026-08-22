@@ -4,8 +4,9 @@
  */
 
 import { ALL_PARTS } from './data/parts.js';
+import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
-import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame } from './services/storage.js';
+import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew, setLastSeenVersion } from './services/storage.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
@@ -22,6 +23,7 @@ import {
 import { showToast } from './ui/toast.js';
 import { renderMarket } from './ui/renderMarket.js';
 import { renderWorkshop } from './ui/renderWorkshop.js';
+import { openWhatsNewModal, closeWhatsNewModal } from './ui/renderWhatsNew.js';
 import {
     renderArena,
     updateEnergyBars,
@@ -29,6 +31,7 @@ import {
     updateCooldownsAndButtons,
     showDamagePopup
 } from './ui/renderArena.js';
+
 
 // --- DOM ELEMENTE ---
 const creditsEl = document.getElementById('player-credits');
@@ -563,6 +566,21 @@ export function initializeGame() {
         });
     }
 
+    const whatsNewBtn = document.getElementById('whats-new-btn');
+    if (whatsNewBtn) {
+        whatsNewBtn.addEventListener('click', () => openWhatsNewModal());
+    }
+
+    const whatsNewModal = document.getElementById('whats-new-modal');
+    if (whatsNewModal) {
+        whatsNewModal.addEventListener('click', (e) => {
+            if (e.target === whatsNewModal) {
+                closeWhatsNewModal();
+                setLastSeenVersion(CURRENT_VERSION);
+            }
+        });
+    }
+
     if (saveGameBtn) {
         saveGameBtn.addEventListener('click', saveGame);
     }
@@ -577,6 +595,12 @@ export function initializeGame() {
     } else {
         startNewGame();
     }
+
+    // "Was gibt's Neues" prüfen und bei neuer Version anzeigen
+    if (shouldShowWhatsNew(CURRENT_VERSION)) {
+        openWhatsNewModal();
+    }
+
 }
 
 // Start beim DOM-Ready

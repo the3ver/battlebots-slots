@@ -1,7 +1,7 @@
 /**
  * Storage Service for Battlebots-Slots
  */
-import { SAVE_GAME_KEY } from '../config/constants.js';
+import { SAVE_GAME_KEY, LAST_SEEN_VERSION_KEY, CURRENT_VERSION } from '../config/constants.js';
 
 export function savePlayerData(player, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
     if (!storage) return false;
@@ -49,3 +49,29 @@ export function clearSavedGame(storage = (typeof localStorage !== 'undefined' ? 
         console.error("Fehler beim Löschen des Spielstands:", e);
     }
 }
+
+export function getLastSeenVersion(storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+    if (!storage) return null;
+    try {
+        return storage.getItem(LAST_SEEN_VERSION_KEY);
+    } catch {
+        return null;
+    }
+}
+
+export function setLastSeenVersion(version = CURRENT_VERSION, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+    if (!storage) return false;
+    try {
+        storage.setItem(LAST_SEEN_VERSION_KEY, version);
+        return true;
+    } catch (e) {
+        console.error("Fehler beim Speichern der Versionsinfo:", e);
+        return false;
+    }
+}
+
+export function shouldShowWhatsNew(currentVersion = CURRENT_VERSION, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
+    const lastSeen = getLastSeenVersion(storage);
+    return lastSeen !== currentVersion;
+}
+

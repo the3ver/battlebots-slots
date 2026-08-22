@@ -3,9 +3,13 @@ import { test, expect } from '@playwright/test';
 test.describe('Arena & Combat Flow', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => localStorage.clear());
+        await page.evaluate(() => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', '1.2.0');
+        });
         await page.reload();
     });
+
 
     test('should prevent starting battle when robot has no parts', async ({ page }) => {
         let alertMessage = '';

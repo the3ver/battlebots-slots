@@ -1,0 +1,67 @@
+/**
+ * Changelog data for Battlebots-Slots ("Was gibt's Neues")
+ */
+export const CHANGELOG_HISTORY = [
+    {
+        version: '1.2.0',
+        title: 'Set-Boni System & Kampf-Evolution',
+        date: 'Februar 2026',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🩸',
+                title: 'Vollständige Set-Boni ("Waffen des Blutsaugers")',
+                description: 'Rüste mehrere Set-Teile aus für mächtige passive Stufen: +10% Lebensraub (Durst), +20% Angriffsgeschwindigkeit bei geschwächten Gegnern (Jagd) und 30% Rumpf-Wiederbelebung bei fatalem Schaden (Unsterblichkeit).'
+            },
+            {
+                icon: '⚔️',
+                title: 'Arena Live-Badges & Farbige Popups',
+                description: 'Aktive Set-Boni werden jetzt direkt im Arena-Gefecht mit animierten Badges angezeigt. Schadens-, Heilungs- (+X 🩸) und Wiederbelebungs-Popups besitzen neue dynamische Cyberpunk-Animationen.'
+            },
+            {
+                icon: '📋',
+                title: 'Interaktive Versions-News',
+                description: 'Über neue Features wirst du direkt beim Start informiert und kannst die Patchnotes jederzeit über den Versions-Chip im Header abrufen.'
+            }
+        ]
+    },
+    {
+        version: '1.1.0',
+        title: 'Arena-Countdown, Dash & Werkstatt-Quick-Actions',
+        date: 'Februar 2026',
+        highlights: [
+            {
+                icon: '⚡',
+                title: 'Schnellaktionen in der Werkstatt',
+                description: '"Alles ausrüsten" rüstet automatisch die besten Module aus dem Inventar aus; "Alles ablegen" räumt alle Slots mit einem Klick frei.'
+            },
+            {
+                icon: '💨',
+                title: 'Aktiver Ausweich-Dash',
+                description: 'Mit installierten Beinen kann per Knopfdruck ein 1.2s unverwundbares Ausweichmanöver im Gefecht ausgeführt werden.'
+            },
+            {
+                icon: '⏱️',
+                title: 'Arena-Einzählphase & Faires Matchmaking',
+                description: '3-Sekunden Einzähl-Overlay mit Cyberpunk-Animation und faires dynamisches Budget-Matchmaking.'
+            }
+        ]
+    },
+    {
+        version: '1.0.0',
+        title: 'Initialer Release: Modularer Tactical Mech Battler',
+        date: 'Januar 2026',
+        highlights: [
+            {
+                icon: '🤖',
+                title: '5-Slot Mech-Silhouette',
+                description: 'Rumpf, Linker Arm, Rechter Arm, Beine und Energie-Kern mit individuellem Teilschaden und Haltbarkeit.'
+            },
+            {
+                icon: '🛒',
+                title: 'Ausrüstungsmarkt & Schwarzmarkt',
+                description: 'Wechselndes Angebot mit Seltenheitsstufen von Gewöhnlich bis Legendär.'
+            }
+        ]
+    }
+];

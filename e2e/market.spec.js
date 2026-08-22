@@ -4,9 +4,13 @@ test.describe('Market View & Purchasing Flow', () => {
     test.beforeEach(async ({ page }) => {
         // Clear local storage before each test to start fresh
         await page.goto('/');
-        await page.evaluate(() => localStorage.clear());
+        await page.evaluate(() => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', '1.2.0');
+        });
         await page.reload();
     });
+
 
     test('should load market view by default with 100 initial credits', async ({ page }) => {
         const creditsEl = page.locator('#player-credits');
