@@ -9,7 +9,7 @@ test.describe('Whats New / Changelog Flow', () => {
         const modal = page.locator('#whats-new-modal');
         await expect(modal).toBeVisible();
         await expect(modal).toContainText("WAS GIBT'S NEUES?");
-        await expect(modal).toContainText('v1.3.0');
+        await expect(modal).toContainText('v1.3.1');
 
         // Click "Verstanden & Weiterspielen"
         const confirmBtn = page.locator('#confirm-whats-new-btn');
@@ -21,7 +21,7 @@ test.describe('Whats New / Changelog Flow', () => {
 
         // Verify version was recorded in localStorage
         const storedVersion = await page.evaluate(() => localStorage.getItem('roboArena_lastSeenVersion'));
-        expect(storedVersion).toBe('1.3.0');
+        expect(storedVersion).toBe('1.3.1');
 
         // Reload page - modal should NOT open automatically anymore
         await page.reload();
@@ -32,7 +32,7 @@ test.describe('Whats New / Changelog Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.0');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
         });
         await page.reload();
 
@@ -58,7 +58,7 @@ test.describe('Whats New / Changelog Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.0');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
         });
         await page.reload();
 

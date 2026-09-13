@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.1',
+        title: "Wartungs- & Tooling-Update",
+        date: 'September 2026',
+        badge: 'UPDATE',
+        highlights: [
+            {
+                icon: '⚡',
+                title: "Test-Framework & Runner Aktualisierung",
+                description: "Aktualisierung von Vitest auf v5.0.0 und Playwright auf v1.63.0 für optimierte und stabilere Testabläufe."
+            }
+        ]
+    },
+    {
         version: '1.3.0',
         title: "Interaktiver 'Was gibt's Neues' Screen & Archiv",
         date: 'Februar 2026',

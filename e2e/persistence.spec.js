@@ -5,7 +5,7 @@ test.describe('Game Save & Load Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.0');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
         });
 
         await page.reload();
