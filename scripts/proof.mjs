@@ -3,26 +3,18 @@
 // klickt die Selektoren der Reihe nach und speichert proof/<name>.png.
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
+import { parseArgs, resolveFile } from './proof-lib.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
-const args = process.argv.slice(2);
-let path = '/';
-let name = 'proof';
-const clicks = [];
-for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--click') clicks.push(args[++i]);
-    else if (args[i] === '--name') name = args[++i];
-    else path = args[i];
-}
+const { path, name, clicks } = parseArgs(process.argv.slice(2));
 
 const server = createServer(async (req, res) => {
-    const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const file = join(root, normalize(urlPath.endsWith('/') ? urlPath + 'index.html' : urlPath));
-    if (!file.startsWith(root)) return res.writeHead(403).end();
+    const file = resolveFile(root, req.url);
+    if (!file) return res.writeHead(403).end();
     try {
         const body = await readFile(file);
         res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
