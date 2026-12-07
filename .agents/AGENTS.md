@@ -62,7 +62,7 @@ battlebots-slots/
 ## Nutzer-Weg
 
 Eine Funktion so prüfen, wie ein Nutzer sie bedient (headless, kein Build nötig, statisches ES-Modul-Spiel):
-1. `npm ci && npx playwright install chromium` (einmalig; lädt das Chromium zur Playwright-Version, sonst No-op).
+1. `npm ci && npx playwright install chromium` (einmalig; lädt das Chromium zur Playwright-Version, sonst No-op). Meldet Chromium fehlende Bibliotheken (`libnspr4.so`), einmal `sudo npx playwright install-deps chromium`.
 2. `npm run proof -- / --click '#confirm-whats-new-btn' --click '#nav-workshop' --name werkstatt`
    startet einen eigenen Server, öffnet das Spiel in Chromium, klickt die Selektoren der Reihe nach und speichert `proof/werkstatt.png` (Ganzseiten-Screenshot, `proof/` ist ignoriert). Die Konsole zeigt Klicks, Dialoge, JS-Fehler und den Pfad.
 3. Selektoren: Navigation `#nav-market`, `#nav-workshop`, `#nav-arena`; beim ersten Besuch überdeckt das Changelog-Modal das Spiel (`#confirm-whats-new-btn` schließt es). Längere Abläufe (Kaufen, Ausrüsten, Kampf) zeigen `e2e/*.spec.js`; dort als Muster abschreiben und mit `page.screenshot({ path: 'proof/<name>.png' })` enden.
