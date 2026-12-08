@@ -1,0 +1,7 @@
+# Ein Glob pro Zeile, relativ zur Repo-Wurzel (Syntax wie .gitignore, ohne Negation).
+# Ändert ein PR einen passenden Pfad, gilt er als One-Way-Door (rules/freigabe.md).
+# @auto-deploy: Merge in den Basis-Branch deployt automatisch, jeder Merge ist One-Way.
+@auto-deploy
+js/services/storage.js
+js/config/constants.js
+js/state/gameState.js
