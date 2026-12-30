@@ -37,14 +37,26 @@ describe('Battle Engine & Simulation Service', () => {
     });
 
     describe('generateOpponent', () => {
-        it('generates an opponent with valid parts and power scaled to player', () => {
-            const opponent = generateOpponent(mockPlayerRobot);
-            expect(opponent).toBeDefined();
-            expect(typeof opponent).toBe('object');
+        const playerPower = getRobotPower(mockPlayerRobot);
+        const expectPowerInBounds = (opponent) => {
             const oppPower = getRobotPower(opponent);
-            const playerPower = getRobotPower(mockPlayerRobot);
             expect(oppPower).toBeGreaterThan(playerPower * 0.7);
             expect(oppPower).toBeLessThan(playerPower * 1.4);
+        };
+
+        it.each([0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.999])('generates an opponent with valid parts and power scaled to player (rng %s)', (value) => {
+            const opponent = generateOpponent(mockPlayerRobot, undefined, () => value);
+            expect(opponent['L-Arm']).not.toBeNull();
+            expect(opponent['Rumpf']).not.toBeNull();
+            expectPowerInBounds(opponent);
+        });
+
+        // Bekannter Fehler im Spielcode, https://github.com/the3ver/battlebots-slots/issues/13:
+        // Bei kleinem Budget und wechselnden Picks bleibt der Gegner bei 122 von 180.
+        // Nach dem Fix wird dieser Test rot; dann `it.fails` durch `it` ersetzen.
+        it.fails('keeps opponent power within bounds on a low-budget pick path', () => {
+            const rolls = [0, 0.99, 0.99, 0.99, 0];
+            expectPowerInBounds(generateOpponent(mockPlayerRobot, undefined, () => rolls.shift()));
         });
 
         it('adapts slot count and budget for beginner bots (1 weapon + 1 torso)', () => {
