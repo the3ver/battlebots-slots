@@ -56,7 +56,7 @@ describe('Battle Engine & Simulation Service', () => {
         // Nach dem Fix wird dieser Test rot; dann `it.fails` durch `it` ersetzen.
         it.fails('keeps opponent power within bounds on a low-budget pick path', () => {
             const rolls = [0, 0.99, 0.99, 0.99, 0];
-            expectPowerInBounds(generateOpponent(mockPlayerRobot, undefined, () => rolls.shift()));
+            expectPowerInBounds(generateOpponent(mockPlayerRobot, undefined, () => rolls.shift() ?? 0));
         });
 
         it('adapts slot count and budget for beginner bots (1 weapon + 1 torso)', () => {

@@ -20,4 +20,8 @@ describe('Version', () => {
         const files = ['index.html', 'README.md', ...readdirSync(new URL('../e2e', import.meta.url)).map(f => `e2e/${f}`)];
         expect(files.filter(f => read(f).includes(CURRENT_VERSION))).toEqual([]);
     });
+
+    it('has no version label of any release in index.html or README', () => {
+        expect(['index.html', 'README.md'].filter(f => /\bv\d+\.\d+\.\d+/.test(read(f)))).toEqual([]);
+    });
 });
