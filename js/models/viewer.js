@@ -6,7 +6,7 @@ const ROTATION_SPEED = 0.85; // rad/s
 const CAMERA_FOV = 34;
 const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
-const ATLAS_CELL_PAD = 1;
+const ATLAS_CELL_PAD = 2;
 const ATLAS_DEFAULT_MAX_DIM = 4096;
 
 let threePromise = null;
@@ -294,16 +294,16 @@ function packAtlasCells(entries, maxDim) {
         for (const item of sized) {
             if (x > 0 && x + item.w > targetW) {
                 x = 0;
-                y += rowH + ATLAS_CELL_PAD;
+                y += (rowH + ATLAS_CELL_PAD + 1) & ~1;
                 rowH = 0;
             }
             cells.push({ inst: item.inst, x, y, w: item.w, h: item.h });
-            x += item.w + ATLAS_CELL_PAD;
+            x += (item.w + ATLAS_CELL_PAD + 1) & ~1;
             if (x > usedW) usedW = x;
             if (item.h > rowH) rowH = item.h;
         }
 
-        const usedH = y + rowH;
+        const usedH = (y + rowH + 1) & ~1;
         return {
             cells,
             reqW: Math.min(maxDim, Math.max(1, usedW)),

@@ -232,7 +232,7 @@ export function createMaterialSet(THREE, part) {
 
     const holoEdge = new THREE.LineBasicMaterial({
         color: 0x67e8f9,
-        opacity: 0.48,
+        opacity: 0.52,
         ...holoBlend,
     });
 
@@ -245,7 +245,7 @@ export function createMaterialSet(THREE, part) {
         },
         updateHolo(elapsed, animated, pixelSize = 160) {
             const flicker = animated
-                ? 0.97 + 0.03 * Math.sin(elapsed * 2.0)
+                ? 0.95 + 0.04 * Math.sin(elapsed * 5.0) + 0.015 * Math.sin(elapsed * 11.0)
                 : 1.0;
             const scanStrength = Math.max(0, Math.min(1, (pixelSize - 72) / 72));
             for (const u of [holoUniforms, holoAccentUniforms]) {
@@ -253,7 +253,7 @@ export function createMaterialSet(THREE, part) {
                 u.uFlicker.value = flicker;
                 u.uScanStrength.value = scanStrength;
             }
-            holoEdge.opacity = animated ? 0.46 + 0.02 * Math.sin(elapsed * 1.6) : 0.48;
+            holoEdge.opacity = animated ? 0.50 + 0.05 * Math.sin(elapsed * 4.0) : 0.52;
         },
         dispose() {
             Object.values(solid).forEach((m) => m.dispose());

@@ -301,9 +301,10 @@ describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
                 prevEdge = edge;
             }
 
-            expect(maxFlickerStep).toBeLessThanOrEqual(0.005);
-            expect(maxEdgeStep).toBeLessThanOrEqual(0.005);
-            expect(maxFlicker - minFlicker).toBeLessThanOrEqual(0.08);
+            expect(maxFlickerStep).toBeLessThanOrEqual(0.01);
+            expect(maxEdgeStep).toBeLessThanOrEqual(0.01);
+            expect(maxFlicker - minFlicker).toBeGreaterThanOrEqual(0.04);
+            expect(maxFlicker - minFlicker).toBeLessThanOrEqual(0.12);
         } finally {
             mats.dispose();
         }
