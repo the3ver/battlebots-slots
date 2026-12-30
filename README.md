@@ -1,4 +1,4 @@
-# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.2
+# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.3
 
 [![Live Demo](https://img.shields.io/badge/Play%20Live-GitHub%20Pages-brightgreen?style=for-the-badge&logo=github)](https://the3ver.github.io/battlebots-slots/)
 
