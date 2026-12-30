@@ -138,9 +138,8 @@ describe('Battle Engine & Simulation Service', () => {
             const events = step(state, { a: [{ type: 'attack', slot: 'L-Arm' }] });
             const dmgEvt = events.find(e => e.type === 'damage');
             expect(dmgEvt).toBeDefined();
-            expect(dmgEvt.damage).toBeGreaterThanOrEqual(16);
-            expect(dmgEvt.damage).toBeLessThanOrEqual(24);
-            expect(state.sides.b.parts['Rumpf'].currentHP).toBe(100 - dmgEvt.damage);
+            expect(dmgEvt.damage).toBe(20);
+            expect(state.sides.b.parts['Rumpf'].currentHP).toBe(80);
         });
 
         it('triggers armor_pierce against torso', () => {
@@ -160,9 +159,8 @@ describe('Battle Engine & Simulation Service', () => {
             const state = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
             const events = step(state, { a: [{ type: 'attack', slot: 'L-Arm' }] });
             const dmgEvt = events.find(e => e.type === 'damage');
-            expect(dmgEvt.damage).toBeGreaterThanOrEqual(Math.round(80 * 1.3));
-            expect(dmgEvt.damage).toBeLessThanOrEqual(Math.round(120 * 1.3));
-            expect(state.sides.b.parts['Rumpf'].currentHP).toBe(300 - dmgEvt.damage);
+            expect(dmgEvt.damage).toBe(127);
+            expect(state.sides.b.parts['Rumpf'].currentHP).toBe(173);
         });
 
         it('triggers damage_reflect back to attacker torso', () => {
@@ -184,9 +182,10 @@ describe('Battle Engine & Simulation Service', () => {
             const events = step(state, { a: [{ type: 'attack', slot: 'L-Arm' }] });
             const dmgEvt = events.find(e => e.type === 'damage');
             const reflectEvt = events.find(e => e.type === 'reflect');
+            expect(dmgEvt.damage).toBe(98);
             expect(reflectEvt).toBeDefined();
-            expect(reflectEvt.damage).toBe(Math.round(dmgEvt.damage * 0.10));
-            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(200 - reflectEvt.damage);
+            expect(reflectEvt.damage).toBe(10);
+            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(190);
         });
 
         it('triggers lifesteal healing attacker torso', () => {
@@ -207,8 +206,10 @@ describe('Battle Engine & Simulation Service', () => {
             const state = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
             const events = step(state, { a: [{ type: 'attack', slot: 'L-Arm' }] });
             const dmgEvt = events.find(e => e.type === 'damage');
-            const expectedHeal = Math.round(dmgEvt.damage * 0.15);
-            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(100 + expectedHeal);
+            const healEvt = events.find(e => e.type === 'heal');
+            expect(dmgEvt.damage).toBe(98);
+            expect(healEvt.healAmount).toBe(15);
+            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(115);
         });
 
         it('triggers last_stand to survive with 1 HP once', () => {
@@ -460,9 +461,10 @@ describe('Battle Engine & Simulation Service', () => {
             const events = step(state, { a: [{ type: 'attack', slot: 'L-Arm' }] });
             const dmgEvt = events.find(e => e.type === 'damage');
             const healEvt = events.find(e => e.type === 'heal');
+            expect(dmgEvt.damage).toBe(98);
             expect(healEvt).toBeDefined();
-            expect(healEvt.healAmount).toBe(Math.round(dmgEvt.damage * 0.10));
-            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(200 + healEvt.healAmount);
+            expect(healEvt.healAmount).toBe(10);
+            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(210);
         });
 
         it('Jagd (3 Teile): reduces cooldown by 20% when defender total HP is below 50%', () => {

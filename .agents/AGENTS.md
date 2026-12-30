@@ -79,3 +79,10 @@ Eine Funktion so prüfen, wie ein Nutzer sie bedient (headless, kein Build nöti
    startet einen eigenen Server, öffnet das Spiel in Chromium, klickt die Selektoren der Reihe nach und speichert `proof/werkstatt.png` (Ganzseiten-Screenshot, `proof/` ist ignoriert). Die Konsole zeigt Klicks, Dialoge, JS-Fehler und den Pfad.
 3. Selektoren: Navigation `#nav-market`, `#nav-workshop`, `#nav-arena`; beim ersten Besuch überdeckt das Changelog-Modal das Spiel (`#confirm-whats-new-btn` schließt es). Längere Abläufe (Kaufen, Ausrüsten, Kampf) zeigen `e2e/*.spec.js`; dort als Muster abschreiben und mit `page.screenshot({ path: 'proof/<name>.png' })` enden.
 4. Screenshot ansehen (Read-Tool) und Pfad plus Bildbeschreibung in den PR-Abschnitt "Evidence".
+
+---
+
+## Veröffentlichung
+
+GitHub Pages liefert vom Branch `live` aus. Ein Merge nach `main` ist nicht live.
+Veröffentlicht wird per PR `main` -> `live`: immer One-Way-Door, Merge nur mit Franks Freigabe.
