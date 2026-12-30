@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battlebots Slots – 3D-Bauteil-Übersicht</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #090d16;
+            --surface: #111827;
+            --surface-2: #1a2234;
+            --border: #263148;
+            --text: #e5e7eb;
+            --muted: #94a3b8;
+            --cyan: #22d3ee;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: radial-gradient(circle at top, #111c33 0%, var(--bg) 55%);
+            color: var(--text);
+            min-height: 100vh;
+        }
+
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: rgba(9, 13, 22, 0.92);
+            backdrop-filter: blur(8px);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 16px;
+        }
+
+        .header-inner {
+            max-width: 1248px;
+            margin: 0 auto;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.15rem;
+            letter-spacing: 0.02em;
+            color: #f8fafc;
+        }
+
+        .subtitle {
+            font-size: 0.8rem;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+
+        .mode-switch {
+            display: inline-flex;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 3px;
+            gap: 4px;
+        }
+
+        .mode-btn {
+            border: 0;
+            background: transparent;
+            color: var(--muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 7px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+
+        .mode-btn[aria-pressed="true"] {
+            background: #1d4ed8;
+            color: #ffffff;
+        }
+
+        .mode-btn[data-mode="hologramm"][aria-pressed="true"] {
+            background: #0891b2;
+            color: #ecfeff;
+        }
+
+        main {
+            max-width: 1248px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        .group-section {
+            margin-bottom: 24px;
+        }
+
+        .group-title {
+            margin: 0 0 10px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #cbd5e1;
+            border-left: 3px solid var(--cyan);
+            padding-left: 10px;
+        }
+
+        .parts-grid {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px;
+        }
+
+        @media (max-width: 1024px) {
+            .parts-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 640px) {
+            main { padding: 10px; }
+            .parts-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+        }
+
+        .part-card {
+            background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+            border: 1px solid var(--border);
+            border-top: 3px solid var(--rarity-color, #94a3b8);
+            border-radius: 10px;
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .part-viewport {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            border-radius: 7px;
+            background: radial-gradient(circle at 50% 45%, #19243a 0%, #0b1120 82%);
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        body[data-mode="hologramm"] .part-viewport {
+            background:
+                repeating-linear-gradient(
+                    0deg,
+                    rgba(34, 211, 238, 0.05) 0px,
+                    rgba(34, 211, 238, 0.05) 1px,
+                    transparent 1px,
+                    transparent 4px
+                ),
+                radial-gradient(circle at 50% 45%, #0b2938 0%, #07131d 85%);
+        }
+
+        .part-fallback {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            color: var(--muted);
+            font-size: 0.72rem;
+        }
+
+        .part-fallback svg {
+            width: 44px;
+            height: 44px;
+            color: var(--rarity-color, #94a3b8);
+        }
+
+        .part-viewport[data-mount-state="fallback"] .part-fallback {
+            display: flex;
+        }
+
+        .part-name {
+            font-size: 0.82rem;
+            font-weight: 700;
+            line-height: 1.25;
+            color: #f8fafc;
+            word-break: break-word;
+        }
+
+        .part-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+            font-size: 0.7rem;
+            color: var(--muted);
+        }
+
+        .part-rarity {
+            color: var(--rarity-color, #cbd5e1);
+            font-weight: 600;
+        }
+
+        .part-set {
+            font-size: 0.68rem;
+            color: #fca5a5;
+            background: rgba(185, 28, 28, 0.22);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            border-radius: 4px;
+            padding: 1px 5px;
+            align-self: flex-start;
+        }
+    </style>
+</head>
+<body data-mode="fest">
+    <header>
+        <div class="header-inner">
+            <div>
+                <h1>3D-Bauteil-Übersicht</h1>
+                <div class="subtitle" id="status-line">Lade Modelle …</div>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Darstellungsmodus">
+                <button type="button" class="mode-btn" id="btn-mode-fest" data-mode="fest" aria-pressed="true">Fest</button>
+                <button type="button" class="mode-btn" id="btn-mode-hologramm" data-mode="hologramm" aria-pressed="false">Hologramm</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="catalog-root"></main>
+
+    <script type="module">
+        import { ALL_PARTS } from './js/data/parts.js';
+        import { RARITY_CONFIG, TYPE_ICONS } from './js/config/rarity.js';
+        import { mountPart } from './js/models/index.js';
+
+        const GROUPS = [
+            { type: 'Waffe',     title: 'Waffen (Arm)' },
+            { type: 'Panzerung', title: 'Panzerung (Rumpf)' },
+            { type: 'Antrieb',   title: 'Antrieb (Beine)' },
+            { type: 'Energie',   title: 'Energie (Energiekerne)' },
+            { type: 'Werkzeug',  title: 'Werkzeuge' },
+        ];
+
+        const params = new URLSearchParams(window.location.search);
+        let currentMode = params.get('mode') === 'hologramm' ? 'hologramm' : 'fest';
+
+        const root = document.getElementById('catalog-root');
+        const statusLine = document.getElementById('status-line');
+        const btnFest = document.getElementById('btn-mode-fest');
+        const btnHolo = document.getElementById('btn-mode-hologramm');
+
+        const handles = [];
+
+        function updateModeUI() {
+            document.body.dataset.mode = currentMode;
+            btnFest.setAttribute('aria-pressed', String(currentMode === 'fest'));
+            btnHolo.setAttribute('aria-pressed', String(currentMode === 'hologramm'));
+        }
+
+        function setMode(nextMode) {
+            currentMode = nextMode === 'hologramm' ? 'hologramm' : 'fest';
+            updateModeUI();
+            for (const h of handles) {
+                if (h.ok && h.setMode) h.setMode(currentMode);
+            }
+        }
+
+        btnFest.addEventListener('click', () => setMode('fest'));
+        btnHolo.addEventListener('click', () => setMode('hologramm'));
+        updateModeUI();
+
+        const viewports = [];
+
+        for (const group of GROUPS) {
+            const parts = ALL_PARTS.filter((p) => p.type === group.type);
+            if (parts.length === 0) continue;
+
+            const section = document.createElement('section');
+            section.className = 'group-section';
+
+            const heading = document.createElement('h2');
+            heading.className = 'group-title';
+            heading.textContent = `${group.title} (${parts.length})`;
+            section.appendChild(heading);
+
+            const grid = document.createElement('div');
+            grid.className = 'parts-grid';
+
+            for (const part of parts) {
+                const rarity = RARITY_CONFIG[part.rarity] || RARITY_CONFIG.gewöhnlich;
+                const card = document.createElement('article');
+                card.className = 'part-card';
+                card.dataset.partId = part.id;
+                card.style.setProperty('--rarity-color', rarity.hex);
+
+                const viewport = document.createElement('div');
+                viewport.className = 'part-viewport';
+                viewport.dataset.mountState = 'loading';
+
+                const fallback = document.createElement('div');
+                fallback.className = 'part-fallback';
+                fallback.innerHTML = `${TYPE_ICONS[part.type] || ''}<span>2D-Symbol</span>`;
+                viewport.appendChild(fallback);
+
+                const nameEl = document.createElement('div');
+                nameEl.className = 'part-name';
+                nameEl.textContent = part.name;
+
+                const metaEl = document.createElement('div');
+                metaEl.className = 'part-meta';
+                metaEl.innerHTML = `<span class="part-rarity">${rarity.name}</span><span>${part.id}</span>`;
+
+                card.appendChild(viewport);
+                card.appendChild(nameEl);
+                card.appendChild(metaEl);
+
+                if (part.setName) {
+                    const setEl = document.createElement('div');
+                    setEl.className = 'part-set';
+                    setEl.textContent = part.setName;
+                    card.appendChild(setEl);
+                }
+
+                grid.appendChild(card);
+                viewports.push({ viewport, part });
+            }
+
+            section.appendChild(grid);
+            root.appendChild(section);
+        }
+
+        let mountedOk = 0;
+        let fallbackCount = 0;
+
+        for (const { viewport, part } of viewports) {
+            const handle = await mountPart(viewport, part.id, { mode: currentMode, partData: part });
+            handles.push(handle);
+            if (handle.ok) {
+                viewport.dataset.mountState = 'ok';
+                mountedOk += 1;
+            } else {
+                viewport.dataset.mountState = 'fallback';
+                viewport.dataset.fallbackReason = handle.reason || 'error';
+                fallbackCount += 1;
+            }
+        }
+
+        statusLine.textContent = fallbackCount > 0
+            ? `${ALL_PARTS.length} Bauteile (${fallbackCount} im 2D-Rückfall)`
+            : `${mountedOk} / ${ALL_PARTS.length} 3D-Modelle aktiv`;
+        document.body.dataset.catalogReady = 'true';
+
+        window.addEventListener('pagehide', () => {
+            for (const h of handles) h.unmount();
+        });
+    </script>
+</body>
+</html>
