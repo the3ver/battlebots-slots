@@ -6,10 +6,11 @@ function createMockEnvironment() {
     const mediaListeners = new Set();
     const observers = [];
     const renderers = [];
+    const callLog = [];
     let rafSeq = 0;
-    const activeRafs = new Set();
+    const activeRafs = new Map();
 
-    function createMockElement(tag = 'div', connected = true) {
+    function createMockElement(tag = 'div', connected = true, size = { width: 160, height: 160 }) {
         const children = [];
         const attrs = new Map();
         const el = {
@@ -19,13 +20,13 @@ function createMockEnvironment() {
             children,
             parentNode: null,
             isConnected: connected,
-            clientWidth: 160,
-            clientHeight: 160,
+            clientWidth: size.width,
+            clientHeight: size.height,
             width: 0,
             height: 0,
             setAttribute(k, v) { attrs.set(k, v); },
             getAttribute(k) { return attrs.get(k) ?? null; },
-            getBoundingClientRect() { return { width: 160, height: 160 }; },
+            getBoundingClientRect() { return { width: size.width, height: size.height }; },
             appendChild(child) {
                 child.parentNode = el;
                 children.push(child);
@@ -43,12 +44,25 @@ function createMockEnvironment() {
                 if (type === '2d') {
                     return {
                         clearRect: vi.fn(),
-                        drawImage: vi.fn(),
+                        drawImage: vi.fn(() => {
+                            callLog.push('drawImage');
+                        }),
                     };
                 }
                 if (type === 'webgl2' || type === 'webgl') {
                     const loseContext = vi.fn();
                     return {
+                        MAX_TEXTURE_SIZE: 0x0D33,
+                        MAX_VIEWPORT_DIMS: 0x0D3A,
+                        DEPTH_BITS: 0x0D56,
+                        RENDERER: 0x1F01,
+                        getParameter: vi.fn((param) => {
+                            if (param === 0x0D33) return 4096;
+                            if (param === 0x0D3A) return new Int32Array([4096, 4096]);
+                            if (param === 0x0D56) return 24;
+                            if (param === 0x1F01) return 'MockGPU';
+                            return 0;
+                        }),
                         getExtension: vi.fn((name) => (name === 'WEBGL_lose_context' ? { loseContext } : null)),
                         __loseContext: loseContext,
                     };
@@ -115,12 +129,19 @@ function createMockEnvironment() {
                 this.setClearColor = vi.fn();
                 this.setPixelRatio = vi.fn();
                 this.setSize = vi.fn((w, h) => {
+                    callLog.push('setSize');
                     if (this.domElement) {
                         this.domElement.width = w;
                         this.domElement.height = h;
                     }
                 });
-                this.render = vi.fn();
+                this.setViewport = vi.fn();
+                this.setScissor = vi.fn();
+                this.setScissorTest = vi.fn();
+                this.clear = vi.fn();
+                this.render = vi.fn(() => {
+                    callLog.push('render');
+                });
                 this.getContext = vi.fn(() => this._context);
                 renderers.push(this);
             }
@@ -131,14 +152,23 @@ function createMockEnvironment() {
         };
     }
 
-    const requestAnimationFrame = vi.fn(() => {
+    const requestAnimationFrame = vi.fn((cb) => {
         const id = ++rafSeq;
-        activeRafs.add(id);
+        activeRafs.set(id, cb);
         return id;
     });
     const cancelAnimationFrame = vi.fn((id) => {
         activeRafs.delete(id);
     });
+
+    function flushNextRaf(now = 100) {
+        const first = activeRafs.entries().next();
+        if (first.done) return false;
+        const [id, cb] = first.value;
+        activeRafs.delete(id);
+        cb(now);
+        return true;
+    }
 
     vi.stubGlobal('document', mockDocument);
     vi.stubGlobal('window', mockWindow);
@@ -154,6 +184,8 @@ function createMockEnvironment() {
         observers,
         renderers,
         activeRafs,
+        callLog,
+        flushNextRaf,
     };
 }
 
@@ -381,5 +413,47 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
         expect(env.renderers).toHaveLength(1);
         expect(env.renderers[0].dispose).toHaveBeenCalledTimes(1);
         expect(env.renderers[0].getContext().__loseContext).toHaveBeenCalledTimes(1);
+    });
+
+    it('zeichnet je Frame zuerst alle sichtbaren Karten in den Atlas und kopiert danach erst alle heraus', async () => {
+        const mockThree = env.createMockThree();
+        vi.doMock('../js/vendor/three.module.min.js', () => mockThree);
+
+        const { mountPart } = await import('../js/models/viewer.js');
+        const el1 = env.createMockElement('div', true, { width: 160, height: 160 });
+        const el2 = env.createMockElement('div', true, { width: 64, height: 64 });
+        const el3 = env.createMockElement('div', true, { width: 128, height: 128 });
+
+        const h1 = await mountPart(el1, 'wpn001', { mode: 'fest' });
+        const h2 = await mountPart(el2, 'arm001', { mode: 'hologramm' });
+        const h3 = await mountPart(el3, 'leg001', { mode: 'fest' });
+
+        // Call-Log für den eigentlichen Animationsframe zurücksetzen
+        env.callLog.length = 0;
+        expect(env.flushNextRaf(100)).toBe(true);
+
+        const renderAndCopy = env.callLog.filter((op) => op === 'render' || op === 'drawImage');
+        expect(renderAndCopy).toEqual([
+            'render', 'render', 'render',
+            'drawImage', 'drawImage', 'drawImage',
+        ]);
+
+        // Kein setSize zwischen zwei render()-Aufrufen oder zwischen render() und drawImage()
+        const firstRenderIdx = env.callLog.indexOf('render');
+        const setSizeAfterFirstRender = env.callLog.slice(firstRenderIdx).filter((op) => op === 'setSize');
+        expect(setSizeAfterFirstRender).toEqual([]);
+
+        // Zweiter Frame bei gleichen Größen braucht überhaupt kein setSize mehr
+        env.callLog.length = 0;
+        expect(env.flushNextRaf(116)).toBe(true);
+        expect(env.callLog.filter((op) => op === 'setSize')).toEqual([]);
+        expect(env.callLog.filter((op) => op === 'render' || op === 'drawImage')).toEqual([
+            'render', 'render', 'render',
+            'drawImage', 'drawImage', 'drawImage',
+        ]);
+
+        h1.unmount();
+        h2.unmount();
+        h3.unmount();
     });
 });

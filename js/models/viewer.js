@@ -6,12 +6,17 @@ const ROTATION_SPEED = 0.85; // rad/s
 const CAMERA_FOV = 34;
 const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
+const ATLAS_CELL_PAD = 1;
+const ATLAS_DEFAULT_MAX_DIM = 4096;
 
 let threePromise = null;
 let threeLoadAttempt = 0;
 let sharedRenderer = null;
 let rendererFailed = false;
 let sharedCanvas = null;
+let atlasWidth = 0;
+let atlasHeight = 0;
+let maxAtlasDim = ATLAS_DEFAULT_MAX_DIM;
 
 const instances = new Set();
 let rafId = null;
@@ -37,11 +42,12 @@ function isReducedMotion() {
 function onMotionPreferenceChange() {
     if (isReducedMotion()) {
         stopLoop();
-        for (const inst of instances) {
+        const all = [...instances];
+        for (const inst of all) {
             inst.pivot.rotation.y = INITIAL_ANGLE_Y;
-            inst.model.update(0, false);
-            renderInstance(inst);
+            inst.model.update(0, false, inst.cssH || 160);
         }
+        renderBatch(all);
     } else {
         ensureLoop();
     }
@@ -125,6 +131,9 @@ function teardownSharedResources() {
         sharedRenderer = null;
     }
     sharedCanvas = null;
+    atlasWidth = 0;
+    atlasHeight = 0;
+    maxAtlasDim = ATLAS_DEFAULT_MAX_DIM;
 }
 
 function unmountInstance(inst, { skipTeardown = false } = {}) {
@@ -164,6 +173,11 @@ function ensureRenderer(THREE) {
             sharedCanvas = null;
             return null;
         }
+        const maxTex = (typeof gl.getParameter === 'function' && gl.getParameter(gl.MAX_TEXTURE_SIZE)) || ATLAS_DEFAULT_MAX_DIM;
+        const maxVp = typeof gl.getParameter === 'function' ? gl.getParameter(gl.MAX_VIEWPORT_DIMS) : null;
+        const maxVpDim = maxVp && maxVp.length >= 2 ? Math.min(maxVp[0], maxVp[1]) : maxTex;
+        maxAtlasDim = Math.max(256, Math.min(maxTex, maxVpDim, ATLAS_DEFAULT_MAX_DIM));
+
         sharedRenderer = new THREE.WebGLRenderer({
             canvas: sharedCanvas,
             context: gl,
@@ -172,6 +186,7 @@ function ensureRenderer(THREE) {
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false,
         });
+        sharedRenderer.autoClear = false;
         sharedRenderer.setClearColor(0x000000, 0);
         sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
         sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -230,8 +245,8 @@ function positionCameraForSphere(camera, radius, aspect) {
     const dirLen = Math.hypot(CAMERA_ELEVATION_Y, 1);
 
     camera.aspect = safeAspect;
-    camera.near = Math.max(0.05, (distance - radius) * 0.25);
-    camera.far = distance + radius * 4 + 10;
+    camera.near = Math.max(0.05, distance - radius * 1.15);
+    camera.far = distance + radius * 1.15;
     camera.position.set(0, (CAMERA_ELEVATION_Y / dirLen) * distance, (1 / dirLen) * distance);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
@@ -246,6 +261,9 @@ function syncCanvasSize(inst) {
     const pxW = Math.round(cssW * dpr);
     const pxH = Math.round(cssH * dpr);
 
+    inst.cssW = cssW;
+    inst.cssH = cssH;
+
     if (inst.canvas.width !== pxW || inst.canvas.height !== pxH) {
         inst.canvas.width = pxW;
         inst.canvas.height = pxH;
@@ -254,18 +272,105 @@ function syncCanvasSize(inst) {
     return { pxW, pxH };
 }
 
-function renderInstance(inst) {
-    if (!sharedRenderer || !inst.ctx) return;
-    const { pxW, pxH } = syncCanvasSize(inst);
+function packAtlasCells(entries, maxDim) {
+    function tryPack(scale) {
+        let totalArea = 0;
+        let maxW = 0;
+        const sized = entries.map((e) => {
+            const w = Math.max(16, Math.min(maxDim, Math.floor(e.pxW * scale)));
+            const h = Math.max(16, Math.min(maxDim, Math.floor(e.pxH * scale)));
+            totalArea += (w + ATLAS_CELL_PAD) * (h + ATLAS_CELL_PAD);
+            if (w > maxW) maxW = w;
+            return { inst: e.inst, w, h };
+        });
 
-    if (sharedCanvas.width !== pxW || sharedCanvas.height !== pxH) {
-        sharedRenderer.setPixelRatio(1);
-        sharedRenderer.setSize(pxW, pxH, false);
+        const targetW = Math.min(maxDim, Math.max(maxW, Math.ceil(Math.sqrt(totalArea * 1.15))));
+        const cells = [];
+        let x = 0;
+        let y = 0;
+        let rowH = 0;
+        let usedW = 0;
+
+        for (const item of sized) {
+            if (x > 0 && x + item.w > targetW) {
+                x = 0;
+                y += rowH + ATLAS_CELL_PAD;
+                rowH = 0;
+            }
+            cells.push({ inst: item.inst, x, y, w: item.w, h: item.h });
+            x += item.w + ATLAS_CELL_PAD;
+            if (x > usedW) usedW = x;
+            if (item.h > rowH) rowH = item.h;
+        }
+
+        const usedH = y + rowH;
+        return {
+            cells,
+            reqW: Math.min(maxDim, Math.max(1, usedW)),
+            reqH: Math.max(1, usedH),
+            fits: usedW <= maxDim && usedH <= maxDim,
+        };
     }
 
-    sharedRenderer.render(inst.scene, inst.camera);
-    inst.ctx.clearRect(0, 0, pxW, pxH);
-    inst.ctx.drawImage(sharedCanvas, 0, 0, pxW, pxH);
+    let scale = 1;
+    let packed = tryPack(scale);
+    while (!packed.fits && scale > 0.1) {
+        const ratio = Math.min(maxDim / packed.reqW, maxDim / packed.reqH);
+        scale = Math.max(0.1, scale * Math.min(0.9, ratio * 0.95));
+        packed = tryPack(scale);
+    }
+    packed.reqH = Math.min(maxDim, packed.reqH);
+    return packed;
+}
+
+function renderBatch(targetInstances) {
+    if (!sharedRenderer || targetInstances.length === 0) return;
+
+    const entries = [];
+    for (const inst of targetInstances) {
+        if (!inst || inst.disposed || !inst.ctx) continue;
+        const { pxW, pxH } = syncCanvasSize(inst);
+        entries.push({ inst, pxW, pxH });
+    }
+    if (entries.length === 0) return;
+
+    const { cells, reqW, reqH } = packAtlasCells(entries, maxAtlasDim);
+
+    // Atlas-Fläche nur vergrößern, niemals innerhalb des Zeichen-Durchgangs ändern
+    const nextW = Math.max(atlasWidth, reqW);
+    const nextH = Math.max(atlasHeight, reqH);
+    if (nextW !== atlasWidth || nextH !== atlasHeight) {
+        atlasWidth = nextW;
+        atlasHeight = nextH;
+        sharedRenderer.setPixelRatio(1);
+        sharedRenderer.setSize(atlasWidth, atlasHeight, false);
+    }
+
+    // Durchgang 1: Alle sichtbaren Karten in den gemeinsamen Atlas zeichnen
+    sharedRenderer.setScissorTest(false);
+    sharedRenderer.setViewport(0, 0, atlasWidth, atlasHeight);
+    sharedRenderer.clear(true, true, true);
+    sharedRenderer.setScissorTest(true);
+
+    for (const cell of cells) {
+        const glY = atlasHeight - cell.y - cell.h;
+        sharedRenderer.setViewport(cell.x, glY, cell.w, cell.h);
+        sharedRenderer.setScissor(cell.x, glY, cell.w, cell.h);
+        sharedRenderer.render(cell.inst.scene, cell.inst.camera);
+    }
+
+    sharedRenderer.setScissorTest(false);
+
+    // Durchgang 2: Erst danach alle Zellen aus dem Atlas in die 2D-Karten kopieren
+    for (const cell of cells) {
+        const { inst } = cell;
+        inst.ctx.clearRect(0, 0, inst.canvas.width, inst.canvas.height);
+        inst.ctx.drawImage(
+            sharedCanvas,
+            cell.x, cell.y, cell.w, cell.h,
+            0, 0, inst.canvas.width, inst.canvas.height
+        );
+    }
 }
 
 function hasVisibleInstance() {
@@ -283,11 +388,16 @@ function tick(now) {
     if (!startTime) startTime = now;
     const elapsed = (now - startTime) * 0.001;
 
+    const visible = [];
     for (const inst of instances) {
         if (!inst.visible) continue;
         inst.pivot.rotation.y = INITIAL_ANGLE_Y + elapsed * ROTATION_SPEED;
-        inst.model.update(elapsed, true);
-        renderInstance(inst);
+        inst.model.update(elapsed, true, inst.cssH || 160);
+        visible.push(inst);
+    }
+
+    if (visible.length > 0) {
+        renderBatch(visible);
     }
 
     rafId = requestAnimationFrame(tick);
@@ -443,8 +553,9 @@ export function mountPart(element, partId, options = {}) {
         instances.add(inst);
 
         // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
-        model.update(0, false);
-        renderInstance(inst);
+        syncCanvasSize(inst);
+        model.update(0, false, inst.cssH || 160);
+        renderBatch([inst]);
         ensureLoop();
 
         return {
@@ -452,8 +563,8 @@ export function mountPart(element, partId, options = {}) {
             setMode(newMode) {
                 if (inst.disposed) return;
                 model.setMode(newMode);
-                model.update(0, !isReducedMotion());
-                renderInstance(inst);
+                model.update(0, !isReducedMotion(), inst.cssH || 160);
+                renderBatch([inst]);
             },
             unmount() {
                 unmountInstance(inst);
