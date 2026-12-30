@@ -28,6 +28,7 @@ import {
     RECONNECT_TIMEOUT_SECONDS,
     HEARTBEAT_INTERVAL_MS,
     HEARTBEAT_TIMEOUT_MS,
+    HIDDEN_HEARTBEAT_TIMEOUT_MS,
     VERSION_MISMATCH_MESSAGE,
     INVALID_BOT_MESSAGE,
     PEER_LEFT_MESSAGE,
@@ -178,7 +179,10 @@ describe('fetchTurnConfig', () => {
         expect(result).toEqual(servers);
     });
 
-    it('falls back to null on HTTP error or network failure', async () => {
+    it('falls back to null on HTTP 429, 503, or network failure', async () => {
+        const rateLimitFetch = vi.fn().mockResolvedValue({ ok: false, status: 429 });
+        expect(await fetchTurnConfig({ fetchImpl: rateLimitFetch })).toBeNull();
+
         const errFetch = vi.fn().mockResolvedValue({ ok: false, status: 503 });
         expect(await fetchTurnConfig({ fetchImpl: errFetch })).toBeNull();
 
@@ -620,5 +624,303 @@ describe('trysteroTransport adapter (Trystero 0.27 object API)', () => {
 
         handle.send({ type: 'room_full', v: 1 }, 'peer-b');
         expect(sendSpy).toHaveBeenCalledWith({ type: 'room_full', v: 1 }, { target: 'peer-b' });
+    });
+
+    it('R4: ignores incoming messages with missing or null peerId', async () => {
+        let msgCb = null;
+        const fakeRoom = {
+            makeAction: () => ({
+                send: vi.fn().mockResolvedValue(undefined),
+                onMessage: (cb) => { msgCb = cb; },
+            }),
+            onPeerJoin: vi.fn(),
+            onPeerLeave: vi.fn(),
+            leave: vi.fn(),
+        };
+
+        const transport = createTrysteroTransport({
+            importer: async () => ({ joinRoom: () => fakeRoom }),
+            turnFetcher: async () => null,
+        });
+
+        const received = [];
+        await transport.connect('ABCDEF', {
+            onMessage: (data, id) => received.push({ data, id }),
+        });
+
+        msgCb({ type: 'leave', v: 1 }, null);
+        msgCb({ type: 'leave', v: 1 }, undefined);
+        msgCb({ type: 'leave', v: 1 }, {});
+        msgCb({ type: 'leave', v: 1 }, { peerId: '' });
+        msgCb({ type: 'hello', v: 1 }, { peerId: 'valid-peer' });
+
+        expect(received).toEqual([{ data: { type: 'hello', v: 1 }, id: 'valid-peer' }]);
+    });
+
+    it('TURN: fetches credentials only once per transport session and reports STUN-only on 429', async () => {
+        const fakeRoom = {
+            makeAction: () => ({
+                send: vi.fn().mockResolvedValue(undefined),
+                onMessage: vi.fn(),
+            }),
+            onPeerJoin: vi.fn(),
+            onPeerLeave: vi.fn(),
+            leave: vi.fn(),
+        };
+        const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 429 });
+        const turnFetcher = vi.fn(() => fetchTurnConfig({ fetchImpl: fetchMock }));
+
+        const transport = createTrysteroTransport({
+            importer: async () => ({ joinRoom: () => fakeRoom }),
+            turnFetcher,
+        });
+
+        const infos = [];
+        const h1 = await transport.connect('ABCD23', { onInfo: (d) => infos.push(d) });
+        h1.leave();
+        const h2 = await transport.connect('ABCD23', { onInfo: (d) => infos.push(d) });
+        h2.leave();
+
+        expect(turnFetcher).toHaveBeenCalledTimes(1);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(infos).toEqual(['Nur STUN (kein TURN)', 'Nur STUN (kein TURN)']);
+    });
+});
+
+describe('R1: message type x status matrix & peerId binding', () => {
+    it('discards packets with null or empty peerId in connected, waiting, and reconnecting', async () => {
+        const hub = createMemoryTransportHub();
+        const host = createOnlineSession({
+            transport: hub.createTransport('host'),
+            getLocalRobot: makeDamagedRobot,
+        });
+        const guest = createOnlineSession({
+            transport: hub.createTransport('guest'),
+            getLocalRobot: makeSecondRobot,
+        });
+
+        await host.create('NUK234');
+        hub.injectRawMessage('NUK234', 'host', { type: 'room_full', v: PROTOCOL_VERSION }, null);
+        hub.injectRawMessage('NUK234', 'host', { type: 'leave', v: PROTOCOL_VERSION }, null);
+        expect(host.getState().status).toBe('waiting');
+
+        await guest.join('NUK234');
+        await flushMicrotasks();
+        expect(host.getState().status).toBe('connected');
+
+        hub.injectRawMessage('NUK234', 'host', { type: 'leave', v: PROTOCOL_VERSION }, null);
+        hub.injectRawMessage('NUK234', 'host', { type: 'leave', v: PROTOCOL_VERSION }, '');
+        hub.injectRawMessage('NUK234', 'host', { type: 'room_full', v: PROTOCOL_VERSION }, null);
+        expect(host.getState().status).toBe('connected');
+        expect(host.getState().peerId).toBe('guest');
+    });
+
+    it('rejects room_full from third peer during handshake (protocolOk: false) and after resumePartner', async () => {
+        let hostCallbacks = null;
+        const sent = [];
+        const manualTransport = {
+            async connect(_code, cbs) {
+                hostCallbacks = cbs;
+                return {
+                    send(pkt, target) { sent.push({ pkt, target }); },
+                    leave() {},
+                };
+            },
+        };
+        const host = createOnlineSession({
+            transport: manualTransport,
+            getLocalRobot: makeDamagedRobot,
+        });
+        await host.create('HND234');
+
+        // Partner joins -> connected, peerId='partner', protocolOk=false (Handshake)
+        hostCallbacks.onPeerJoin('partner');
+        expect(host.getState().status).toBe('connected');
+        expect(host.getState().peerId).toBe('partner');
+        expect(host.getState().protocolOk).toBe(false);
+
+        // Third peer sends room_full during handshake -> must be discarded and rejected
+        hostCallbacks.onMessage({ type: 'room_full', v: PROTOCOL_VERSION }, 'attacker');
+        expect(host.getState().status).toBe('connected');
+        expect(host.getState().peerId).toBe('partner');
+        expect(sent.some(s => s.target === 'attacker' && s.pkt.type === 'room_full')).toBe(true);
+
+        // Complete handshake, disconnect, then resume via onPeerJoin (viaHello: false -> protocolOk: false again)
+        hostCallbacks.onMessage({ type: 'hello', v: PROTOCOL_VERSION }, 'partner');
+        expect(host.getState().protocolOk).toBe(true);
+        hostCallbacks.onPeerLeave('partner');
+        expect(host.getState().status).toBe('reconnecting');
+
+        hostCallbacks.onPeerJoin('partner');
+        expect(host.getState().status).toBe('connected');
+        expect(host.getState().protocolOk).toBe(false);
+
+        // Third peer sends room_full right after resumePartner -> must be discarded
+        hostCallbacks.onMessage({ type: 'room_full', v: PROTOCOL_VERSION }, 'attacker-2');
+        expect(host.getState().status).toBe('connected');
+        expect(host.getState().peerId).toBe('partner');
+    });
+
+    const samplePackets = {
+        room_full: { type: 'room_full', v: PROTOCOL_VERSION },
+        hello: { type: 'hello', v: PROTOCOL_VERSION },
+        leave: { type: 'leave', v: PROTOCOL_VERSION },
+        hb: { type: 'hb', v: PROTOCOL_VERSION, hidden: false },
+        bot: { type: 'bot', v: PROTOCOL_VERSION, slots: { 'L-Arm': 'wpn005', 'R-Arm': null, 'Rumpf': null, 'Beine': null, 'Energie': null } },
+    };
+
+    const matrixCases = [
+        // waiting-host (no partner bound yet)
+        ['waiting-host', 'room_full', 'waiting', null],
+        ['waiting-host', 'hello', 'waiting', 'third'], // first hello binds peer & sets protocolOk
+        ['waiting-host', 'leave', 'waiting', null],
+        ['waiting-host', 'hb', 'waiting', null],
+        ['waiting-host', 'bot', 'waiting', null],
+        // waiting-guest (no partner bound yet)
+        ['waiting-guest', 'room_full', 'ended', null],
+        ['waiting-guest', 'hello', 'waiting', 'third'],
+        ['waiting-guest', 'leave', 'waiting', null],
+        ['waiting-guest', 'hb', 'waiting', null],
+        ['waiting-guest', 'bot', 'waiting', null],
+        // handshake (connected, protocolOk: false, bound to 'partner', packet from 'third')
+        ['handshake', 'room_full', 'connected', 'partner'],
+        ['handshake', 'hello', 'connected', 'partner'],
+        ['handshake', 'leave', 'connected', 'partner'],
+        ['handshake', 'hb', 'connected', 'partner'],
+        ['handshake', 'bot', 'connected', 'partner'],
+        // connected (connected, protocolOk: true, bound to 'partner', packet from 'third')
+        ['connected', 'room_full', 'connected', 'partner'],
+        ['connected', 'hello', 'connected', 'partner'],
+        ['connected', 'leave', 'connected', 'partner'],
+        ['connected', 'hb', 'connected', 'partner'],
+        ['connected', 'bot', 'connected', 'partner'],
+        // reconnecting (disconnectedPeerId='partner', packet from 'third' without secret)
+        ['reconnecting', 'room_full', 'reconnecting', null],
+        ['reconnecting', 'hello', 'reconnecting', null],
+        ['reconnecting', 'leave', 'reconnecting', null],
+        ['reconnecting', 'hb', 'reconnecting', null],
+        ['reconnecting', 'bot', 'reconnecting', null],
+    ];
+
+    it.each(matrixCases)(
+        'status=%s type=%s from third peer -> status=%s peerId=%s',
+        async (scenario, msgType, expectedStatus, expectedPeerId) => {
+            let cbs = null;
+            const sent = [];
+            const transport = {
+                async connect(_code, callbacks) {
+                    cbs = callbacks;
+                    return {
+                        send(pkt, target) { sent.push({ pkt, target }); },
+                        leave() {},
+                    };
+                },
+            };
+            const session = createOnlineSession({
+                transport,
+                getLocalRobot: makeDamagedRobot,
+            });
+
+            if (scenario === 'waiting-guest') {
+                await session.join('MTX234');
+            } else {
+                await session.create('MTX234');
+            }
+
+            if (scenario === 'handshake') {
+                cbs.onPeerJoin('partner');
+            } else if (scenario === 'connected') {
+                cbs.onPeerJoin('partner');
+                cbs.onMessage({ type: 'hello', v: PROTOCOL_VERSION }, 'partner');
+            } else if (scenario === 'reconnecting') {
+                cbs.onPeerJoin('partner');
+                cbs.onMessage({ type: 'hello', v: PROTOCOL_VERSION }, 'partner');
+                cbs.onPeerLeave('partner');
+            }
+
+            cbs.onMessage(samplePackets[msgType], 'third');
+
+            const st = session.getState();
+            expect(st.status).toBe(expectedStatus);
+            expect(st.peerId).toBe(expectedPeerId);
+            if (scenario === 'waiting-guest' && msgType === 'room_full') {
+                expect(st.error).toBe(ROOM_FULL_MESSAGE);
+            }
+            if (scenario === 'waiting-host' || scenario === 'waiting-guest') {
+                if (msgType === 'bot') {
+                    expect(st.remoteBot).toBeNull();
+                }
+            }
+            if (scenario === 'handshake' || scenario === 'connected' || scenario === 'reconnecting') {
+                expect(sent.some(s => s.target === 'third' && s.pkt.type === 'room_full')).toBe(true);
+            }
+            session.leave();
+        }
+    );
+});
+
+describe('R2: hidden local tab uses long heartbeat timeout and resets short window on foreground', () => {
+    it('stays connected while own tab is hidden with 3.5s throttled ticks and restarts 6s window on visible', async () => {
+        const localDoc = new EventTarget();
+        localDoc.visibilityState = 'visible';
+
+        let now = 1000;
+        let intervalCb = null;
+        let cbs = null;
+        const transport = {
+            async connect(_code, callbacks) {
+                cbs = callbacks;
+                return { send() {}, leave() {} };
+            },
+        };
+
+        const session = createOnlineSession({
+            transport,
+            getLocalRobot: makeDamagedRobot,
+            doc: localDoc,
+            nowFn: () => now,
+            setIntervalFn: (fn) => { intervalCb = fn; return 1; },
+            clearIntervalFn: () => { intervalCb = null; },
+            setTimeoutFn: () => 2,
+            clearTimeoutFn: () => {},
+        });
+
+        await session.create('HGD234');
+        cbs.onPeerJoin('partner');
+        cbs.onMessage({ type: 'hello', v: PROTOCOL_VERSION }, 'partner');
+        expect(session.getState().status).toBe('connected');
+
+        // Own tab goes to background (hidden)
+        localDoc.visibilityState = 'hidden';
+        localDoc.dispatchEvent(new Event('visibilitychange'));
+
+        // Simulate throttled 3500ms ticks (<= HEARTBEAT_TIMEOUT_MS=6000) with NO incoming packets for 10500ms
+        for (let i = 0; i < 3; i++) {
+            now += 3500;
+            intervalCb();
+        }
+        expect(session.getState().status).toBe('connected');
+
+        // Still connected well below HIDDEN_HEARTBEAT_TIMEOUT_MS (60s)
+        now += 3500;
+        intervalCb();
+        expect(session.getState().status).toBe('connected');
+
+        // Return to foreground -> short window (6s) starts fresh from now
+        localDoc.visibilityState = 'visible';
+        localDoc.dispatchEvent(new Event('visibilitychange'));
+
+        // 4s after returning to foreground -> still connected
+        now += 4000;
+        intervalCb();
+        expect(session.getState().status).toBe('connected');
+
+        // 2.5s more (6.5s total since becoming visible, >= HEARTBEAT_TIMEOUT_MS) -> now reconnecting
+        now += 2500;
+        intervalCb();
+        expect(session.getState().status).toBe('reconnecting');
+        expect(HIDDEN_HEARTBEAT_TIMEOUT_MS).toBeGreaterThan(HEARTBEAT_TIMEOUT_MS);
+
+        session.leave();
     });
 });

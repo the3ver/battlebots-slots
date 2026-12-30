@@ -271,7 +271,9 @@ export function createOnlineSession({
                 sendPacket({ type: 'hb', hidden: isLocalHidden() }, state.peerId);
             }
 
-            const effectiveTimeout = peerHidden ? hiddenHeartbeatTimeoutMs : heartbeatTimeoutMs;
+            const effectiveTimeout = (peerHidden || isLocalHidden())
+                ? hiddenHeartbeatTimeoutMs
+                : heartbeatTimeoutMs;
             if (current - lastPeerActivityAt >= effectiveTimeout) {
                 startReconnectCountdown(seq);
             }
@@ -396,20 +398,14 @@ export function createOnlineSession({
 
     function handleIncoming(packet, peerId, seq) {
         if (seq !== connectionSeq) return;
+        if (typeof peerId !== 'string' || !peerId) return;
         if (state.status !== 'connected' && state.status !== 'waiting' && state.status !== 'reconnecting') {
             return;
         }
 
-        // Handle room_full before partner binding if we are not yet an established member
-        if (packet && typeof packet === 'object' && packet.type === 'room_full' && packet.v === PROTOCOL_VERSION) {
-            if (!state.protocolOk) {
-                endSession(ROOM_FULL_MESSAGE);
-            }
-            return;
-        }
-
-        // Strict single-partner binding: discard packets from any peer other than the bound partner
-        if (state.status === 'connected' && state.peerId && peerId && peerId !== state.peerId) {
+        // Strict single-partner binding: once a peerId is bound (in connected, handshake, or after hello),
+        // discard packets from any other peer (including room_full) and inform them that the room is full.
+        if (state.peerId && peerId !== state.peerId) {
             rejectThirdPeer(peerId);
             return;
         }
@@ -431,6 +427,35 @@ export function createOnlineSession({
                     return;
                 }
                 resumePartner(peerId, seq, { viaHello: true });
+                return;
+            }
+            if (packet && typeof packet === 'object' && packet.type === 'room_full') {
+                return;
+            }
+        }
+
+        // Handle room_full AFTER peerId binding:
+        // - Host in waiting always discards room_full.
+        // - Guest without a partner (waiting) accepts room_full.
+        // - Guest during initial handshake (!protocolOk) accepts room_full only from its bound peer (checked above).
+        // - Once protocolOk is true (or for host), room_full is discarded.
+        if (packet && typeof packet === 'object' && packet.type === 'room_full' && packet.v === PROTOCOL_VERSION) {
+            if (state.status === 'waiting') {
+                if (state.role === 'guest' && !state.peerId) {
+                    endSession(ROOM_FULL_MESSAGE);
+                }
+                return;
+            }
+            if (state.status === 'connected' && !state.protocolOk && state.role === 'guest') {
+                endSession(ROOM_FULL_MESSAGE);
+            }
+            return;
+        }
+
+        // In waiting without a bound partner, only 'hello' may initiate the handshake;
+        // discard leave, hb, bot, or other packets from unbound peers.
+        if (state.status === 'waiting' && !state.peerId) {
+            if (!packet || typeof packet !== 'object' || packet.type !== 'hello') {
                 return;
             }
         }
@@ -455,6 +480,10 @@ export function createOnlineSession({
         }
 
         if (packet.type === 'hello') {
+            if (state.status === 'reconnecting' && peerId === disconnectedPeerId) {
+                resumePartner(peerId, seq, { viaHello: true });
+                return;
+            }
             if (helloTimer !== null) {
                 clearTimeoutFn(helloTimer);
                 helloTimer = null;

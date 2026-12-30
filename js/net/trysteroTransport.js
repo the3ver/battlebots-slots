@@ -8,22 +8,30 @@ import { fetchTurnConfig } from './turnConfig.js';
 export const TRYSTERO_APP_ID = 'battlebots-slots-p2p';
 const ROOM_PREFIX = 'bbs_';
 
-let cachedJoinRoom = null;
+let defaultCachedJoinRoom = null;
+
+async function defaultImporter() {
+    return import('./vendor/trystero-torrent.esm.js');
+}
 
 async function loadTrysteroJoinRoom(importer) {
-    if (cachedJoinRoom) return cachedJoinRoom;
+    if (importer === defaultImporter && defaultCachedJoinRoom) {
+        return defaultCachedJoinRoom;
+    }
     const mod = await importer();
     if (!mod || typeof mod.joinRoom !== 'function') {
         throw new Error('Trystero-Modul konnte nicht geladen werden.');
     }
-    cachedJoinRoom = mod.joinRoom;
-    return cachedJoinRoom;
+    if (importer === defaultImporter) {
+        defaultCachedJoinRoom = mod.joinRoom;
+    }
+    return mod.joinRoom;
 }
 
 function extractPeerId(info) {
-    if (typeof info === 'string') return info;
+    if (typeof info === 'string') return info || null;
     if (info && typeof info === 'object' && typeof info.peerId === 'string') {
-        return info.peerId;
+        return info.peerId || null;
     }
     return null;
 }
@@ -66,14 +74,25 @@ function bindAction(room, actionName, onReceive) {
 }
 
 export function createTrysteroTransport({
-    importer = () => import('./vendor/trystero-torrent.esm.js'),
+    importer = defaultImporter,
     turnFetcher = fetchTurnConfig,
 } = {}) {
+    let cachedTurnPromise = null;
+
+    function getTurnConfigOnce() {
+        if (!cachedTurnPromise) {
+            cachedTurnPromise = Promise.resolve()
+                .then(() => turnFetcher())
+                .catch(() => null);
+        }
+        return cachedTurnPromise;
+    }
+
     return {
         async connect(roomCode, callbacks) {
-            const turnConfig = await turnFetcher();
+            const turnConfig = await getTurnConfigOnce();
             if (callbacks.onInfo) {
-                callbacks.onInfo(turnConfig ? 'TURN aktiv' : 'Nur STUN');
+                callbacks.onInfo(turnConfig ? 'TURN aktiv' : 'Nur STUN (kein TURN)');
             }
 
             const joinRoom = await loadTrysteroJoinRoom(importer);
@@ -84,7 +103,7 @@ export function createTrysteroTransport({
             const room = joinRoom(config, `${ROOM_PREFIX}${roomCode}`);
 
             const sendMsg = bindAction(room, 'msg', (data, peerId) => {
-                if (callbacks.onMessage) callbacks.onMessage(data, peerId);
+                if (peerId && callbacks.onMessage) callbacks.onMessage(data, peerId);
             });
 
             if (typeof room.onPeerJoin === 'function') {
