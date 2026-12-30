@@ -168,6 +168,7 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
     afterEach(() => {
         vi.unstubAllGlobals();
         vi.doUnmock('../js/vendor/three.module.min.js');
+        vi.doUnmock('../js/models/factory.js');
     });
 
     it('baut beim letzten unmount() Renderer, Kontext, Listener und Observer ab und erlaubt erneutes mountPart()', async () => {
@@ -330,5 +331,61 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
         expect(el.children).toHaveLength(1);
 
         second.unmount();
+    });
+
+    it('räumt gemeinsame Ressourcen auf, wenn createPartModel wirft', async () => {
+        const mockThree = env.createMockThree();
+        vi.doMock('../js/vendor/three.module.min.js', () => mockThree);
+        vi.doMock('../js/models/factory.js', () => ({
+            hasPartModel: () => true,
+            createPartModel: () => {
+                throw new Error('broken recipe');
+            },
+        }));
+
+        const { mountPart } = await import('../js/models/viewer.js');
+        const el = env.createMockElement('div', true);
+
+        const res = await mountPart(el, 'wpn001', { mode: 'fest' });
+        expect(res.ok).toBe(false);
+        expect(res.reason).toBe('model-error');
+        expect(el.children).toHaveLength(0);
+        expect(env.renderers).toHaveLength(1);
+        expect(env.renderers[0].dispose).toHaveBeenCalledTimes(1);
+        expect(env.renderers[0].getContext().__loseContext).toHaveBeenCalledTimes(1);
+    });
+
+    it('räumt Modell und gemeinsame Ressourcen auf, wenn createViewerRig wirft', async () => {
+        const mockThree = env.createMockThree();
+        const disposeSpy = vi.fn();
+        vi.doMock('../js/vendor/three.module.min.js', () => ({
+            ...mockThree,
+            Box3: class BrokenBox3 {
+                setFromObject() {
+                    throw new Error('rig failure');
+                }
+            },
+        }));
+        vi.doMock('../js/models/factory.js', () => ({
+            hasPartModel: () => true,
+            createPartModel: () => ({
+                group: new mockThree.Group(),
+                dispose: disposeSpy,
+                update: vi.fn(),
+                setMode: vi.fn(),
+            }),
+        }));
+
+        const { mountPart } = await import('../js/models/viewer.js');
+        const el = env.createMockElement('div', true);
+
+        const res = await mountPart(el, 'wpn001', { mode: 'fest' });
+        expect(res.ok).toBe(false);
+        expect(res.reason).toBe('model-error');
+        expect(disposeSpy).toHaveBeenCalledTimes(1);
+        expect(el.children).toHaveLength(0);
+        expect(env.renderers).toHaveLength(1);
+        expect(env.renderers[0].dispose).toHaveBeenCalledTimes(1);
+        expect(env.renderers[0].getContext().__loseContext).toHaveBeenCalledTimes(1);
     });
 });
