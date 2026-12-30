@@ -38,10 +38,10 @@ describe('Battle Engine & Simulation Service', () => {
 
     describe('generateOpponent', () => {
         const playerPower = getRobotPower(mockPlayerRobot);
-        const expectPowerInBounds = (opponent) => {
+        const expectPowerInBounds = (opponent, basePower = playerPower) => {
             const oppPower = getRobotPower(opponent);
-            expect(oppPower).toBeGreaterThan(playerPower * 0.7);
-            expect(oppPower).toBeLessThan(playerPower * 1.4);
+            expect(oppPower).toBeGreaterThanOrEqual(Math.floor(basePower * 0.85));
+            expect(oppPower).toBeLessThanOrEqual(Math.ceil(basePower * 1.15));
         };
 
         it.each([0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.999])('generates an opponent with valid parts and power scaled to player (rng %s)', (value) => {
@@ -51,12 +51,22 @@ describe('Battle Engine & Simulation Service', () => {
             expectPowerInBounds(opponent);
         });
 
-        // Bekannter Fehler im Spielcode, https://github.com/the3ver/battlebots-slots/issues/13:
-        // Bei kleinem Budget und wechselnden Picks bleibt der Gegner bei 122 von 180.
-        // Nach dem Fix wird dieser Test rot; dann `it.fails` durch `it` ersetzen.
-        it.fails('keeps opponent power within bounds on a low-budget pick path', () => {
+        // Issue #13: generateOpponent hält 85 bis 115 % ein, auch auf ungünstigen Pick-Pfaden.
+        it('keeps opponent power within 85-115% bounds on a low-budget pick path', () => {
             const rolls = [0, 0.99, 0.99, 0.99, 0];
             expectPowerInBounds(generateOpponent(mockPlayerRobot, undefined, () => rolls.shift() ?? 0));
+        });
+
+        it('keeps opponent power within 85-115% bounds across 100 deterministic seeds', () => {
+            for (let seed = 1; seed <= 100; seed++) {
+                let s = seed >>> 0;
+                const rng = () => {
+                    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+                    return s / 4294967296;
+                };
+                const opponent = generateOpponent(mockPlayerRobot, undefined, rng);
+                expectPowerInBounds(opponent);
+            }
         });
 
         it('adapts slot count and budget for beginner bots (1 weapon + 1 torso)', () => {

@@ -267,8 +267,9 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         await page.clock.fastForward(100);
         await expect(attackBtn).toBeDisabled();
 
-        // Aufgeben funktioniert ebenfalls (2-Tipp-Bestätigung)
+        // Aufgeben funktioniert ebenfalls (2-Tipp-Bestätigung mit >= 400ms Abstand)
         await page.click('#arena-surrender-btn');
+        await page.clock.fastForward(450);
         await page.click('#arena-surrender-btn');
         await expect(page.locator('#battle-result-modal')).toBeVisible();
     });
@@ -294,6 +295,7 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
             expect(during.arenaCanvases).toBe(1);
 
             await page.click('#arena-surrender-btn');
+            await page.clock.fastForward(450);
             await page.click('#arena-surrender-btn');
             await expect(page.locator('#battle-result-modal')).toBeVisible();
             await page.click('#battle-result-close-btn');
@@ -576,12 +578,19 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         await expect(page.locator('#battle-result-modal')).toBeHidden();
         await expect(surrenderBtn).toHaveAttribute('data-confirm-armed', 'true');
 
+        // Zu schneller zweiter Tipp nach 50 ms wird ignoriert (Schutz gegen Doppeltipp)
+        await page.clock.fastForward(50);
+        await surrenderBtn.click();
+        expect(surrenderDialogs).toEqual([]);
+        await expect(page.locator('#battle-result-modal')).toBeHidden();
+        await expect(surrenderBtn).toHaveAttribute('data-confirm-armed', 'true');
+
         // Kampf läuft während Rückfrage weiter (Cooldown schreitet fort)
-        await page.clock.fastForward(500);
+        await page.clock.fastForward(450);
         const statusAfter = await lArmBtn.locator('.arena-btn-status').textContent();
         expect(statusAfter).not.toBe(statusBefore);
 
-        // Zweiter Tipp bestätigt das Aufgeben ohne Browser-Dialog
+        // Zweiter Tipp nach >= 400 ms bestätigt das Aufgeben ohne Browser-Dialog
         await surrenderBtn.click();
         expect(surrenderDialogs).toEqual([]);
         await expect(page.locator('#battle-result-modal')).toBeVisible();

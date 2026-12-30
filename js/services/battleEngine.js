@@ -28,6 +28,8 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     const playerHasEnergy = !!playerRobot?.['Energie'];
 
     // 2. Ziel-Budget: 85% bis 115% des Spielerwerts (in gleicher Liga/Klasse)
+    const minPower = playerPower > 0 ? Math.floor(playerPower * 0.85) : 0;
+    const maxPower = playerPower > 0 ? Math.ceil(playerPower * 1.15) : 100;
     const powerMultiplier = 0.85 + rng() * 0.3; // 0.85 - 1.15
     const targetPower = Math.max(20, Math.round(playerPower * powerMultiplier));
     let remainingBudget = targetPower;
@@ -99,6 +101,57 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
         }
     }
 
+    // 5. Nachjustierung (Issue #13): stelle sicher, dass das Gegner-Budget in [85%, 115%] liegt
+    if (playerPower > 0 && (currentPower < minPower || currentPower > maxPower)) {
+        const adjustTowardsBounds = (allowHigherRarity) => {
+            for (let iter = 0; iter < 12; iter++) {
+                if (currentPower >= minPower && currentPower <= maxPower) break;
+                const needHigher = currentPower < minPower;
+                let bestSwap = null;
+                let bestDist = Infinity;
+
+                for (const slot of slotsToFill) {
+                    const currentPart = opponent[slot];
+                    if (!currentPart) continue;
+                    const partType = (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
+                    const pool = allParts.filter(p =>
+                        p.slot === partType &&
+                        p.type !== 'Werkzeug' &&
+                        p.id !== currentPart.id &&
+                        (allowHigherRarity || (rarityRanks[p.rarity] || 1) <= maxPlayerRarityRank + 1)
+                    );
+
+                    for (const candidate of pool) {
+                        const newPower = currentPower - currentPart.cost + candidate.cost;
+                        if (needHigher && candidate.cost <= currentPart.cost) continue;
+                        if (!needHigher && candidate.cost >= currentPart.cost) continue;
+                        if (needHigher && newPower > maxPower) continue;
+                        if (!needHigher && newPower < minPower) continue;
+
+                        const dist = Math.abs(newPower - targetPower);
+                        if (dist < bestDist) {
+                            bestDist = dist;
+                            bestSwap = { slot, candidate, newPower };
+                        }
+                    }
+                }
+
+                if (!bestSwap) break;
+                opponent[bestSwap.slot] = {
+                    ...bestSwap.candidate,
+                    instanceId: uuid(),
+                    currentHP: bestSwap.candidate.stats?.hp || 50,
+                };
+                currentPower = bestSwap.newPower;
+            }
+        };
+
+        adjustTowardsBounds(false);
+        if (currentPower < minPower || currentPower > maxPower) {
+            adjustTowardsBounds(true);
+        }
+    }
+
     return opponent;
 }
 
@@ -108,7 +161,7 @@ export function calculateBattleRewards(result, opponent, playerStartHP, playerCu
 
     const opponentPower = getRobotPower(opponent);
 
-    if (result === 'win' || result === 'win_tko') {
+    if (result === 'win' || result === 'win_tko' || result === 'win_torso') {
         baseReward = 50 + Math.round(opponentPower * 0.2);
         const hpLost = Math.max(0, playerStartHP - playerCurrentHP);
         const hpLostPercentage = playerStartHP > 0 ? (hpLost / playerStartHP) : 0;
@@ -116,7 +169,7 @@ export function calculateBattleRewards(result, opponent, playerStartHP, playerCu
     } else if (result === 'draw') {
         baseReward = 25;
         bonusReward = 0;
-    } else { // 'loss', 'loss_tko', 'surrender'
+    } else { // 'loss', 'loss_tko', 'loss_torso', 'surrender'
         baseReward = 10;
         bonusReward = 0;
     }

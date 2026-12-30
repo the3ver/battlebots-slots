@@ -8,6 +8,8 @@ import {
     getArenaControlsState,
     capturePartHpSnapshot,
     mapEventsToAnimations,
+    resolveValidTargetSlot,
+    isTargetStrongForSide,
 } from '../js/ui/arenaViewModel.js';
 import { mountArenaScene } from '../js/ui/arenaScene.js';
 
@@ -189,6 +191,7 @@ describe('Arena ViewModel: Zuordnung Ereignis zu Animation', () => {
                 attackerSide: 'a',
                 attackerSlot: 'L-Arm',
                 damage: 42,
+                strong: false,
                 reflected: false,
                 targetInstanceId: 'b-rumpf',
             },
@@ -260,6 +263,24 @@ describe('Arena ViewModel: Zuordnung Ereignis zu Animation', () => {
 
         const drawAnims = mapEventsToAnimations([{ type: 'end', winner: null, reason: 'draw' }], sim);
         expect(drawAnims).toEqual([{ type: 'ko', winner: null, loser: 'both', reason: 'draw' }]);
+    });
+
+    it('prüft Zielvalidierung und Stärke-Hinweis im ViewModel', () => {
+        const sim = createSampleBattle();
+        // L-Arm is wpn005 (Energie -> stark gg. L-Arm/R-Arm), R-Arm is wpn001 (Stich -> stark gg. Energie)
+        expect(resolveValidTargetSlot(sim, 'b', 'L-Arm')).toBe('L-Arm');
+        expect(resolveValidTargetSlot(sim, 'b', 'Unbekannt')).toBeNull();
+        expect(isTargetStrongForSide(sim, 'a', 'L-Arm')).toBe(true);
+        expect(isTargetStrongForSide(sim, 'a', 'Energie')).toBe(true);
+        expect(isTargetStrongForSide(sim, 'a', 'Rumpf')).toBe(false);
+
+        const controls = getArenaControlsState(sim, 'a', 'L-Arm');
+        expect(controls.selectedTargetSlot).toBe('L-Arm');
+        expect(controls.weapons[0].strongAgainstTarget).toBe(true);
+        expect(controls.weapons[1].strongAgainstTarget).toBe(false);
+
+        sim.sides.b.parts['L-Arm'].currentHP = 0;
+        expect(resolveValidTargetSlot(sim, 'b', 'L-Arm')).toBeNull();
     });
 
     it('arbeitet direkt mit echten step()-Ereignissen aus battleSim.js zusammen', () => {
@@ -380,6 +401,7 @@ describe('Arena Scene: Fehler-Abbau & Unentschieden-Callouts', () => {
             },
         };
 
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
             const container = makeEl('div');
             const sim = createSampleBattle();
@@ -395,8 +417,10 @@ describe('Arena Scene: Fehler-Abbau & Unentschieden-Callouts', () => {
             expect(container.querySelectorAll('canvas')).toHaveLength(0);
             expect(disposeSpy).toHaveBeenCalledTimes(1);
             expect(loseContextSpy).toHaveBeenCalledTimes(1);
+            expect(warnSpy).toHaveBeenCalledTimes(1);
             handle.destroy();
         } finally {
+            warnSpy.mockRestore();
             globalThis.document = origDocument;
         }
     });

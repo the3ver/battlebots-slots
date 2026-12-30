@@ -4,6 +4,7 @@
  * State is a plain JSON-serializable object with symmetric sides 'a' and 'b'.
  */
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
+import { getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
 import { getActiveSetBonuses } from './workshop.js';
 
 export const TICK_MS = 50;
@@ -375,7 +376,17 @@ function findPartEntry(parts, predicate) {
     return Object.entries(parts || {}).find(([, p]) => p && predicate(p)) || null;
 }
 
-function resolveAttackTarget(state, defender) {
+function resolveAttackTarget(state, defender, requestedTargetSlot = null) {
+    if (
+        typeof requestedTargetSlot === 'string' &&
+        Object.prototype.hasOwnProperty.call(SLOT_RULES, requestedTargetSlot)
+    ) {
+        const requested = defender.parts?.[requestedTargetSlot];
+        if (requested && typeof requested.currentHP === 'number' && requested.currentHP > 0) {
+            return [requestedTargetSlot, requested];
+        }
+    }
+
     const targetableEntries = Object.entries(defender.parts).filter(
         ([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0
     );
@@ -387,9 +398,16 @@ function resolveAttackTarget(state, defender) {
     return targetableEntries[targetIndex];
 }
 
-function calculateAttackDamage(state, weapon, attacker, target) {
+function calculateAttackDamage(state, weapon, attacker, target, targetSlot) {
     // Basisschaden berechnen (80% - 120%)
     let damage = Math.round(weapon.stats.damage * (0.8 + nextRandom(state) * 0.4));
+
+    // Waffenkategorie-Stärke (kein Abzug sonst)
+    const categoryMultiplier = getCategoryMultiplier(weapon.category, targetSlot);
+    const strong = categoryMultiplier > 1;
+    if (categoryMultiplier !== 1) {
+        damage = Math.round(damage * categoryMultiplier);
+    }
 
     // Rüstungsdurchdringung (armor_pierce)
     if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
@@ -407,10 +425,10 @@ function calculateAttackDamage(state, weapon, attacker, target) {
         }
     }
 
-    return damage;
+    return { damage, strong };
 }
 
-function processAttack(state, attackerSide, weaponSlot, events) {
+function processAttack(state, attackerSide, weaponSlot, events, requestedTargetSlot = null) {
     if (typeof weaponSlot !== 'string') return;
     const defenderSide = attackerSide === 'a' ? 'b' : 'a';
     const attacker = state.sides[attackerSide];
@@ -461,14 +479,14 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     }
 
     // 2. Ziel ermitteln
-    const targetEntry = resolveAttackTarget(state, defender);
+    const targetEntry = resolveAttackTarget(state, defender, requestedTargetSlot);
     if (!targetEntry) {
         return;
     }
     const [targetSlot, target] = targetEntry;
 
     // 3. Schaden berechnen
-    const damage = calculateAttackDamage(state, weapon, attacker, target);
+    const { damage, strong } = calculateAttackDamage(state, weapon, attacker, target, targetSlot);
 
     // 4. Schadensreflexion (damage_reflect)
     const reflectEntry = findPartEntry(defender.parts, p => p.special?.effect === 'damage_reflect');
@@ -505,6 +523,7 @@ function processAttack(state, attackerSide, weaponSlot, events) {
             targetSlot,
             targetInstanceId: target.instanceId,
             damage,
+            strong,
             text: 'Überlebt!',
         });
     } else if (
@@ -537,6 +556,7 @@ function processAttack(state, attackerSide, weaponSlot, events) {
             targetSlot,
             targetInstanceId: target.instanceId,
             damage,
+            strong,
         });
     }
 
@@ -599,24 +619,30 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     }
 }
 
+function evaluateSideDefeat(parts) {
+    const isAlive = Object.values(parts).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    if (!isAlive) return 'destroyed';
+
+    const torso = parts['Rumpf'];
+    if (torso && typeof torso.currentHP === 'number' && torso.currentHP <= 0) {
+        return 'torso';
+    }
+
+    const hasWeapon = Object.values(parts).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
+    if (!hasWeapon) return 'tko';
+
+    return null;
+}
+
 export function checkEndCondition(partsA, partsB) {
     if (!partsA || !partsB) return null;
 
-    const isAAlive = Object.values(partsA).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
-    const isBAlive = Object.values(partsB).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    const defeatA = evaluateSideDefeat(partsA);
+    const defeatB = evaluateSideDefeat(partsB);
 
-    // 1. Roboter komplett zerstört
-    if (!isAAlive && !isBAlive) return { winner: null, reason: 'draw' };
-    if (!isAAlive) return { winner: 'b', reason: 'destroyed' };
-    if (!isBAlive) return { winner: 'a', reason: 'destroyed' };
-
-    // 2. Waffen-Verfügbarkeit prüfen (T.K.O. / Wehrlosigkeit)
-    const aHasWeapon = Object.values(partsA).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
-    const bHasWeapon = Object.values(partsB).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
-
-    if (!aHasWeapon && !bHasWeapon) return { winner: null, reason: 'draw' };
-    if (!bHasWeapon) return { winner: 'a', reason: 'tko' };
-    if (!aHasWeapon) return { winner: 'b', reason: 'tko' };
+    if (defeatA && defeatB) return { winner: null, reason: 'draw' };
+    if (defeatA) return { winner: 'b', reason: defeatA };
+    if (defeatB) return { winner: 'a', reason: defeatB };
 
     return null;
 }
@@ -627,6 +653,9 @@ export function mapSimResultForSide(result, side = 'a') {
     const won = result.winner === side;
     if (result.reason === 'tko') {
         return won ? 'win_tko' : 'loss_tko';
+    }
+    if (result.reason === 'torso') {
+        return won ? 'win_torso' : 'loss_torso';
     }
     return won ? 'win' : 'loss';
 }
@@ -675,7 +704,8 @@ function collectExecutableAttacks(state, side, list) {
 
         seenSlots.add(slot);
         availableEnergy -= energyCost;
-        executable.push({ type: 'attack', slot });
+        const targetSlot = typeof action.targetSlot === 'string' ? action.targetSlot : null;
+        executable.push({ type: 'attack', slot, targetSlot });
     }
 
     return executable;
@@ -736,17 +766,18 @@ export function step(state, inputs = {}) {
         for (let i = 0; i < maxLen; i++) {
             for (const side of order) {
                 if (i < queues[side].length) {
-                    processAttack(state, side, queues[side][i].slot, events);
+                    const action = queues[side][i];
+                    processAttack(state, side, action.slot, events, action.targetSlot);
                 }
             }
         }
     } else if (attacksA.length > 0) {
         for (const action of attacksA) {
-            processAttack(state, 'a', action.slot, events);
+            processAttack(state, 'a', action.slot, events, action.targetSlot);
         }
     } else if (attacksB.length > 0) {
         for (const action of attacksB) {
-            processAttack(state, 'b', action.slot, events);
+            processAttack(state, 'b', action.slot, events, action.targetSlot);
         }
     }
 
@@ -766,21 +797,112 @@ export function step(state, inputs = {}) {
 }
 
 /**
- * Pure AI policy: returns attack inputs for all weapons on `side` that are ready to fire.
+ * Pure deterministic hash roll in [0, 1) derived from seed, tick, side, and salt.
+ * Does not mutate state.rng and is symmetric across sides 'a' and 'b'.
+ */
+function aiRoll(seed, tick, side, salt) {
+    let h = (seed >>> 0) ^ Math.imul((tick + 1) >>> 0, 0x9E3779B1);
+    h ^= (side === 'b' ? 0x85EBCA6B : 0xC2B2AE35);
+    h ^= Math.imul((salt + 1) >>> 0, 0x27D4EB2F);
+    h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D) >>> 0;
+    h = Math.imul(h ^ (h >>> 12), 0x297A2D39) >>> 0;
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+function getIntactEntries(parts) {
+    return ROBOT_SLOTS
+        .map((slot) => [slot, parts?.[slot]])
+        .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+}
+
+function pickBestTargetForWeapon(weapon, defenderParts) {
+    const intact = getIntactEntries(defenderParts);
+    if (intact.length === 0) return null;
+
+    // 1. Prefer intact targets where this weapon's category is strong (lowest HP first to finish off)
+    const strong = intact.filter(([slot]) => isStrongAgainst(weapon.category, slot));
+    if (strong.length > 0) {
+        strong.sort((a, b) => a[1].currentHP - b[1].currentHP);
+        return strong[0][0];
+    }
+
+    // 2. Fallback: lowest-HP intact weapon (TKO path) or Rumpf
+    const priority = intact
+        .filter(([slot]) => slot === 'L-Arm' || slot === 'R-Arm' || slot === 'Rumpf')
+        .sort((a, b) => a[1].currentHP - b[1].currentHP);
+    if (priority.length > 0) {
+        return priority[0][0];
+    }
+
+    return intact[0][0];
+}
+
+function hasIncomingThreat(state, attackerSide, defenderSide) {
+    const enemy = state.sides[defenderSide];
+    const self = state.sides[attackerSide];
+    if (!enemy?.parts) return false;
+
+    for (const slot of ['L-Arm', 'R-Arm']) {
+        const w = enemy.parts[slot];
+        if (!w || w.type !== 'Waffe' || !w.stats || typeof w.currentHP !== 'number' || w.currentHP <= 0) continue;
+        const cost = w.stats.energyCost || 0;
+        if (enemy.currentEnergy < cost) continue;
+        const cd = getEffectiveCooldown(w, enemy, self);
+        const last = enemy.lastAttackMs[slot];
+        const remaining = (last === null || last === undefined) ? 0 : Math.max(0, cd - (state.timeMs - last));
+        if (remaining <= 250) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Pure deterministic AI policy for `side`.
+ * Supports strategies:
+ * - 'ai' (default): uses category targeting and reactive dash with realistic imperfection (error rate & reaction delay).
+ * - 'category_smart': always targets strong slots (fallback: lowest weapon/Rumpf), no error rate.
+ * - 'always_torso': always targets 'Rumpf' (fallback: random when absent).
+ * - 'random': no targetSlot (random target), no dash.
+ *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
- * can wait its initial randomized start offset after countdown.
+ * waits its initial start offset after countdown.
  */
 export function chooseInputs(state, side, options = {}) {
     if (!state || state.ended) return [];
+    const defenderSide = side === 'a' ? 'b' : 'a';
     const attacker = state.sides?.[side];
-    const defender = state.sides?.[side === 'a' ? 'b' : 'a'];
+    const defender = state.sides?.[defenderSide];
     if (!attacker || !defender) return [];
 
+    const strategy = options?.strategy || 'ai';
     const startDelays = options?.startDelays || null;
     const actions = [];
     let availableEnergy = attacker.currentEnergy;
 
+    // 1. Reactive Dash for 'ai' (and 'category_smart' when opted in via options.useDash)
+    const shouldConsiderDash = strategy === 'ai' || Boolean(options?.useDash);
+    if (shouldConsiderDash) {
+        const legs = attacker.parts?.['Beine'];
+        const legsIntact = Boolean(legs && typeof legs.currentHP === 'number' && legs.currentHP > 0);
+        const dashReady = attacker.lastDashMs === null || (state.timeMs - attacker.lastDashMs) >= DASH_COOLDOWN_MS;
+        const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
+        if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
+            if (hasIncomingThreat(state, side, defenderSide)) {
+                const dashChance = strategy === 'ai' ? 0.35 : 0.75;
+                if (aiRoll(state.seed, state.tick, side, 101) < dashChance) {
+                    actions.push({ type: 'dash' });
+                    availableEnergy -= DASH_ENERGY_COST;
+                }
+            }
+        }
+    }
+
+    // 2. Attacks
+    const intactDefender = getIntactEntries(defender.parts);
+    let slotIdx = 0;
     for (const [slot, item] of Object.entries(attacker.parts || {})) {
+        slotIdx++;
         if (!item || item.type !== 'Waffe' || typeof item.currentHP !== 'number' || item.currentHP <= 0 || !item.stats) {
             continue;
         }
@@ -790,13 +912,44 @@ export function chooseInputs(state, side, options = {}) {
 
         const cooldown = getEffectiveCooldown(item, attacker, defender);
         const lastAttack = attacker.lastAttackMs[slot];
-        const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= cooldown;
         const energyCost = item.stats.energyCost || 0;
 
-        if (ready && availableEnergy >= energyCost) {
-            actions.push({ type: 'attack', slot });
-            availableEnergy -= energyCost;
+        // Slight deterministic reaction delay in 'ai' mode (0..250ms after cooldown ready)
+        let extraDelayMs = 0;
+        if (strategy === 'ai' && lastAttack !== null && lastAttack !== undefined) {
+            extraDelayMs = Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * 6) * state.tickMs;
         }
+
+        const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= (cooldown + extraDelayMs);
+        if (!ready || availableEnergy < energyCost) {
+            continue;
+        }
+
+        const action = { type: 'attack', slot };
+
+        if (strategy === 'always_torso') {
+            if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
+                action.targetSlot = 'Rumpf';
+            }
+        } else if (strategy === 'category_smart') {
+            const best = pickBestTargetForWeapon(item, defender.parts);
+            if (best) action.targetSlot = best;
+        } else if (strategy === 'ai') {
+            // Imperfect targeting: 72% optimal category target, 28% mistake (different intact slot)
+            const best = pickBestTargetForWeapon(item, defender.parts);
+            const mistakeRoll = aiRoll(state.seed, state.tick, side, 300 + slotIdx);
+            if (mistakeRoll < 0.28 && intactDefender.length > 1) {
+                const others = intactDefender.filter(([s]) => s !== best);
+                const pick = Math.floor(aiRoll(state.seed, state.tick, side, 400 + slotIdx) * others.length);
+                action.targetSlot = others[pick][0];
+            } else if (best) {
+                action.targetSlot = best;
+            }
+        }
+        // strategy === 'random': leave action.targetSlot undefined
+
+        actions.push(action);
+        availableEnergy -= energyCost;
     }
 
     return actions;

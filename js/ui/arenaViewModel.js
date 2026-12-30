@@ -8,8 +8,36 @@ import {
     getWeaponCooldownProgress,
     getDashCooldownProgress,
 } from '../services/battleSim.js';
+import { isStrongAgainst } from '../data/weaponEffectiveness.js';
 
 export const WEAPON_SLOTS = Object.freeze(['L-Arm', 'R-Arm']);
+
+export function resolveValidTargetSlot(sim, enemySide, targetSlot) {
+    if (typeof targetSlot !== 'string' || !ROBOT_SLOTS.includes(targetSlot)) {
+        return null;
+    }
+    const part = sim?.sides?.[enemySide]?.parts?.[targetSlot];
+    if (!part || typeof part.currentHP !== 'number' || part.currentHP <= 0) {
+        return null;
+    }
+    return targetSlot;
+}
+
+export function isTargetStrongForSide(sim, ownSide, targetSlot) {
+    if (typeof targetSlot !== 'string') return false;
+    const parts = sim?.sides?.[ownSide]?.parts;
+    if (!parts) return false;
+    return WEAPON_SLOTS.some((slot) => {
+        const w = parts[slot];
+        return Boolean(
+            w &&
+            w.type === 'Waffe' &&
+            typeof w.currentHP === 'number' &&
+            w.currentHP > 0 &&
+            isStrongAgainst(w.category, targetSlot)
+        );
+    });
+}
 
 export function getSlotShortLabel(slot) {
     switch (slot) {
@@ -41,7 +69,7 @@ export function formatCooldownSeconds(ms) {
  * Computes the UI state for a single weapon button.
  * Disabled reason priority: missing > destroyed > cooldown > energy.
  */
-export function getWeaponButtonState(sim, side, slot) {
+export function getWeaponButtonState(sim, side, slot, selectedTargetSlot = null) {
     const sideState = sim?.sides?.[side];
     const part = sideState?.parts?.[slot] || null;
 
@@ -58,6 +86,8 @@ export function getWeaponButtonState(sim, side, slot) {
             progressPct: 0,
             energyCost: 0,
             ready: false,
+            category: null,
+            strongAgainstTarget: false,
         };
     }
 
@@ -97,6 +127,12 @@ export function getWeaponButtonState(sim, side, slot) {
         progressPct: cd.progressPct,
         energyCost,
         ready: !disabled,
+        category: part.category || null,
+        strongAgainstTarget: Boolean(
+            selectedTargetSlot &&
+            currentHP > 0 &&
+            isStrongAgainst(part.category, selectedTargetSlot)
+        ),
     };
 }
 
@@ -165,12 +201,14 @@ export function getDashButtonState(sim, side) {
 /**
  * Computes all player control button states for `ownSide`.
  */
-export function getArenaControlsState(sim, ownSide = 'a') {
-    const { ownSide: side } = resolveArenaSides(ownSide);
-    const weapons = WEAPON_SLOTS.map((slot) => getWeaponButtonState(sim, side, slot));
+export function getArenaControlsState(sim, ownSide = 'a', selectedTargetSlot = null) {
+    const { ownSide: side, enemySide } = resolveArenaSides(ownSide);
+    const validTarget = resolveValidTargetSlot(sim, enemySide, selectedTargetSlot);
+    const weapons = WEAPON_SLOTS.map((slot) => getWeaponButtonState(sim, side, slot, validTarget));
     const dash = getDashButtonState(sim, side);
     return {
         ownSide: side,
+        selectedTargetSlot: validTarget,
         weapons,
         dash,
     };
@@ -248,6 +286,7 @@ export function mapEventsToAnimations(events, sim = null, prevHpSnapshot = null)
                     attackerSide: evt.side,
                     attackerSlot: evt.slot,
                     damage: evt.damage,
+                    strong: Boolean(evt.strong),
                     reflected: false,
                     targetInstanceId: evt.targetInstanceId || null,
                 });
