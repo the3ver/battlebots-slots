@@ -8,6 +8,7 @@ const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
 
 let threePromise = null;
+let threeLoadAttempt = 0;
 let sharedRenderer = null;
 let rendererFailed = false;
 let sharedCanvas = null;
@@ -79,7 +80,11 @@ function getIntersectionObserver() {
 
 async function loadThree() {
     if (!threePromise) {
-        threePromise = import('../vendor/three.module.min.js').catch((err) => {
+        const attempt = ++threeLoadAttempt;
+        const url = attempt === 1
+            ? '../vendor/three.module.min.js'
+            : `../vendor/three.module.min.js?retry=${attempt}`;
+        threePromise = import(url).catch((err) => {
             threePromise = null;
             throw err;
         });
@@ -327,11 +332,13 @@ export function createViewerRig(THREE, modelGroup, aspect = 1) {
 
 /**
  * Montiert ein rotierendes 3D-Bauteilmodell in ein DOM-Element.
+ * Das zurückgegebene Promise trägt zusätzlich eine synchrone `unmount()`-Methode,
+ * um laufende oder fertige Mounts direkt abzubrechen bzw. abzubauen.
  *
  * @param {HTMLElement} element Ziel-Container
  * @param {string} partId Teile-ID aus ALL_PARTS
  * @param {{ mode?: 'fest' | 'hologramm', partData?: object }} [options]
- * @returns {Promise<{ ok: boolean, reason?: string, setMode?: (mode: string) => void, unmount: () => void }>}
+ * @returns {Promise<{ ok: boolean, reason?: string, setMode?: (mode: string) => void, unmount: () => void }> & { unmount: () => void }}
  */
 export function mountPart(element, partId, options = {}) {
     let cancelled = false;
@@ -373,16 +380,25 @@ export function mountPart(element, partId, options = {}) {
             return { ok: false, reason: 'webgl-unavailable', unmount() {} };
         }
 
-        const model = createPartModel(THREE, partId, options);
-        if (!model) {
+        let model = null;
+        let rig = null;
+        try {
+            model = createPartModel(THREE, partId, options);
+            if (!model) {
+                if (instances.size === 0) teardownSharedResources();
+                return { ok: false, reason: 'unknown-part', unmount() {} };
+            }
+            rig = createViewerRig(THREE, model.group, 1);
+        } catch {
+            if (model) model.dispose();
             if (instances.size === 0) teardownSharedResources();
-            return { ok: false, reason: 'unknown-part', unmount() {} };
+            return { ok: false, reason: 'model-error', unmount() {} };
         }
 
         const scene = new THREE.Scene();
         createLights(THREE, scene);
 
-        const { pivot, camera, boundingRadius } = createViewerRig(THREE, model.group, 1);
+        const { pivot, camera, boundingRadius } = rig;
         scene.add(pivot);
 
         const canvas = document.createElement('canvas');
