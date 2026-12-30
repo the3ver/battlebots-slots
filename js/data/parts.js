@@ -1,4 +1,6 @@
-export const ALL_PARTS = [
+import { getSlotHpMultiplier } from './weaponEffectiveness.js';
+
+const RAW_PARTS = [
     // --- Waffen ---
     { id: 'wpn001', name: 'Rostiger Bohrer', type: 'Waffe', slot: 'Arm', cost: 20, rarity: 'gewöhnlich', category: 'Stich', stats: { damage: 8, cooldown: 2000, hp: 30 } },
     { id: 'wpn002', name: 'Schwere Stahlkugel', type: 'Waffe', slot: 'Arm', cost: 30, rarity: 'gewöhnlich', category: 'Schlag', stats: { damage: 15, cooldown: 3000, hp: 50 } },
@@ -70,3 +72,16 @@ export const ALL_PARTS = [
     { id: 'tool001', name: 'Plasmaschneider', type: 'Werkzeug', cost: 250, rarity: 'selten', special: { effect: 'repair_discount', value: 0.10, text: 'Reparaturen sind 10% billiger' } },
     { id: 'tool002', name: 'Nano-Reparaturset', type: 'Werkzeug', cost: 500, rarity: 'episch', special: { effect: 'repair_discount', value: 0.25, text: 'Reparaturen sind 25% billiger' } },
 ];
+
+export const ALL_PARTS = RAW_PARTS.map((part) => {
+    if (!part.stats || typeof part.stats.hp !== 'number') return part;
+    const mult = getSlotHpMultiplier(part.slot);
+    if (mult === 1) return part;
+    return {
+        ...part,
+        stats: {
+            ...part.stats,
+            hp: Math.round(part.stats.hp * mult),
+        },
+    };
+});

@@ -59,9 +59,26 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
         await openEquippedArena(page);
         await advanceCountdown(page);
 
-        // Kein Scrollen bei 390x844
-        const overflow = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
-        expect(overflow).toBeLessThanOrEqual(2);
+        // Kein Scrollen bei 390x844 und Waffennamen auf den Knöpfen vollständig sichtbar (inkl. "Hydraulik-Presse")
+        const layoutCheck = await page.evaluate(() => {
+            const weaponBtnNames = [...document.querySelectorAll('.arena-weapon-btn .arena-btn-name')].map((el) => ({
+                text: el.textContent.trim(),
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                truncated: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+            }));
+            return {
+                overflow: document.documentElement.scrollHeight - window.innerHeight,
+                weaponBtnNames,
+            };
+        });
+        expect(layoutCheck.overflow).toBeLessThanOrEqual(2);
+        expect(layoutCheck.weaponBtnNames.map((w) => w.text)).toContain('Hydraulik-Presse');
+        for (const w of layoutCheck.weaponBtnNames) {
+            expect(w.truncated, `Waffenknopf abgeschnitten: ${w.text} (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`).toBe(false);
+        }
 
         // 1. Ziel in der Gegner-HP-Liste per Touch antippen (Rumpf) -> markiert + stark sichtbar
         const enemyTorsoRow = page.locator('#opponent-robot-parts .arena-part-row[data-slot="Rumpf"]');

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { CURRENT_VERSION } from '../js/config/constants.js';
+import { ALL_PARTS } from '../js/data/parts.js';
 
 /**
  * Node-seitiger Test-Transport-Hub, der zwei getrennte Playwright Browser-Kontexte
@@ -225,7 +226,7 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             await expect(guestPage.locator('#online-local-power')).toHaveText('Wert: 140 C');
             await expect(guestPage.locator('#online-remote-power')).toHaveText('Wert: 60 C');
             await expect(guestPage.locator('#online-remote-bot')).toContainText('Rostiger Bohrer');
-            await expect(guestPage.locator('#online-remote-bot')).toContainText('HP 30');
+            await expect(guestPage.locator('#online-remote-bot')).toContainText(`HP ${ALL_PARTS.find((p) => p.id === 'wpn001').stats.hp}`);
 
             // Eigener Spielstand (beschädigte HP) wurde nicht verändert
             const savedHostHP = await hostPage.evaluate(() => {

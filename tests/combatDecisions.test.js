@@ -258,4 +258,24 @@ describe('Gegner-KI in chooseInputs (Ziele, Dash, Determinismus)', () => {
         expect(sawStrongTarget).toBe(true);
         expect(sawNonStrongTarget).toBe(true);
     });
+
+    it('unterstützt Strategien always_weapons, weakest_first und category_human deterministisch', () => {
+        const botA = makeFullBot('a', { lArm: 'wpn007', rArm: 'wpn005' });
+        const botB = makeFullBot('b', { lArm: 'wpn007', rArm: 'wpn005' });
+        const sim = createBattle({ robotA: botA, robotB: botB, seed: 77 });
+        sim.sides.b.parts['L-Arm'].currentHP = 120;
+        sim.sides.b.parts['R-Arm'].currentHP = 80;
+        sim.sides.b.parts['Energie'].currentHP = 30;
+
+        const wpnActions = chooseInputs(sim, 'a', { strategy: 'always_weapons' });
+        expect(wpnActions.filter((a) => a.type === 'attack').every((a) => a.targetSlot === 'R-Arm')).toBe(true);
+
+        const weakActions = chooseInputs(sim, 'a', { strategy: 'weakest_first' });
+        expect(weakActions.filter((a) => a.type === 'attack').every((a) => a.targetSlot === 'Energie')).toBe(true);
+
+        const humanActions1 = chooseInputs(sim, 'a', { strategy: 'category_human' });
+        const humanActions2 = chooseInputs(sim, 'a', { strategy: 'category_human' });
+        expect(humanActions1).toEqual(humanActions2);
+        expect(humanActions1.some((a) => a.type === 'attack' && a.targetSlot)).toBe(true);
+    });
 });

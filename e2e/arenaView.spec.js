@@ -228,14 +228,15 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         await expect(dashBtn).toBeDisabled();
         await expect(dashBtn).toHaveAttribute('data-disabled-reason', 'cooldown');
 
-        // Bis zum Kampfende weiterspielen (250ms Schritte entsprechen MAX_FRAME_DELTA_MS)
+        // Ziel auf gegnerischen Rumpf setzen und bis zum Kampfende weiterspielen (250ms Schritte = MAX_FRAME_DELTA_MS)
+        await page.locator('#opponent-robot-parts .arena-part-row[data-slot="Rumpf"]').click();
         const resultModal = page.locator('#battle-result-modal');
-        for (let stepIdx = 0; stepIdx < 240; stepIdx++) {
+        for (let stepIdx = 0; stepIdx < 480; stepIdx++) {
             if (await resultModal.isVisible()) break;
-            const enabledAttack = page.locator('button[data-action="player-attack"]:not([disabled])').first();
-            if (await enabledAttack.count() > 0) {
-                await enabledAttack.click().catch(() => {});
-            }
+            await page.evaluate(() => {
+                const btn = document.querySelector('button[data-action="player-attack"]:not([disabled])');
+                if (btn) btn.click();
+            });
             await page.clock.fastForward(250);
         }
 
@@ -491,9 +492,18 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
                 clientWidth: el.clientWidth,
                 truncated: el.scrollWidth > el.clientWidth + 1,
             }));
+            const weaponButtonNames = [...document.querySelectorAll('.arena-weapon-btn .arena-btn-name')].map((el) => ({
+                text: el.textContent.trim(),
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+                truncated: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+            }));
             return {
                 scrollOverflow: document.documentElement.scrollHeight - window.innerHeight,
                 titles,
+                weaponButtonNames,
             };
         });
 
@@ -501,6 +511,10 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         expect(check.titles.length).toBeGreaterThanOrEqual(5);
         for (const t of check.titles) {
             expect(t.truncated, `Name abgeschnitten: ${t.text} (${t.scrollWidth} > ${t.clientWidth})`).toBe(false);
+        }
+        expect(check.weaponButtonNames).toHaveLength(2);
+        for (const w of check.weaponButtonNames) {
+            expect(w.truncated, `Waffenknopf-Name abgeschnitten: ${w.text} (${w.scrollWidth}x${w.scrollHeight} > ${w.clientWidth}x${w.clientHeight})`).toBe(false);
         }
     });
 

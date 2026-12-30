@@ -4,7 +4,7 @@
  * State is a plain JSON-serializable object with symmetric sides 'a' and 'b'.
  */
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
-import { getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
+import { AI_TUNING, getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
 import { getActiveSetBonuses } from './workshop.js';
 
 export const TICK_MS = 50;
@@ -815,25 +815,57 @@ function getIntactEntries(parts) {
         .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
 }
 
-function pickBestTargetForWeapon(weapon, defenderParts) {
+function pickFocusedCategoryTarget(attackerParts, defenderParts) {
     const intact = getIntactEntries(defenderParts);
     if (intact.length === 0) return null;
 
-    // 1. Prefer intact targets where this weapon's category is strong (lowest HP first to finish off)
-    const strong = intact.filter(([slot]) => isStrongAgainst(weapon.category, slot));
-    if (strong.length > 0) {
-        strong.sort((a, b) => a[1].currentHP - b[1].currentHP);
-        return strong[0][0];
+    const myWeapons = ['L-Arm', 'R-Arm']
+        .map((s) => attackerParts?.[s])
+        .filter((w) => w && w.type === 'Waffe' && typeof w.currentHP === 'number' && w.currentHP > 0 && w.stats);
+    if (myWeapons.length === 0) return intact[0][0];
+
+    const weaponDps = (w) => (w.stats.damage || 10) / ((w.stats.cooldown || 2000) / 1000);
+    const totalDpsFor = (slot) => myWeapons.reduce(
+        (sum, w) => sum + weaponDps(w) * getCategoryMultiplier(w.category, slot),
+        0
+    );
+
+    const torso = defenderParts?.['Rumpf'] && defenderParts['Rumpf'].currentHP > 0 ? defenderParts['Rumpf'] : null;
+    const arms = ['L-Arm', 'R-Arm']
+        .map((s) => [s, defenderParts?.[s]])
+        .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+
+    const ttkTorso = torso ? torso.currentHP / Math.max(1, totalDpsFor('Rumpf')) : Infinity;
+    const armsTotalHp = arms.reduce((s, [, p]) => s + p.currentHP, 0);
+    // Disarming the first weapon halves enemy DPS, so Arms path is slightly more valuable than raw HP sum
+    const ttkArms = arms.length > 0 ? (armsTotalHp * 0.85) / Math.max(1, totalDpsFor(arms[0][0])) : Infinity;
+
+    const legs = defenderParts?.['Beine'] && defenderParts['Beine'].currentHP > 0 ? defenderParts['Beine'] : null;
+    if (legs && myWeapons.some((w) => isStrongAgainst(w.category, 'Beine'))) {
+        const ttkLegs = legs.currentHP / Math.max(1, totalDpsFor('Beine'));
+        if (ttkLegs < Math.min(ttkTorso, ttkArms) * 0.45 && (legs.stats?.dodge || 0) >= 0.12) {
+            return 'Beine';
+        }
     }
 
-    // 2. Fallback: lowest-HP intact weapon (TKO path) or Rumpf
-    const priority = intact
-        .filter(([slot]) => slot === 'L-Arm' || slot === 'R-Arm' || slot === 'Rumpf')
-        .sort((a, b) => a[1].currentHP - b[1].currentHP);
-    if (priority.length > 0) {
-        return priority[0][0];
+    const core = defenderParts?.['Energie'] && defenderParts['Energie'].currentHP > 0 ? defenderParts['Energie'] : null;
+    const enemyUsesEnergy = arms.some(([, w]) => (w.stats?.energyCost || 0) > 0);
+    if (core && enemyUsesEnergy && myWeapons.some((w) => isStrongAgainst(w.category, 'Energie'))) {
+        const ttkCore = core.currentHP / Math.max(1, totalDpsFor('Energie'));
+        if (ttkCore < Math.min(ttkTorso, ttkArms) * 0.45) {
+            return 'Energie';
+        }
     }
 
+    if (ttkArms < ttkTorso && arms.length > 0) {
+        arms.sort((a, b) => a[1].currentHP - b[1].currentHP);
+        return arms[0][0];
+    }
+    if (torso) return 'Rumpf';
+    if (arms.length > 0) {
+        arms.sort((a, b) => a[1].currentHP - b[1].currentHP);
+        return arms[0][0];
+    }
     return intact[0][0];
 }
 
@@ -860,9 +892,12 @@ function hasIncomingThreat(state, attackerSide, defenderSide) {
 /**
  * Pure deterministic AI policy for `side`.
  * Supports strategies:
- * - 'ai' (default): uses category targeting and reactive dash with realistic imperfection (error rate & reaction delay).
- * - 'category_smart': always targets strong slots (fallback: lowest weapon/Rumpf), no error rate.
+ * - 'ai' (default): focused category targeting and reactive dash with realistic imperfection (error rate & reaction delay).
+ * - 'category_smart': focused category targeting (best win-condition / utility counter for bot's loadout), no error rate.
+ * - 'category_human': focused category targeting with human reaction delay (~400ms) and occasional missed dash.
  * - 'always_torso': always targets 'Rumpf' (fallback: random when absent).
+ * - 'always_weapons': always targets lowest-HP intact enemy weapon (fallback: Rumpf).
+ * - 'weakest_first': always targets intact enemy part with lowest currentHP.
  * - 'random': no targetSlot (random target), no dash.
  *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
@@ -880,8 +915,8 @@ export function chooseInputs(state, side, options = {}) {
     const actions = [];
     let availableEnergy = attacker.currentEnergy;
 
-    // 1. Reactive Dash for 'ai' (and 'category_smart' when opted in via options.useDash)
-    const shouldConsiderDash = strategy === 'ai' || Boolean(options?.useDash);
+    // 1. Reactive Dash for 'ai', 'category_human', and opt-in options.useDash
+    const shouldConsiderDash = strategy === 'ai' || strategy === 'category_human' || Boolean(options?.useDash);
     if (shouldConsiderDash) {
         const legs = attacker.parts?.['Beine'];
         const legsIntact = Boolean(legs && typeof legs.currentHP === 'number' && legs.currentHP > 0);
@@ -889,7 +924,9 @@ export function chooseInputs(state, side, options = {}) {
         const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
         if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
             if (hasIncomingThreat(state, side, defenderSide)) {
-                const dashChance = strategy === 'ai' ? 0.35 : 0.75;
+                const dashChance = strategy === 'ai'
+                    ? AI_TUNING.dashChancePerTick
+                    : (strategy === 'category_human' ? AI_TUNING.humanDashChancePerTick : 0.25);
                 if (aiRoll(state.seed, state.tick, side, 101) < dashChance) {
                     actions.push({ type: 'dash' });
                     availableEnergy -= DASH_ENERGY_COST;
@@ -900,6 +937,10 @@ export function chooseInputs(state, side, options = {}) {
 
     // 2. Attacks
     const intactDefender = getIntactEntries(defender.parts);
+    const focusedTarget = (strategy === 'category_smart' || strategy === 'category_human' || strategy === 'ai')
+        ? pickFocusedCategoryTarget(attacker.parts, defender.parts)
+        : null;
+
     let slotIdx = 0;
     for (const [slot, item] of Object.entries(attacker.parts || {})) {
         slotIdx++;
@@ -914,10 +955,13 @@ export function chooseInputs(state, side, options = {}) {
         const lastAttack = attacker.lastAttackMs[slot];
         const energyCost = item.stats.energyCost || 0;
 
-        // Slight deterministic reaction delay in 'ai' mode (0..250ms after cooldown ready)
+        // Deterministic reaction delay for 'ai' and 'category_human'
         let extraDelayMs = 0;
         if (strategy === 'ai' && lastAttack !== null && lastAttack !== undefined) {
-            extraDelayMs = Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * 6) * state.tickMs;
+            extraDelayMs = Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * (AI_TUNING.maxDelayTicks + 1)) * state.tickMs;
+        } else if (strategy === 'category_human' && lastAttack !== null && lastAttack !== undefined) {
+            const span = AI_TUNING.humanMaxDelayTicks - AI_TUNING.humanMinDelayTicks + 1;
+            extraDelayMs = (AI_TUNING.humanMinDelayTicks + Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * span)) * state.tickMs;
         }
 
         const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= (cooldown + extraDelayMs);
@@ -931,19 +975,30 @@ export function chooseInputs(state, side, options = {}) {
             if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
                 action.targetSlot = 'Rumpf';
             }
-        } else if (strategy === 'category_smart') {
-            const best = pickBestTargetForWeapon(item, defender.parts);
-            if (best) action.targetSlot = best;
+        } else if (strategy === 'always_weapons') {
+            const weapons = intactDefender
+                .filter(([s]) => s === 'L-Arm' || s === 'R-Arm')
+                .sort((a, b) => a[1].currentHP - b[1].currentHP);
+            if (weapons.length > 0) {
+                action.targetSlot = weapons[0][0];
+            } else if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
+                action.targetSlot = 'Rumpf';
+            }
+        } else if (strategy === 'weakest_first') {
+            if (intactDefender.length > 0) {
+                const weakest = [...intactDefender].sort((a, b) => a[1].currentHP - b[1].currentHP)[0];
+                action.targetSlot = weakest[0];
+            }
+        } else if (strategy === 'category_smart' || strategy === 'category_human') {
+            if (focusedTarget) action.targetSlot = focusedTarget;
         } else if (strategy === 'ai') {
-            // Imperfect targeting: 72% optimal category target, 28% mistake (different intact slot)
-            const best = pickBestTargetForWeapon(item, defender.parts);
             const mistakeRoll = aiRoll(state.seed, state.tick, side, 300 + slotIdx);
-            if (mistakeRoll < 0.28 && intactDefender.length > 1) {
-                const others = intactDefender.filter(([s]) => s !== best);
+            if (mistakeRoll < AI_TUNING.mistakeRate && intactDefender.length > 1) {
+                const others = intactDefender.filter(([s]) => s !== focusedTarget);
                 const pick = Math.floor(aiRoll(state.seed, state.tick, side, 400 + slotIdx) * others.length);
                 action.targetSlot = others[pick][0];
-            } else if (best) {
-                action.targetSlot = best;
+            } else if (focusedTarget) {
+                action.targetSlot = focusedTarget;
             }
         }
         // strategy === 'random': leave action.targetSlot undefined

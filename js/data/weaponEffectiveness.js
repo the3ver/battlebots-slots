@@ -1,10 +1,39 @@
 /**
- * Weapon category effectiveness table for Battlebots-Slots.
- * Single source of truth for combat simulation and UI indicators.
+ * Central combat balance & weapon category effectiveness table for Battlebots-Slots.
+ * Single source of truth for part HP scaling, category multipliers, AI tuning, and UI indicators.
  *
- * Start values: +50% damage for each category against its strong target slot(s).
- * No penalty (1.0x) against all other slots.
+ * - SLOT_HP_MULTIPLIER: raises part durability across combat and every UI view (Market, Workshop,
+ *   Arena, Online) so displayed weapon damage matches normal hits while fights last ~20-60s
+ *   (typical player vs AI ~25-45s) and both torso & disarm endings occur >= 30% of the time.
+ * - WEAPON_EFFECTIVENESS: +50% damage for each category against its strong target slot(s),
+ *   no penalty (1.0x) against all other slots.
+ * - AI_TUNING: deterministic opponent AI imperfection calibrated for 55-70% win rate of a
+ *   human-delayed (~400 ms, occasional missed dash) category player.
  */
+export const SLOT_HP_MULTIPLIER = Object.freeze({
+    Arm: 4.5,
+    Rumpf: 1.5,
+    Beine: 1.5,
+    Energie: 1.5,
+});
+
+export function getSlotHpMultiplier(slot) {
+    if (typeof slot !== 'string') return 1;
+    if (slot === 'L-Arm' || slot === 'R-Arm') return SLOT_HP_MULTIPLIER.Arm;
+    return Object.prototype.hasOwnProperty.call(SLOT_HP_MULTIPLIER, slot)
+        ? SLOT_HP_MULTIPLIER[slot]
+        : 1;
+}
+
+export const AI_TUNING = Object.freeze({
+    dashChancePerTick: 0.15,       // ~56% over a 250ms (5-tick) threat window
+    maxDelayTicks: 10,             // 0..500ms reaction delay (mean 250ms)
+    mistakeRate: 0.12,             // 12% targeting mistake rate
+    humanDashChancePerTick: 0.18,  // ~63% over a 250ms threat window (occasional missed dash)
+    humanMinDelayTicks: 5,         // 250ms
+    humanMaxDelayTicks: 11,        // 550ms (mean 400ms)
+});
+
 export const WEAPON_EFFECTIVENESS = Object.freeze({
     Schlag: Object.freeze({
         slots: Object.freeze(['Rumpf']),

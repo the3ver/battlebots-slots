@@ -112,10 +112,10 @@ function createArenaControlsHTML(controls) {
                 <span class="arena-btn-content">
                     <span class="arena-btn-top">
                         <span class="arena-btn-name">${escapeHtml(w.name)}</span>
-                        <span class="arena-btn-cost">${costText}</span>
                     </span>
                     <span class="arena-btn-meta">
                         <span class="arena-btn-slot">${escapeHtml(getSlotShortLabel(w.slot))}</span>
+                        <span class="arena-btn-cost">${costText}</span>
                         <span class="arena-btn-strong ${w.strongAgainstTarget ? '' : 'hidden'}">STARK</span>
                         <span class="arena-btn-status">${escapeHtml(w.reasonLabel)}</span>
                     </span>

@@ -552,7 +552,8 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             expect(healEvt).toBeDefined();
             expect(state.sides.a.parts['Rumpf'].currentHP).toBe(400 + healEvt.healAmount);
 
-            // Unsterblichkeit (4): lethal hit to vampire torso revives to 30% HP (150)
+            // Unsterblichkeit (4): lethal hit to vampire torso revives to 30% HP
+            const expectedReviveHp = Math.round(state.sides.a.parts['Rumpf'].stats.hp * 0.30);
             state.sides.a.parts['L-Arm'].currentHP = 0;
             state.sides.a.parts['Beine'].currentHP = 0;
             state.sides.a.parts['Energie'].currentHP = 0;
@@ -560,8 +561,8 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             const e2 = step(state, { b: [{ type: 'attack', slot: 'L-Arm' }] });
             const reviveEvt = e2.find(e => e.type === 'revive');
             expect(reviveEvt).toBeDefined();
-            expect(reviveEvt.healAmount).toBe(150);
-            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(150);
+            expect(reviveEvt.healAmount).toBe(expectedReviveHp);
+            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(expectedReviveHp);
             expect(state.sides.a.setReviveUsed).toBe(true);
         });
 
