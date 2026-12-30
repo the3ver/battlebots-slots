@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.4',
+        title: "Neuer Kampf-Unterbau",
+        date: 'Dezember 2026',
+        badge: 'ENGINE',
+        highlights: [
+            {
+                icon: '⚙️',
+                title: "Gleiche Regeln, neuer Unterbau",
+                description: "Der Kampf läuft jetzt als reine, deterministische Simulation ohne Browser-Abhängigkeiten — identische Spielregeln, bereit für Balancing und Online-Kämpfe."
+            }
+        ]
+    },
+    {
         version: '1.3.3',
         title: "Saubere Arena & Teile-Effekte",
         date: 'Dezember 2026',
