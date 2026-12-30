@@ -18,6 +18,7 @@ let startTime = 0;
 let observer = null;
 let listenersBound = false;
 let reducedMotionQuery = null;
+let mountTokenSeq = 0;
 
 function isReducedMotion() {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -78,9 +79,64 @@ function getIntersectionObserver() {
 
 async function loadThree() {
     if (!threePromise) {
-        threePromise = import('../vendor/three.module.min.js');
+        threePromise = import('../vendor/three.module.min.js').catch((err) => {
+            threePromise = null;
+            throw err;
+        });
     }
     return threePromise;
+}
+
+function teardownSharedResources() {
+    stopLoop();
+    startTime = 0;
+
+    if (observer) {
+        observer.disconnect();
+        observer = null;
+    }
+
+    if (listenersBound && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        listenersBound = false;
+    }
+
+    if (reducedMotionQuery) {
+        if (typeof reducedMotionQuery.removeEventListener === 'function') {
+            reducedMotionQuery.removeEventListener('change', onMotionPreferenceChange);
+        }
+        reducedMotionQuery = null;
+    }
+
+    if (sharedRenderer) {
+        const gl = typeof sharedRenderer.getContext === 'function' ? sharedRenderer.getContext() : null;
+        sharedRenderer.dispose();
+        if (gl && typeof gl.getExtension === 'function') {
+            const loseCtx = gl.getExtension('WEBGL_lose_context');
+            if (loseCtx && typeof loseCtx.loseContext === 'function') {
+                loseCtx.loseContext();
+            }
+        }
+        sharedRenderer = null;
+    }
+    sharedCanvas = null;
+}
+
+function unmountInstance(inst, { skipTeardown = false } = {}) {
+    if (!inst || inst.disposed) return;
+    inst.disposed = true;
+    instances.delete(inst);
+    if (observer) observer.unobserve(inst.element);
+    if (inst.element.__partViewerInstance === inst) {
+        delete inst.element.__partViewerInstance;
+    }
+    if (inst.canvas.parentNode === inst.element) {
+        inst.element.removeChild(inst.canvas);
+    }
+    inst.model.dispose();
+    if (!skipTeardown && instances.size === 0) {
+        teardownSharedResources();
+    }
 }
 
 function ensureRenderer(THREE) {
@@ -277,97 +333,124 @@ export function createViewerRig(THREE, modelGroup, aspect = 1) {
  * @param {{ mode?: 'fest' | 'hologramm', partData?: object }} [options]
  * @returns {Promise<{ ok: boolean, reason?: string, setMode?: (mode: string) => void, unmount: () => void }>}
  */
-export async function mountPart(element, partId, options = {}) {
-    if (!element || !hasPartModel(partId)) {
-        return { ok: false, reason: 'unknown-part', unmount() {} };
-    }
+export function mountPart(element, partId, options = {}) {
+    let cancelled = false;
+    let mountedInst = null;
 
-    let THREE;
-    try {
-        THREE = await loadThree();
-    } catch {
-        return { ok: false, reason: 'load-error', unmount() {} };
-    }
+    const promise = (async () => {
+        if (!element || !hasPartModel(partId)) {
+            return { ok: false, reason: 'unknown-part', unmount() {} };
+        }
+        if (element.isConnected === false) {
+            return { ok: false, reason: 'detached', unmount() {} };
+        }
 
-    const renderer = ensureRenderer(THREE);
-    if (!renderer) {
-        return { ok: false, reason: 'webgl-unavailable', unmount() {} };
-    }
+        const token = ++mountTokenSeq;
+        element.__partViewerMountToken = token;
 
-    const model = createPartModel(THREE, partId, options);
-    if (!model) {
-        return { ok: false, reason: 'unknown-part', unmount() {} };
-    }
+        let THREE;
+        try {
+            THREE = await loadThree();
+        } catch {
+            return { ok: false, reason: 'load-error', unmount() {} };
+        }
 
-    const scene = new THREE.Scene();
-    createLights(THREE, scene);
-
-    const { pivot, camera, boundingRadius } = createViewerRig(THREE, model.group, 1);
-    scene.add(pivot);
-
-    const canvas = document.createElement('canvas');
-    canvas.className = 'part-3d-canvas';
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    canvas.style.display = 'block';
-    canvas.setAttribute('aria-hidden', 'true');
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-        model.dispose();
-        return { ok: false, reason: 'canvas-unavailable', unmount() {} };
-    }
-
-    element.appendChild(canvas);
-
-    const inst = {
-        element,
-        canvas,
-        ctx,
-        scene,
-        camera,
-        boundingRadius,
-        pivot,
-        model,
-        visible: true,
-        disposed: false,
-    };
-
-    bindGlobalListeners();
-    element.__partViewerInstance = inst;
-    const io = getIntersectionObserver();
-    if (io) io.observe(element);
-
-    instances.add(inst);
-
-    // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
-    model.update(0, false);
-    renderInstance(inst);
-    ensureLoop();
-
-    return {
-        ok: true,
-        setMode(newMode) {
-            if (inst.disposed) return;
-            model.setMode(newMode);
-            model.update(0, !isReducedMotion());
-            renderInstance(inst);
-        },
-        unmount() {
-            if (inst.disposed) return;
-            inst.disposed = true;
-            instances.delete(inst);
-            if (io) io.unobserve(element);
-            if (element.__partViewerInstance === inst) {
-                delete element.__partViewerInstance;
+        if (cancelled) {
+            return { ok: false, reason: 'unmounted', unmount() {} };
+        }
+        if (element.__partViewerMountToken !== token) {
+            return { ok: false, reason: 'superseded', unmount() {} };
+        }
+        if (element.isConnected === false) {
+            if (element.__partViewerInstance) {
+                unmountInstance(element.__partViewerInstance);
             }
-            if (canvas.parentNode === element) {
-                element.removeChild(canvas);
-            }
+            return { ok: false, reason: 'detached', unmount() {} };
+        }
+
+        const renderer = ensureRenderer(THREE);
+        if (!renderer) {
+            return { ok: false, reason: 'webgl-unavailable', unmount() {} };
+        }
+
+        const model = createPartModel(THREE, partId, options);
+        if (!model) {
+            if (instances.size === 0) teardownSharedResources();
+            return { ok: false, reason: 'unknown-part', unmount() {} };
+        }
+
+        const scene = new THREE.Scene();
+        createLights(THREE, scene);
+
+        const { pivot, camera, boundingRadius } = createViewerRig(THREE, model.group, 1);
+        scene.add(pivot);
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'part-3d-canvas';
+        canvas.style.width = '100%';
+        canvas.style.height = '100%';
+        canvas.style.display = 'block';
+        canvas.setAttribute('aria-hidden', 'true');
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
             model.dispose();
-            if (instances.size === 0) {
-                stopLoop();
-            }
-        },
+            if (instances.size === 0) teardownSharedResources();
+            return { ok: false, reason: 'canvas-unavailable', unmount() {} };
+        }
+
+        if (element.__partViewerInstance) {
+            unmountInstance(element.__partViewerInstance, { skipTeardown: true });
+        }
+
+        element.appendChild(canvas);
+
+        const inst = {
+            element,
+            canvas,
+            ctx,
+            scene,
+            camera,
+            boundingRadius,
+            pivot,
+            model,
+            visible: true,
+            disposed: false,
+        };
+        mountedInst = inst;
+
+        bindGlobalListeners();
+        element.__partViewerInstance = inst;
+        const io = getIntersectionObserver();
+        if (io) io.observe(element);
+
+        instances.add(inst);
+
+        // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
+        model.update(0, false);
+        renderInstance(inst);
+        ensureLoop();
+
+        return {
+            ok: true,
+            setMode(newMode) {
+                if (inst.disposed) return;
+                model.setMode(newMode);
+                model.update(0, !isReducedMotion());
+                renderInstance(inst);
+            },
+            unmount() {
+                unmountInstance(inst);
+            },
+        };
+    })();
+
+    promise.unmount = () => {
+        cancelled = true;
+        if (mountedInst) {
+            unmountInstance(mountedInst);
+        }
     };
+
+    return promise;
 }

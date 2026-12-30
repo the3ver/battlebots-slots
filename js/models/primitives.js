@@ -22,8 +22,6 @@ function createGeometry(THREE, desc) {
             return new THREE.DodecahedronGeometry(a[0] ?? 0.25, a[1] ?? 0);
         case 'capsule':
             return new THREE.CapsuleGeometry(a[0] ?? 0.14, a[1] ?? 0.3, a[2] ?? 6, a[3] ?? 12);
-        case 'ring':
-            return new THREE.RingGeometry(a[0] ?? 0.15, a[1] ?? 0.3, a[2] ?? 20);
         case 'extrude': {
             const pts = desc.pts || [[0, 0], [0.2, 0], [0.1, 0.4]];
             const shape = new THREE.Shape();
@@ -82,7 +80,7 @@ function createGeometry(THREE, desc) {
             return geom;
         }
         default:
-            return new THREE.BoxGeometry(0.4, 0.4, 0.4);
+            throw new Error(`Unbekannter Geometrie-Typ: ${String(desc.t)}`);
     }
 }
 

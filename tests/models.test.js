@@ -14,6 +14,8 @@ import {
     createPartModel,
     createViewerRig,
 } from '../js/models/index.js';
+import { buildFromRecipe } from '../js/models/primitives.js';
+import { createMaterialSet } from '../js/models/materials.js';
 
 describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
     it('jede Teile-ID aus ALL_PARTS besitzt ein 3D-Modell', () => {
@@ -120,5 +122,14 @@ describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
 
         expect(clipped, `Abgeschnittene Modelle: ${clipped.join(', ')}`).toEqual([]);
         expect(undersized, `Zu kleine Modelle: ${undersized.join(', ')}`).toEqual([]);
+    });
+
+    it('unbekannter Geometrie-Typ in buildFromRecipe wirft einen Fehler', () => {
+        const mats = createMaterialSet(THREE, ALL_PARTS[0]);
+        try {
+            expect(() => buildFromRecipe(THREE, [{ t: 'unbekannter_typ' }], mats)).toThrow(/unbekannter_typ/i);
+        } finally {
+            mats.dispose();
+        }
     });
 });

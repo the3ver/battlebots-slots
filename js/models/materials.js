@@ -226,7 +226,6 @@ export function createMaterialSet(THREE, part) {
             base: holoBase,
             accent: holoAccent,
             edge: holoEdge,
-            uniforms: [holoUniforms, holoAccentUniforms],
         },
         updateHolo(elapsed, animated) {
             const flicker = animated

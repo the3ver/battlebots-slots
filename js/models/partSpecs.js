@@ -149,7 +149,6 @@ export const PART_SPECS = Object.freeze({
         { t: 'cyl', args: [0.19, 0.15, 0.12, 16], pos: [0, 0, 1.10], rot: [H, 0, 0], mat: 'accent' },
     ],
 
-    // Splittergranate: Trommelwerfer + 6 Granaten in Trommel + weiter Lauf
     // Splittergranate: gerippter Ananas-Granatkörper + Zünderkopf + Sicherungslöffel + Splintring
     wpn011: [
         ARM_MOUNT,
