@@ -1,0 +1,329 @@
+import { createPartModel, hasPartModel } from './factory.js';
+
+const MAX_PIXEL_RATIO = 2;
+const INITIAL_ANGLE_Y = 0.55;
+const ROTATION_SPEED = 0.85; // rad/s
+
+let threePromise = null;
+let sharedRenderer = null;
+let rendererFailed = false;
+let sharedCanvas = null;
+
+const instances = new Set();
+let rafId = null;
+let startTime = 0;
+let observer = null;
+let listenersBound = false;
+let reducedMotionQuery = null;
+
+function isReducedMotion() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return false;
+    }
+    if (!reducedMotionQuery) {
+        reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (typeof reducedMotionQuery.addEventListener === 'function') {
+            reducedMotionQuery.addEventListener('change', onMotionPreferenceChange);
+        }
+    }
+    return reducedMotionQuery.matches;
+}
+
+function onMotionPreferenceChange() {
+    if (isReducedMotion()) {
+        stopLoop();
+        for (const inst of instances) {
+            inst.pivot.rotation.y = INITIAL_ANGLE_Y;
+            inst.model.update(0, false);
+            renderInstance(inst);
+        }
+    } else {
+        ensureLoop();
+    }
+}
+
+function onVisibilityChange() {
+    if (document.hidden) {
+        stopLoop();
+    } else {
+        ensureLoop();
+    }
+}
+
+function bindGlobalListeners() {
+    if (listenersBound || typeof document === 'undefined') return;
+    listenersBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+}
+
+function getIntersectionObserver() {
+    if (observer || typeof IntersectionObserver === 'undefined') return observer;
+    observer = new IntersectionObserver(
+        (entries) => {
+            for (const entry of entries) {
+                const inst = entry.target.__partViewerInstance;
+                if (inst) {
+                    inst.visible = entry.isIntersecting;
+                }
+            }
+            ensureLoop();
+        },
+        { rootMargin: '60px' }
+    );
+    return observer;
+}
+
+async function loadThree() {
+    if (!threePromise) {
+        threePromise = import('../vendor/three.module.min.js');
+    }
+    return threePromise;
+}
+
+function ensureRenderer(THREE) {
+    if (sharedRenderer) return sharedRenderer;
+    if (rendererFailed) return null;
+
+    try {
+        sharedCanvas = document.createElement('canvas');
+        const ctxAttrs = {
+            alpha: true,
+            antialias: true,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: false,
+        };
+        const gl =
+            sharedCanvas.getContext('webgl2', ctxAttrs) ||
+            sharedCanvas.getContext('webgl', ctxAttrs);
+        if (!gl) {
+            rendererFailed = true;
+            sharedCanvas = null;
+            return null;
+        }
+        sharedRenderer = new THREE.WebGLRenderer({
+            canvas: sharedCanvas,
+            context: gl,
+            alpha: true,
+            antialias: true,
+            powerPreference: 'high-performance',
+            preserveDrawingBuffer: false,
+        });
+        sharedRenderer.setClearColor(0x000000, 0);
+        sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
+        sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+        sharedRenderer.toneMappingExposure = 1.15;
+        return sharedRenderer;
+    } catch {
+        rendererFailed = true;
+        sharedRenderer = null;
+        sharedCanvas = null;
+        return null;
+    }
+}
+
+function createLights(THREE, scene) {
+    const ambient = new THREE.AmbientLight(0xcbd5e1, 0.7);
+    scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 1.5);
+    scene.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xffffff, 2.3);
+    key.position.set(2.4, 3.4, 3.4);
+    scene.add(key);
+
+    const rim = new THREE.DirectionalLight(0x38bdf8, 1.35);
+    rim.position.set(-2.8, 1.6, -2.4);
+    scene.add(rim);
+
+    const fill = new THREE.DirectionalLight(0xfde68a, 0.8);
+    fill.position.set(-2.2, -1.2, 2.2);
+    scene.add(fill);
+}
+
+function syncCanvasSize(inst) {
+    const rect = inst.element.getBoundingClientRect();
+    const cssW = Math.max(64, Math.round(rect.width || inst.element.clientWidth || 160));
+    const cssH = Math.max(64, Math.round(rect.height || inst.element.clientHeight || 160));
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    const pxW = Math.round(cssW * dpr);
+    const pxH = Math.round(cssH * dpr);
+
+    if (inst.canvas.width !== pxW || inst.canvas.height !== pxH) {
+        inst.canvas.width = pxW;
+        inst.canvas.height = pxH;
+        inst.camera.aspect = cssW / cssH;
+        inst.camera.updateProjectionMatrix();
+    }
+    return { pxW, pxH };
+}
+
+function renderInstance(inst) {
+    if (!sharedRenderer || !inst.ctx) return;
+    const { pxW, pxH } = syncCanvasSize(inst);
+
+    if (sharedCanvas.width !== pxW || sharedCanvas.height !== pxH) {
+        sharedRenderer.setPixelRatio(1);
+        sharedRenderer.setSize(pxW, pxH, false);
+    }
+
+    sharedRenderer.render(inst.scene, inst.camera);
+    inst.ctx.clearRect(0, 0, pxW, pxH);
+    inst.ctx.drawImage(sharedCanvas, 0, 0, pxW, pxH);
+}
+
+function hasVisibleInstance() {
+    for (const inst of instances) {
+        if (inst.visible) return true;
+    }
+    return false;
+}
+
+function tick(now) {
+    rafId = null;
+    if (document.hidden || isReducedMotion() || instances.size === 0 || !hasVisibleInstance()) {
+        return;
+    }
+    if (!startTime) startTime = now;
+    const elapsed = (now - startTime) * 0.001;
+
+    for (const inst of instances) {
+        if (!inst.visible) continue;
+        inst.pivot.rotation.y = INITIAL_ANGLE_Y + elapsed * ROTATION_SPEED;
+        inst.model.update(elapsed, true);
+        renderInstance(inst);
+    }
+
+    rafId = requestAnimationFrame(tick);
+}
+
+function ensureLoop() {
+    if (rafId !== null) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (isReducedMotion()) return;
+    if (instances.size === 0 || !hasVisibleInstance()) return;
+    rafId = requestAnimationFrame(tick);
+}
+
+function stopLoop() {
+    if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+}
+
+/**
+ * Montiert ein rotierendes 3D-Bauteilmodell in ein DOM-Element.
+ *
+ * @param {HTMLElement} element Ziel-Container
+ * @param {string} partId Teile-ID aus ALL_PARTS
+ * @param {{ mode?: 'fest' | 'hologramm', partData?: object }} [options]
+ * @returns {Promise<{ ok: boolean, reason?: string, setMode?: (mode: string) => void, unmount: () => void }>}
+ */
+export async function mountPart(element, partId, options = {}) {
+    if (!element || !hasPartModel(partId)) {
+        return { ok: false, reason: 'unknown-part', unmount() {} };
+    }
+
+    let THREE;
+    try {
+        THREE = await loadThree();
+    } catch {
+        return { ok: false, reason: 'load-error', unmount() {} };
+    }
+
+    const renderer = ensureRenderer(THREE);
+    if (!renderer) {
+        return { ok: false, reason: 'webgl-unavailable', unmount() {} };
+    }
+
+    const model = createPartModel(THREE, partId, options);
+    if (!model) {
+        return { ok: false, reason: 'unknown-part', unmount() {} };
+    }
+
+    const scene = new THREE.Scene();
+    createLights(THREE, scene);
+
+    const pivot = new THREE.Group();
+    const box = new THREE.Box3().setFromObject(model.group);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+    const fitScale = 1.48 / maxDim;
+
+    model.group.position.copy(center).negate();
+    pivot.add(model.group);
+    pivot.scale.setScalar(fitScale);
+    pivot.rotation.y = INITIAL_ANGLE_Y;
+    scene.add(pivot);
+
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+    camera.position.set(0, 0.62, 2.75);
+    camera.lookAt(0, 0, 0);
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'part-3d-canvas';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.display = 'block';
+    canvas.setAttribute('aria-hidden', 'true');
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        model.dispose();
+        return { ok: false, reason: 'canvas-unavailable', unmount() {} };
+    }
+
+    element.appendChild(canvas);
+
+    const inst = {
+        element,
+        canvas,
+        ctx,
+        scene,
+        camera,
+        pivot,
+        model,
+        visible: true,
+        disposed: false,
+    };
+
+    bindGlobalListeners();
+    element.__partViewerInstance = inst;
+    const io = getIntersectionObserver();
+    if (io) io.observe(element);
+
+    instances.add(inst);
+
+    // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
+    model.update(0, false);
+    renderInstance(inst);
+    ensureLoop();
+
+    return {
+        ok: true,
+        setMode(newMode) {
+            if (inst.disposed) return;
+            model.setMode(newMode);
+            model.update(0, !isReducedMotion());
+            renderInstance(inst);
+        },
+        unmount() {
+            if (inst.disposed) return;
+            inst.disposed = true;
+            instances.delete(inst);
+            if (io) io.unobserve(element);
+            if (element.__partViewerInstance === inst) {
+                delete element.__partViewerInstance;
+            }
+            if (canvas.parentNode === element) {
+                element.removeChild(canvas);
+            }
+            model.dispose();
+            if (instances.size === 0) {
+                stopLoop();
+            }
+        },
+    };
+}
