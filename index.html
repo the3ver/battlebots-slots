@@ -149,18 +149,15 @@
         <!-- Arena View -->
         <div id="arena-view" class="view relative">
             <!-- Kompakter Sektor-Header -->
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-3 pb-2 border-b border-gray-800/80">
-                <div class="flex items-center space-x-2">
-                    <span class="section-badge !border-red-500/50 !text-red-400 !bg-red-500/10 !mb-0 text-[10px]">Sektor // Kampfarene</span>
-                    <h2 class="text-base md:text-lg font-bold text-white">Automatisierte Kampfzone</h2>
+            <div class="arena-topbar flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-gray-800/80">
+                <div class="flex items-center space-x-2 min-w-0">
+                    <span class="section-badge !border-red-500/50 !text-red-400 !bg-red-500/10 !mb-0 text-[10px]">Kampfarena</span>
+                    <span class="text-[11px] text-red-400 font-mono animate-pulse hidden sm:inline">● LIVE COMBAT</span>
                 </div>
-                <div class="flex items-center space-x-3">
-                    <span class="text-xs text-red-400 font-mono animate-pulse hidden sm:inline">● LIVE COMBAT</span>
-                    <button id="arena-surrender-btn" class="btn btn-secondary text-xs text-red-400 border-red-500/40 hover:!border-red-400 py-1 px-3">🏳️ Aufgeben</button>
-                </div>
+                <button id="arena-surrender-btn" type="button" class="btn btn-secondary arena-surrender-btn text-xs text-red-400 border-red-500/40 hover:!border-red-400">🏳️ Aufgeben</button>
             </div>
 
-            <div class="relative min-h-[300px]">
+            <div class="arena-shell relative">
                 <!-- Arena Countdown Overlay -->
                 <div id="arena-countdown-overlay" class="absolute inset-0 bg-gray-950/90 backdrop-blur-md flex flex-col items-center justify-center z-40 rounded-xl hidden transition-opacity duration-300">
                     <div class="text-center p-6">
@@ -172,38 +169,40 @@
                     </div>
                 </div>
 
-                <div id="arena-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 relative">
-                    <!-- Player Robot -->
-                    <div id="arena-player" class="card p-3.5 text-center border-emerald-500/30">
-                        <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm md:text-base font-bold text-emerald-400 flex items-center space-x-1.5">
-                                <span>🛡️</span>
-                                <span>Dein Roboter</span>
-                            </h3>
-                            <div class="text-[10px] text-blue-400 font-mono font-semibold">ENERGIE-KONDENSATOR</div>
-                        </div>
-                        <div class="w-full h-2 rounded-full health-bar-bg mb-2">
-                            <div id="player-energy-bar" class="h-full rounded-full energy-bar-fill transition-all duration-100"></div>
-                        </div>
-                        <div id="player-arena-sets" class="flex flex-wrap items-center justify-center gap-1 mb-2.5"></div>
-                        <div id="player-robot-parts" class="space-y-2"></div>
+                <div id="arena-container" class="arena-layout relative">
+                    <!-- 3D / 2D Arena Stage -->
+                    <div id="arena-stage-wrap" class="arena-stage-wrap card">
+                        <div id="arena-stage" class="arena-stage" aria-label="Kampfarena-Ansicht"></div>
                     </div>
 
-                    <!-- Opponent Robot -->
-                    <div id="arena-opponent" class="card p-3.5 text-center border-red-500/30">
-                        <div class="flex items-center justify-between mb-2">
-                            <h3 class="text-sm md:text-base font-bold text-red-400 flex items-center space-x-1.5">
-                                <span>⚔️</span>
-                                <span>Gegner</span>
-                            </h3>
-                            <div class="text-[10px] text-red-400 font-mono font-semibold">ENERGIE-KONDENSATOR</div>
+                    <!-- Player Robot HUD & Parts -->
+                    <div id="arena-player" class="card arena-bot-panel arena-bot-panel--player border-emerald-500/30">
+                        <div class="arena-bot-header">
+                            <h3 class="arena-bot-title text-emerald-400">🛡️ Dein Bot</h3>
+                            <span id="player-energy-text" class="arena-energy-value text-cyan-300">0/0 E</span>
                         </div>
-                        <div class="w-full h-2 rounded-full health-bar-bg mb-2">
+                        <div class="w-full h-1.5 rounded-full health-bar-bg mb-1.5">
+                            <div id="player-energy-bar" class="h-full rounded-full energy-bar-fill transition-all duration-100"></div>
+                        </div>
+                        <div id="player-arena-sets" class="arena-set-badges"></div>
+                        <div id="player-robot-parts" class="arena-parts-list"></div>
+                    </div>
+
+                    <!-- Opponent Robot HUD & Parts -->
+                    <div id="arena-opponent" class="card arena-bot-panel arena-bot-panel--opponent border-red-500/30">
+                        <div class="arena-bot-header">
+                            <h3 class="arena-bot-title text-red-400">⚔️ Gegner</h3>
+                            <span id="opponent-energy-text" class="arena-energy-value text-red-300">0/0 E</span>
+                        </div>
+                        <div class="w-full h-1.5 rounded-full health-bar-bg mb-1.5">
                             <div id="opponent-energy-bar" class="h-full rounded-full energy-bar-fill transition-all duration-100"></div>
                         </div>
-                        <div id="opponent-arena-sets" class="flex flex-wrap items-center justify-center gap-1 mb-2.5"></div>
-                        <div id="opponent-robot-parts" class="space-y-2"></div>
+                        <div id="opponent-arena-sets" class="arena-set-badges"></div>
+                        <div id="opponent-robot-parts" class="arena-parts-list"></div>
                     </div>
+
+                    <!-- Combat Controls Bar (Weapons + Dash) -->
+                    <div id="arena-controls" class="arena-controls" aria-label="Kampfsteuerung"></div>
                 </div>
             </div>
         </div>

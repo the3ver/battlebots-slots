@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.6',
+        title: "3D-Kampfarena & Steuerung",
+        date: 'Dezember 2026',
+        badge: 'UPDATE',
+        highlights: [
+            {
+                icon: '🤖',
+                title: "Beide Bots in 3D auf der Arena",
+                description: "Eigener Bot und Gegner stehen sich aus ihren ausgerüsteten Teilen zusammengesetzt gegenüber. Angriffe, Treffer, Ausweichen, Dash, zerstörte Teile und K.o. sind direkt in der Szene sichtbar (ohne WebGL greift eine 2D-Ansicht)."
+            },
+            {
+                icon: '🎮',
+                title: "Neue Kampfsteuerung",
+                description: "Große Knöpfe für Waffen und Dash zeigen Abklingzeit, Energiekosten und Sperrgrund (lädt, zu wenig Energie, zerstört). Aufgeben verlangt jetzt einen zweiten Tipp ohne Dialog, während der Kampf weiterläuft."
+            }
+        ]
+    },
+    {
         version: '1.3.5',
         title: "3D-Bauteile in Markt & Werkstatt",
         date: 'Dezember 2026',
