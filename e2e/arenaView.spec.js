@@ -267,7 +267,8 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         await page.clock.fastForward(100);
         await expect(attackBtn).toBeDisabled();
 
-        // Aufgeben funktioniert ebenfalls
+        // Aufgeben funktioniert ebenfalls (2-Tipp-Bestätigung)
+        await page.click('#arena-surrender-btn');
         await page.click('#arena-surrender-btn');
         await expect(page.locator('#battle-result-modal')).toBeVisible();
     });
@@ -292,6 +293,7 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
             expect(during.active).toBeLessThanOrEqual(1);
             expect(during.arenaCanvases).toBe(1);
 
+            await page.click('#arena-surrender-btn');
             await page.click('#arena-surrender-btn');
             await expect(page.locator('#battle-result-modal')).toBeVisible();
             await page.click('#battle-result-close-btn');
@@ -330,5 +332,259 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
 
         await expect(page.locator('.arena-callout.is-reduced').first()).toBeVisible();
         expect(errors).toEqual([]);
+    });
+
+    test('Bug 1 (XSS): Teilenamen im 2D-Rückfall werden nie als HTML eingefügt', async ({ page }) => {
+        const xssName = 'Evil"><img src=x onerror="window.__xssFired=true">';
+        await page.addInitScript(() => {
+            const origGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                if (typeof type === 'string' && type.toLowerCase().includes('webgl')) {
+                    return null;
+                }
+                return origGetContext.call(this, type, ...args);
+            };
+        });
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await page.goto('/');
+        const saveData = makeEquippedSave();
+        saveData.robot['L-Arm'].name = xssName;
+        await page.evaluate(({ version, save }) => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+            localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
+        }, { version: CURRENT_VERSION, save: saveData });
+
+        page.on('dialog', async (dialog) => {
+            await dialog.accept();
+        });
+
+        await page.reload();
+        // Reset flag after workshop load so we strictly test Arena (renderArena + arenaScene)
+        await page.evaluate(() => { window.__xssFired = false; });
+        await page.click('#nav-arena');
+        await advanceCountdown(page);
+
+        await expect(page.locator('#arena-stage[data-render-mode="2d"]')).toBeVisible();
+        const result = await page.evaluate(() => ({
+            xssFired: Boolean(window.__xssFired),
+            injectedImages: document.querySelectorAll('#arena-stage img, #arena-player img, #arena-opponent img, #arena-controls img').length,
+            partTitle: document.querySelector('.arena-2d-bot--own .arena-2d-part[data-slot="L-Arm"]')?.getAttribute('title'),
+        }));
+
+        expect(result.xssFired).toBe(false);
+        expect(result.injectedImages).toBe(0);
+        expect(result.partTitle).toBe(xssName);
+    });
+
+    test('Bug 2: Keine .damage-popup über HP-Zeilen; gleichzeitige Callouts gestapelt mit ZERSTÖRT oben', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await openEquippedArena(page);
+        await advanceCountdown(page);
+
+        // Einen Angriff auslösen -> prüfe keine .damage-popup in .arena-part-row
+        await page.locator('button[data-action="player-attack"]').first().click();
+        await page.clock.fastForward(100);
+
+        const popupCount = await page.locator('.arena-part-row .damage-popup').count();
+        expect(popupCount).toBe(0);
+
+        // Gleichzeitige Callouts derselben Seite (hit + part_destroyed) über getArenaScene testen
+        const calloutBoxes = await page.evaluate(async () => {
+            const { getArenaScene } = await import('/js/ui/renderArena.js');
+            const scene = getArenaScene();
+            scene.playAnimations([
+                { type: 'hit', side: 'b', slot: 'R-Arm', damage: 24, reflected: false },
+                { type: 'part_destroyed', side: 'b', slot: 'R-Arm' },
+            ]);
+            const els = [...document.querySelectorAll('.arena-callout.is-right')];
+            return els.map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                    text: el.textContent.trim(),
+                    top: r.top,
+                    bottom: r.bottom,
+                    left: r.left,
+                    right: r.right,
+                };
+            });
+        });
+
+        const destroyedBox = calloutBoxes.find((b) => b.text.includes('ZERSTÖRT'));
+        const damageBox = calloutBoxes.find((b) => b.text === '-24');
+        expect(destroyedBox).toBeTruthy();
+        expect(damageBox).toBeTruthy();
+        // ZERSTÖRT hat Vorrang (steht weiter oben) und überlappt nicht mit -24
+        expect(destroyedBox.bottom).toBeLessThanOrEqual(damageBox.top + 1);
+    });
+
+    test('Bug 3: webglcontextlost fällt auf 2D zurück und der Kampf läuft weiter', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await openEquippedArena(page);
+        await advanceCountdown(page);
+
+        await expect(page.locator('#arena-stage[data-render-mode="webgl"]')).toBeVisible();
+
+        await page.evaluate(() => {
+            const canvas = document.querySelector('.arena-3d-canvas');
+            const evt = new Event('webglcontextlost', { cancelable: true });
+            canvas.dispatchEvent(evt);
+        });
+
+        await expect(page.locator('#arena-stage[data-render-mode="2d"]')).toBeVisible();
+        await expect(page.locator('.arena-2d-bot')).toHaveCount(2);
+
+        // Kampf läuft weiter: Angriff ist weiter bedienbar
+        const attackBtn = page.locator('button[data-action="player-attack"]').first();
+        await attackBtn.click();
+        await page.clock.fastForward(100);
+        await expect(attackBtn).toBeDisabled();
+    });
+
+    test('Bug 4a: 390x844 zeigt auch die längsten Teilenamen aus ALL_PARTS vollständig lesbar ohne Scrollen', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await page.goto('/');
+
+        // Tatsächlich längste Teilenamen je Slot aus ALL_PARTS auswählen
+        const longestByType = (type, index = 0) => {
+            const matches = ALL_PARTS.filter((p) => p.type === type).sort((a, b) => b.name.length - a.name.length);
+            const base = matches[index] || matches[0];
+            return { ...JSON.parse(JSON.stringify(base)), instanceId: `p-${type}-${index}`, currentHP: base.stats.hp };
+        };
+        const longestSave = {
+            credits: 500,
+            inventory: [],
+            tools: [],
+            robot: {
+                'L-Arm': longestByType('Waffe', 0),
+                'R-Arm': longestByType('Waffe', 1),
+                'Rumpf': longestByType('Panzerung', 0),
+                'Beine': longestByType('Antrieb', 0),
+                'Energie': longestByType('Energie', 0),
+            },
+        };
+        await page.evaluate(({ version, save }) => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+            localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
+        }, { version: CURRENT_VERSION, save: longestSave });
+
+        page.on('dialog', async (dialog) => {
+            await dialog.accept();
+        });
+
+        await page.reload();
+        await page.click('#nav-arena');
+        await advanceCountdown(page);
+
+        const check = await page.evaluate(() => {
+            const titles = [...document.querySelectorAll('.arena-part-title')].map((el) => ({
+                text: el.textContent.trim(),
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                truncated: el.scrollWidth > el.clientWidth + 1,
+            }));
+            return {
+                scrollOverflow: document.documentElement.scrollHeight - window.innerHeight,
+                titles,
+            };
+        });
+
+        expect(check.scrollOverflow).toBeLessThanOrEqual(2);
+        expect(check.titles.length).toBeGreaterThanOrEqual(5);
+        for (const t of check.titles) {
+            expect(t.truncated, `Name abgeschnitten: ${t.text} (${t.scrollWidth} > ${t.clientWidth})`).toBe(false);
+        }
+    });
+
+    test('Bug 4b: 360x640 passt Szene, HP und Waffenknöpfe ohne Scrollen', async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await openEquippedArena(page);
+        await advanceCountdown(page);
+
+        const metrics = await page.evaluate(() => {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            const inView = (sel) => {
+                const r = document.querySelector(sel).getBoundingClientRect();
+                return r.top >= -1 && r.left >= -1 && r.right <= vw + 1 && r.bottom <= vh + 1;
+            };
+            const weaponBtns = [...document.querySelectorAll('button[data-action="player-attack"]')].map((b) => {
+                const r = b.getBoundingClientRect();
+                return { height: Math.round(r.height), inView: r.top >= -1 && r.bottom <= vh + 1 };
+            });
+            return {
+                scrollOverflow: document.documentElement.scrollHeight - vh,
+                stageInView: inView('#arena-stage'),
+                playerInView: inView('#arena-player'),
+                opponentInView: inView('#arena-opponent'),
+                controlsInView: inView('#arena-controls'),
+                weaponBtns,
+            };
+        });
+
+        expect(metrics.scrollOverflow).toBeLessThanOrEqual(2);
+        expect(metrics.stageInView).toBe(true);
+        expect(metrics.playerInView).toBe(true);
+        expect(metrics.opponentInView).toBe(true);
+        expect(metrics.controlsInView).toBe(true);
+        for (const b of metrics.weaponBtns) {
+            expect(b.inView).toBe(true);
+            expect(b.height).toBeGreaterThanOrEqual(44);
+        }
+    });
+
+    test('Punkt 7: Aufgeben braucht zweiten Tipp ohne Browser-Dialog, Kampf läuft dabei weiter', async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await page.goto('/');
+        const saveData = makeEquippedSave();
+        await page.evaluate(({ version, save }) => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+            localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
+        }, { version: CURRENT_VERSION, save: saveData });
+
+        const surrenderDialogs = [];
+        let inBattle = false;
+        page.on('dialog', async (dialog) => {
+            if (inBattle) surrenderDialogs.push(dialog.message());
+            await dialog.accept();
+        });
+
+        await page.reload();
+        await page.click('#nav-arena');
+        await advanceCountdown(page);
+        inBattle = true;
+
+        // Angriff auslösen, damit Cooldown läuft und wir sehen, dass der Kampf weiterläuft
+        const lArmBtn = page.locator('button[data-action="player-attack"][data-slot="L-Arm"]');
+        await lArmBtn.click();
+        await page.clock.fastForward(100);
+        const statusBefore = await lArmBtn.locator('.arena-btn-status').textContent();
+
+        // Erster Tipp auf Aufgeben: kein Dialog, Kampf läuft weiter
+        const surrenderBtn = page.locator('#arena-surrender-btn');
+        await surrenderBtn.click();
+        expect(surrenderDialogs).toEqual([]);
+        await expect(page.locator('#battle-result-modal')).toBeHidden();
+        await expect(surrenderBtn).toHaveAttribute('data-confirm-armed', 'true');
+
+        // Kampf läuft während Rückfrage weiter (Cooldown schreitet fort)
+        await page.clock.fastForward(500);
+        const statusAfter = await lArmBtn.locator('.arena-btn-status').textContent();
+        expect(statusAfter).not.toBe(statusBefore);
+
+        // Zweiter Tipp bestätigt das Aufgeben ohne Browser-Dialog
+        await surrenderBtn.click();
+        expect(surrenderDialogs).toEqual([]);
+        await expect(page.locator('#battle-result-modal')).toBeVisible();
+        await expect(page.locator('#battle-result-title')).toContainText('Notausstieg');
     });
 });

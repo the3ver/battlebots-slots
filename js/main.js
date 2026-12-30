@@ -254,6 +254,22 @@ function handleSellItem(instanceId, price) {
 
 // --- ARENA & KAMPF LOGIK ---
 let countdownTimerId = null;
+let surrenderConfirmTimerId = null;
+let surrenderArmed = false;
+
+function resetSurrenderConfirm() {
+    if (surrenderConfirmTimerId) {
+        clearTimeout(surrenderConfirmTimerId);
+        surrenderConfirmTimerId = null;
+    }
+    surrenderArmed = false;
+    const btn = document.getElementById('arena-surrender-btn');
+    if (btn) {
+        btn.dataset.confirmArmed = 'false';
+        btn.classList.remove('is-armed');
+        btn.textContent = '🏳️ Aufgeben';
+    }
+}
 
 export function runArenaCountdown(onComplete) {
     const overlay = document.getElementById('arena-countdown-overlay');
@@ -349,6 +365,7 @@ export function startBattle() {
         lastFrameTime: 0,
     };
 
+    resetSurrenderConfirm();
     updateNavState();
     renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
 
@@ -424,6 +441,7 @@ export function gameLoop(timestamp) {
 }
 
 export function endBattle(result) {
+    resetSurrenderConfirm();
     const bs = gameState.battleState;
     bs.active = false;
     bs.inCountdown = false;
@@ -548,11 +566,20 @@ export function initializeGame() {
 
     const arenaSurrenderBtn = document.getElementById('arena-surrender-btn');
     if (arenaSurrenderBtn) {
+        arenaSurrenderBtn.dataset.confirmArmed = 'false';
         arenaSurrenderBtn.addEventListener('click', () => {
             if (!gameState.battleState.active) return;
-            if (confirm("Notausstieg einleiten? Der Kampf wird als Niederlage gewertet, aber deine restlichen Teile nehmen keinen weiteren Schaden mehr.")) {
-                endBattle('surrender');
+            if (!surrenderArmed) {
+                surrenderArmed = true;
+                arenaSurrenderBtn.dataset.confirmArmed = 'true';
+                arenaSurrenderBtn.classList.add('is-armed');
+                arenaSurrenderBtn.textContent = '⚠️ Wirklich aufgeben?';
+                if (surrenderConfirmTimerId) clearTimeout(surrenderConfirmTimerId);
+                surrenderConfirmTimerId = setTimeout(resetSurrenderConfirm, 3500);
+                return;
             }
+            resetSurrenderConfirm();
+            endBattle('surrender');
         });
     }
 

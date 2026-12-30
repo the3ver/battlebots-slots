@@ -6,11 +6,11 @@
 import { createPartModel, hasPartModel } from '../models/factory.js';
 import { SLOT_ANCHORS } from '../models/conventions.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
-import { resolveArenaSides } from './arenaViewModel.js';
+import { resolveArenaSides, getSlotShortLabel } from './arenaViewModel.js';
 
 const CAMERA_FOV = 34;
 const BOT_X_OFFSET = 1.65;
-const BOT_YAW = Math.PI * 0.36;
+const BOT_YAW = Math.PI * 0.21;
 const MAX_DPR_DESKTOP = 1.75;
 const MAX_DPR_MOBILE = 1.25;
 
@@ -31,17 +31,6 @@ function defaultLoadThree() {
     return threeModulePromise;
 }
 
-function getShortSlotLabel(slot) {
-    switch (slot) {
-        case 'L-Arm': return 'L-Arm';
-        case 'R-Arm': return 'R-Arm';
-        case 'Rumpf': return 'Rumpf';
-        case 'Beine': return 'Beine';
-        case 'Energie': return 'Kern';
-        default: return slot;
-    }
-}
-
 function queryReducedMotion() {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
         return null;
@@ -60,14 +49,44 @@ function createStageCalloutLayer(container) {
 function createNameplatesLayer(container, ownSide, enemySide) {
     const bar = document.createElement('div');
     bar.className = 'arena-stage-nameplates';
-    bar.innerHTML = `
-        <span class="arena-nameplate arena-nameplate--own" data-side="${ownSide}">🛡️ Dein Bot</span>
-        <span class="arena-nameplate arena-nameplate--vs">VS</span>
-        <span class="arena-nameplate arena-nameplate--enemy" data-side="${enemySide}">⚔️ Gegner</span>
-    `;
+
+    const ownBadge = document.createElement('span');
+    ownBadge.className = 'arena-nameplate arena-nameplate--own';
+    ownBadge.dataset.side = ownSide;
+    ownBadge.textContent = '🛡️ Dein Bot';
+
+    const vsBadge = document.createElement('span');
+    vsBadge.className = 'arena-nameplate arena-nameplate--vs';
+    vsBadge.textContent = 'VS';
+
+    const enemyBadge = document.createElement('span');
+    enemyBadge.className = 'arena-nameplate arena-nameplate--enemy';
+    enemyBadge.dataset.side = enemySide;
+    enemyBadge.textContent = '⚔️ Gegner';
+
+    bar.appendChild(ownBadge);
+    bar.appendChild(vsBadge);
+    bar.appendChild(enemyBadge);
     container.appendChild(bar);
     return bar;
 }
+
+const FALLBACK_2D_SLOT_COORDS = {
+    left: {
+        'L-Arm': { x: 74, y: 88 },
+        'R-Arm': { x: 138, y: 88 },
+        'Rumpf': { x: 106, y: 66 },
+        'Energie': { x: 106, y: 112 },
+        'Beine': { x: 106, y: 156 },
+    },
+    right: {
+        'L-Arm': { x: 262, y: 88 },
+        'R-Arm': { x: 326, y: 88 },
+        'Rumpf': { x: 294, y: 66 },
+        'Energie': { x: 294, y: 112 },
+        'Beine': { x: 294, y: 156 },
+    },
+};
 
 /**
  * 2D Fallback Renderer (used when WebGL is unavailable).
@@ -82,17 +101,30 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
         <svg class="arena-2d-fx" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
             <line class="arena-2d-beam" x1="115" y1="90" x2="285" y2="90" />
         </svg>
-        <div class="arena-2d-bots">
-            <div class="arena-2d-bot arena-2d-bot--own" data-side="${ownSide}" data-role="player"></div>
-            <div class="arena-2d-bot arena-2d-bot--enemy" data-side="${enemySide}" data-role="opponent"></div>
-        </div>
+        <div class="arena-2d-bots"></div>
     `;
+    const botsWrap = root.querySelector('.arena-2d-bots');
+
+    const ownBotEl = document.createElement('div');
+    ownBotEl.className = 'arena-2d-bot arena-2d-bot--own';
+    ownBotEl.dataset.side = ownSide;
+    ownBotEl.dataset.role = 'player';
+
+    const enemyBotEl = document.createElement('div');
+    enemyBotEl.className = 'arena-2d-bot arena-2d-bot--enemy';
+    enemyBotEl.dataset.side = enemySide;
+    enemyBotEl.dataset.role = 'opponent';
+
+    if (botsWrap) {
+        botsWrap.appendChild(ownBotEl);
+        botsWrap.appendChild(enemyBotEl);
+    }
     container.appendChild(root);
 
     const beamEl = root.querySelector('.arena-2d-beam');
     const botEls = {
-        [ownSide]: root.querySelector(`.arena-2d-bot[data-side="${ownSide}"]`),
-        [enemySide]: root.querySelector(`.arena-2d-bot[data-side="${enemySide}"]`),
+        [ownSide]: ownBotEl,
+        [enemySide]: enemyBotEl,
     };
     const slotEls = { a: {}, b: {} };
     const timers = new Set();
@@ -110,35 +142,66 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
         const host = botEls[side];
         if (!host) return;
         const parts = sim?.sides?.[side]?.parts || {};
-        host.innerHTML = `
-            <div class="arena-2d-aura" aria-hidden="true"></div>
-            <div class="arena-2d-mech">
-                ${ROBOT_SLOTS.map((slot) => {
-                    const part = parts[slot];
-                    const cls = slot.toLowerCase().replace(/[^a-z0-9]/g, '-');
-                    const isEmpty = !part;
-                    const isDestroyed = Boolean(part && part.currentHP <= 0);
-                    const stateClass = isEmpty
-                        ? 'is-empty'
-                        : (isDestroyed ? 'is-destroyed' : 'is-intact');
-                    return `
-                        <div class="arena-2d-part arena-2d-part--${cls} ${stateClass}"
-                             data-side="${side}"
-                             data-slot="${slot}"
-                             title="${part ? part.name : `${slot}: Leer`}">
-                            <span class="arena-2d-part-label">${getShortSlotLabel(slot)}</span>
-                        </div>
-                    `;
-                }).join('')}
-            </div>
-        `;
+        host.innerHTML = '';
+
+        const aura = document.createElement('div');
+        aura.className = 'arena-2d-aura';
+        aura.setAttribute('aria-hidden', 'true');
+        host.appendChild(aura);
+
+        const mech = document.createElement('div');
+        mech.className = 'arena-2d-mech';
+
         for (const slot of ROBOT_SLOTS) {
-            slotEls[side][slot] = host.querySelector(`.arena-2d-part[data-slot="${slot}"]`);
+            const part = parts[slot];
+            const cls = slot.toLowerCase().replace(/[^a-z0-9]/g, '-');
+            const isEmpty = !part;
+            const isDestroyed = Boolean(part && part.currentHP <= 0);
+            const stateClass = isEmpty
+                ? 'is-empty'
+                : (isDestroyed ? 'is-destroyed' : 'is-intact');
+
+            const partEl = document.createElement('div');
+            partEl.className = `arena-2d-part arena-2d-part--${cls} ${stateClass}`;
+            partEl.dataset.side = side;
+            partEl.dataset.slot = slot;
+            partEl.setAttribute('title', part ? String(part.name ?? '') : `${slot}: Leer`);
+
+            const labelEl = document.createElement('span');
+            labelEl.className = 'arena-2d-part-label';
+            labelEl.textContent = getSlotShortLabel(slot);
+            partEl.appendChild(labelEl);
+
+            mech.appendChild(partEl);
+            slotEls[side][slot] = partEl;
         }
+
+        host.appendChild(mech);
     }
 
     buildBotDOM(ownSide);
     buildBotDOM(enemySide);
+
+    function get2DSlotPoint(side, slot) {
+        const fallbackSide = side === ownSide ? 'left' : 'right';
+        const fallback = FALLBACK_2D_SLOT_COORDS[fallbackSide][slot]
+            || FALLBACK_2D_SLOT_COORDS[fallbackSide]['Rumpf'];
+        const partEl = slotEls[side]?.[slot] || slotEls[side]?.['Rumpf'];
+        if (!partEl || typeof root.getBoundingClientRect !== 'function' || typeof partEl.getBoundingClientRect !== 'function') {
+            return fallback;
+        }
+        const rootRect = root.getBoundingClientRect();
+        const partRect = partEl.getBoundingClientRect();
+        if (!rootRect || rootRect.width <= 0 || rootRect.height <= 0 || !partRect || partRect.width <= 0) {
+            return fallback;
+        }
+        const cx = ((partRect.left + partRect.width / 2) - rootRect.left) / rootRect.width;
+        const cy = ((partRect.top + partRect.height / 2) - rootRect.top) / rootRect.height;
+        return {
+            x: Math.round(cx * 400),
+            y: Math.round(cy * 200),
+        };
+    }
 
     function syncFromSim(currentSim) {
         if (!currentSim?.sides) return;
@@ -173,8 +236,13 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
                 }
                 if (beamEl) {
                     const fromLeft = anim.side === ownSide;
-                    beamEl.setAttribute('x1', fromLeft ? '120' : '280');
-                    beamEl.setAttribute('x2', fromLeft ? '280' : '120');
+                    const targetSide = anim.targetSide || (fromLeft ? enemySide : ownSide);
+                    const fromPt = get2DSlotPoint(anim.side, anim.slot);
+                    const toPt = get2DSlotPoint(targetSide, anim.targetSlot || 'Rumpf');
+                    beamEl.setAttribute('x1', String(fromPt.x));
+                    beamEl.setAttribute('y1', String(fromPt.y));
+                    beamEl.setAttribute('x2', String(toPt.x));
+                    beamEl.setAttribute('y2', String(toPt.y));
                     beamEl.classList.toggle('is-enemy', !fromLeft);
                     flashClass(beamEl, 'is-active', 240);
                 }
@@ -264,7 +332,7 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
 /**
  * 3D WebGL Arena Renderer (single WebGL context for both bots).
  */
-function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isReducedMotionFn) {
+function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isReducedMotionFn, onContextLost) {
     const canvas = document.createElement('canvas');
     canvas.className = 'arena-3d-canvas';
     canvas.setAttribute('aria-hidden', 'true');
@@ -293,22 +361,91 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         return null;
     }
 
-    container.dataset.renderMode = 'webgl';
-    container.appendChild(canvas);
-
-    renderer.setClearColor(0x000000, 0);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1.7, 0.1, 50);
-
-    // Track disposable geometries & materials owned by the arena stage
+    // Track disposable resources so setup failures clean up cleanly
     const ownedGeometries = [];
     const ownedMaterials = [];
-    const trackGeo = (g) => { ownedGeometries.push(g); return g; };
-    const trackMat = (m) => { ownedMaterials.push(m); return m; };
+    const bots = {};
+    const activeEffects = [];
+    let resizeObserver = null;
+    let disposed = false;
+    let rafId = null;
+    let reducedFlushTimer = null;
+    let onVisibility = null;
+    let onWebGLContextLost = null;
+
+    function releaseWebGLContext() {
+        if (gl && typeof gl.getExtension === 'function') {
+            const loseCtx = gl.getExtension('WEBGL_lose_context');
+            if (loseCtx && typeof loseCtx.loseContext === 'function') {
+                loseCtx.loseContext();
+            }
+        }
+    }
+
+    function cleanupResources({ skipLoseContext = false } = {}) {
+        if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
+        if (reducedFlushTimer) {
+            clearTimeout(reducedFlushTimer);
+            reducedFlushTimer = null;
+        }
+        if (resizeObserver) {
+            resizeObserver.disconnect();
+            resizeObserver = null;
+        }
+        if (onVisibility && typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', onVisibility);
+            onVisibility = null;
+        }
+        if (onWebGLContextLost && typeof canvas.removeEventListener === 'function') {
+            canvas.removeEventListener('webglcontextlost', onWebGLContextLost);
+            onWebGLContextLost = null;
+        }
+
+        for (const fx of activeEffects) {
+            fx.mat?.dispose?.();
+        }
+        activeEffects.length = 0;
+
+        for (const side of [ownSide, enemySide]) {
+            const bot = bots[side];
+            if (!bot) continue;
+            for (const slot of ROBOT_SLOTS) {
+                bot.slots?.[slot]?.model?.dispose?.();
+            }
+        }
+
+        for (const g of ownedGeometries) g.dispose?.();
+        for (const m of ownedMaterials) m.dispose?.();
+        ownedGeometries.length = 0;
+        ownedMaterials.length = 0;
+
+        renderer?.dispose?.();
+        if (!skipLoseContext) {
+            releaseWebGLContext();
+        }
+
+        if (canvas.parentNode === container) {
+            container.removeChild(canvas);
+        }
+    }
+
+    try {
+        container.dataset.renderMode = 'webgl';
+        container.appendChild(canvas);
+
+        renderer.setClearColor(0x000000, 0);
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.18;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1.7, 0.1, 50);
+
+        const trackGeo = (g) => { ownedGeometries.push(g); return g; };
+        const trackMat = (m) => { ownedMaterials.push(m); return m; };
 
     // --- Lighting ---
     scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
@@ -383,7 +520,6 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     }));
 
     // --- Assemble Both Bots ---
-    const bots = {};
 
     function createBotPad(x, colorHex) {
         const padRingGeo = trackGeo(new THREE.RingGeometry(0.82, 0.96, 32));
@@ -549,7 +685,6 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     assembleBot(enemySide, false);
 
     // --- Reusable Combat Effects (Beam + Impact/Explosion Rings) ---
-    const activeEffects = [];
     const beamGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1, 8));
     beamGeo.rotateX(Math.PI / 2);
     const ringEffectGeo = trackGeo(new THREE.TorusGeometry(0.32, 0.055, 8, 20));
@@ -645,17 +780,14 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
             const distance = Math.max(distH, distW);
 
             camera.aspect = aspect;
-            camera.position.set(0, 1.05 + distance * 0.18, distance);
-            camera.lookAt(0, 0.98, 0);
+            camera.position.set(0, 1.25 + distance * 0.22, distance);
+            camera.lookAt(0, 0.96, 0);
             camera.updateProjectionMatrix();
         }
     }
 
     // --- Animation Step & Render Loop ---
-    let disposed = false;
-    let rafId = null;
     let lastTime = 0;
-    let reducedFlushTimer = null;
 
     function applyBotFrame(bot, dt, nowSec, reduced) {
         const dir = bot.isOwn ? 1 : -1;
@@ -824,8 +956,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         lastTime = 0;
     }
 
-    // ResizeObserver & visibility
-    let resizeObserver = null;
+    // ResizeObserver, visibility & webglcontextlost
     if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(() => {
             if (!disposed) renderSingleFrame(0, performance.now());
@@ -833,12 +964,26 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         resizeObserver.observe(container);
     }
 
-    const onVisibility = () => {
+    onVisibility = () => {
         if (document.hidden) stopLoop();
         else ensureLoop();
     };
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', onVisibility);
+    }
+
+    onWebGLContextLost = (event) => {
+        if (disposed) return;
+        if (event && typeof event.preventDefault === 'function') {
+            event.preventDefault();
+        }
+        destroy({ skipLoseContext: true });
+        if (typeof onContextLost === 'function') {
+            onContextLost();
+        }
+    };
+    if (typeof canvas.addEventListener === 'function') {
+        canvas.addEventListener('webglcontextlost', onWebGLContextLost);
     }
 
     function syncFromSim(currentSim) {
@@ -989,52 +1134,14 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         }
     }
 
-    function destroy() {
+    function destroy(opts = {}) {
         if (disposed) return;
         disposed = true;
         stopLoop();
-        if (reducedFlushTimer) {
-            clearTimeout(reducedFlushTimer);
-            reducedFlushTimer = null;
-        }
-        if (resizeObserver) {
-            resizeObserver.disconnect();
-            resizeObserver = null;
-        }
-        if (typeof document !== 'undefined') {
-            document.removeEventListener('visibilitychange', onVisibility);
-        }
-
         for (const fx of activeEffects) {
             scene.remove(fx.mesh);
-            fx.mat.dispose();
         }
-        activeEffects.length = 0;
-
-        for (const side of [ownSide, enemySide]) {
-            const bot = bots[side];
-            if (!bot) continue;
-            for (const slot of ROBOT_SLOTS) {
-                bot.slots[slot]?.model?.dispose();
-            }
-        }
-
-        for (const g of ownedGeometries) g.dispose();
-        for (const m of ownedMaterials) m.dispose();
-        ownedGeometries.length = 0;
-        ownedMaterials.length = 0;
-
-        renderer.dispose();
-        if (gl && typeof gl.getExtension === 'function') {
-            const loseCtx = gl.getExtension('WEBGL_lose_context');
-            if (loseCtx && typeof loseCtx.loseContext === 'function') {
-                loseCtx.loseContext();
-            }
-        }
-
-        if (canvas.parentNode === container) {
-            container.removeChild(canvas);
-        }
+        cleanupResources(opts);
     }
 
     // Initial render immediately
@@ -1050,6 +1157,11 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         onMotionChange,
         destroy,
     };
+    } catch (err) {
+        disposed = true;
+        cleanupResources();
+        throw err;
+    }
 }
 
 /**
@@ -1094,12 +1206,61 @@ export function mountArenaScene(container, sim, options = {}) {
     createNameplatesLayer(container, ownSide, enemySide);
     const calloutLayer = createStageCalloutLayer(container);
     const calloutTimers = new Set();
+    const activeCallouts = { left: [], right: [] };
+
+    function layoutCallouts(sideKey) {
+        const list = activeCallouts[sideKey];
+        if (!list) return;
+        // Priority items (ZERSTÖRT, K.O.!) always occupy the top lanes
+        list.sort((a, b) => Number(b.priority) - Number(a.priority) || a.seq - b.seq);
+        list.forEach((entry, idx) => {
+            entry.el.style.top = `${42 + idx * 26}px`;
+        });
+    }
+
+    let calloutSeq = 0;
+
+    function pushCallout(targetSide, text, tone, durationMs, priority = false) {
+        if (!calloutLayer || destroyed || !text) return;
+        const sideKey = targetSide === ownSide ? 'left' : 'right';
+        const el = document.createElement('div');
+        el.className = `arena-callout arena-callout--${tone} ${sideKey === 'left' ? 'is-left' : 'is-right'}`;
+        el.textContent = text;
+        if (isReducedMotion()) {
+            el.classList.add('is-reduced');
+        }
+        calloutLayer.appendChild(el);
+
+        const entry = { el, priority, seq: ++calloutSeq };
+        activeCallouts[sideKey].push(entry);
+        layoutCallouts(sideKey);
+
+        const id = setTimeout(() => {
+            calloutTimers.delete(id);
+            const list = activeCallouts[sideKey];
+            const idx = list.indexOf(entry);
+            if (idx >= 0) list.splice(idx, 1);
+            el.remove();
+            layoutCallouts(sideKey);
+        }, durationMs);
+        calloutTimers.add(id);
+    }
 
     function spawnCallout(anim) {
         if (!calloutLayer || destroyed) return;
+        if (anim.type === 'ko') {
+            if (anim.loser === 'both') {
+                pushCallout(ownSide, 'K.O.!', 'destroyed', 1600, true);
+                pushCallout(enemySide, 'K.O.!', 'destroyed', 1600, true);
+            } else if (anim.loser === 'a' || anim.loser === 'b') {
+                pushCallout(anim.loser, 'K.O.!', 'destroyed', 1600, true);
+            }
+            return;
+        }
+
         let text = null;
         let tone = 'damage';
-        let targetSide = anim.side;
+        let priority = false;
 
         if (anim.type === 'hit') {
             text = anim.special === 'last_stand' ? (anim.text || 'Überlebt!') : `-${anim.damage}`;
@@ -1111,38 +1272,29 @@ export function mountArenaScene(container, sim, options = {}) {
             text = anim.text || 'DASH!';
             tone = 'cyan';
         } else if (anim.type === 'part_destroyed') {
-            text = `${getShortSlotLabel(anim.slot)} ZERSTÖRT!`;
+            text = `${getSlotShortLabel(anim.slot)} ZERSTÖRT!`;
             tone = 'destroyed';
+            priority = true;
         } else if (anim.type === 'heal' || anim.type === 'revive') {
             text = anim.text || `+${anim.healAmount || 0}`;
             tone = anim.type === 'revive' ? 'revive' : 'heal';
-        } else if (anim.type === 'ko') {
-            text = 'K.O.!';
-            tone = 'destroyed';
-            targetSide = anim.loser === 'both' ? enemySide : anim.loser;
         }
 
-        if (!text) return;
-
-        const el = document.createElement('div');
-        el.className = `arena-callout arena-callout--${tone} ${targetSide === ownSide ? 'is-left' : 'is-right'}`;
-        el.textContent = text;
-        if (isReducedMotion()) {
-            el.classList.add('is-reduced');
+        if (text) {
+            pushCallout(anim.side, text, tone, 950, priority);
         }
-        calloutLayer.appendChild(el);
-
-        const id = setTimeout(() => {
-            calloutTimers.delete(id);
-            el.remove();
-        }, anim.type === 'ko' ? 1600 : 950);
-        calloutTimers.add(id);
     }
 
     function activateFallback2D() {
         if (destroyed || activeRenderer) return;
         activeRenderer = create2DArenaRenderer(container, latestSim, ownSide, enemySide, isReducedMotion);
         flushPending();
+    }
+
+    function handleWebGLContextLost() {
+        if (destroyed) return;
+        activeRenderer = null;
+        activateFallback2D();
     }
 
     function flushPending() {
@@ -1162,7 +1314,15 @@ export function mountArenaScene(container, sim, options = {}) {
             .then((THREE) => {
                 if (destroyed) return;
                 if (container.isConnected === false) return;
-                const webgl = create3DArenaRenderer(THREE, container, latestSim, ownSide, enemySide, isReducedMotion);
+                const webgl = create3DArenaRenderer(
+                    THREE,
+                    container,
+                    latestSim,
+                    ownSide,
+                    enemySide,
+                    isReducedMotion,
+                    handleWebGLContextLost
+                );
                 if (webgl) {
                     activeRenderer = webgl;
                     flushPending();

@@ -11,6 +11,17 @@ import {
 
 export const WEAPON_SLOTS = Object.freeze(['L-Arm', 'R-Arm']);
 
+export function getSlotShortLabel(slot) {
+    switch (slot) {
+        case 'L-Arm': return 'L-Arm';
+        case 'R-Arm': return 'R-Arm';
+        case 'Rumpf': return 'Rumpf';
+        case 'Beine': return 'Beine';
+        case 'Energie': return 'Kern';
+        default: return String(slot ?? '');
+    }
+}
+
 export function resolveArenaSides(ownSide = 'a') {
     const normalizedOwn = ownSide === 'b' ? 'b' : 'a';
     return {

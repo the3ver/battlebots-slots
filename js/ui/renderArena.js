@@ -6,6 +6,7 @@ import { RARITY_CONFIG } from '../config/rarity.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
 import {
     resolveArenaSides,
+    getSlotShortLabel,
     getArenaControlsState,
     capturePartHpSnapshot,
     mapEventsToAnimations,
@@ -16,6 +17,7 @@ let activeArenaScene = null;
 let mountedSimRef = null;
 let mountedOwnSide = 'a';
 let lastHpSnapshot = null;
+const partFlashTimers = new Map();
 
 function resolveSimState(battleState) {
     return battleState?.sim || battleState;
@@ -26,27 +28,19 @@ function escapeHtml(text) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
-
-function getSlotShortLabel(slot) {
-    switch (slot) {
-        case 'L-Arm': return 'L-Arm';
-        case 'R-Arm': return 'R-Arm';
-        case 'Rumpf': return 'Rumpf';
-        case 'Beine': return 'Beine';
-        case 'Energie': return 'Kern';
-        default: return slot;
-    }
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, side = isPlayer ? 'a' : 'b') {
     const role = isPlayer ? 'player' : 'opponent';
-    const shortSlot = getSlotShortLabel(slot);
+    const shortSlot = escapeHtml(getSlotShortLabel(slot));
+    const safeSlot = escapeHtml(slot);
+    const safeSide = escapeHtml(side);
 
     if (!part) {
         return `
-            <div class="card arena-part-row arena-part-row--empty" data-side="${side}" data-slot="${slot}" data-role="${role}" data-part-state="empty">
+            <div class="card arena-part-row arena-part-row--empty" data-side="${safeSide}" data-slot="${safeSlot}" data-role="${role}" data-part-state="empty">
                 <div class="arena-part-top">
                     <span class="arena-part-slot">${shortSlot}</span>
                     <span class="arena-part-empty-label">Leer</span>
@@ -61,20 +55,20 @@ export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, s
     const isDestroyed = currentHP <= 0;
     const rarityConf = RARITY_CONFIG[part.rarity] || { color: 'text-gray-300' };
     const fillColor = hpPercentage < 30 ? 'var(--color-danger)' : (isPlayer ? 'var(--color-emerald)' : '#f97316');
+    const safeId = escapeHtml(part.instanceId);
+    const safeName = escapeHtml(part.name);
 
     return `
-        <div class="card arena-part-row ${isDestroyed ? 'is-destroyed' : ''}" id="part-${part.instanceId}" data-side="${side}" data-slot="${slot}" data-role="${role}" data-part-state="${isDestroyed ? 'destroyed' : 'intact'}">
+        <div class="card arena-part-row ${isDestroyed ? 'is-destroyed' : ''}" id="part-${safeId}" data-side="${safeSide}" data-slot="${safeSlot}" data-role="${role}" data-part-state="${isDestroyed ? 'destroyed' : 'intact'}">
             <div class="arena-part-top">
-                <span class="arena-part-name ${rarityConf.color}" title="${escapeHtml(slot)}: ${escapeHtml(part.name)}">
-                    <span class="arena-part-slot">${shortSlot}</span>
-                    <span class="arena-part-title">${escapeHtml(part.name)}</span>
-                </span>
+                <span class="arena-part-slot">${shortSlot}</span>
                 <span class="hp-display arena-part-hp">${Math.ceil(currentHP)}/${maxHP}</span>
             </div>
+            <div class="arena-part-title ${rarityConf.color}" title="${safeSlot}: ${safeName}">${safeName}</div>
             <div class="health-bar-bg arena-part-bar-bg">
                 <div class="health-bar-fill arena-part-bar-fill" style="width: ${hpPercentage}%; background-color: ${fillColor}"></div>
             </div>
-            <div id="destroyed-${part.instanceId}" class="destroyed-overlay arena-part-destroyed ${isDestroyed ? '' : 'hidden'}">ZERSTÖRT</div>
+            <div id="destroyed-${safeId}" class="destroyed-overlay arena-part-destroyed ${isDestroyed ? '' : 'hidden'}">ZERSTÖRT</div>
         </div>
     `;
 }
@@ -83,25 +77,27 @@ function createArenaControlsHTML(controls) {
     const equippedWeapons = controls.weapons.filter((w) => w.present);
 
     const weaponButtonsHtml = equippedWeapons.map((w) => {
-        const reasonClass = w.reason ? `is-locked is-locked--${w.reason}` : 'is-ready';
+        const safeReason = escapeHtml(w.reason || '');
+        const safeSlot = escapeHtml(w.slot);
+        const reasonClass = w.reason ? `is-locked is-locked--${safeReason}` : 'is-ready';
         const costText = w.energyCost > 0 ? `${w.energyCost} E` : '0 E';
         return `
             <button
                 type="button"
                 class="btn arena-action-btn arena-weapon-btn ${reasonClass}"
                 data-action="player-attack"
-                data-slot="${w.slot}"
-                data-disabled-reason="${w.reason || ''}"
+                data-slot="${safeSlot}"
+                data-disabled-reason="${safeReason}"
                 ${w.disabled ? 'disabled' : ''}
             >
-                <span id="cooldown-${w.slot}" class="cooldown-overlay arena-btn-cooldown" style="height: ${100 - w.progressPct}%"></span>
+                <span id="cooldown-${safeSlot}" class="cooldown-overlay arena-btn-cooldown" style="height: ${100 - w.progressPct}%"></span>
                 <span class="arena-btn-content">
                     <span class="arena-btn-top">
                         <span class="arena-btn-name">${escapeHtml(w.name)}</span>
                         <span class="arena-btn-cost">${costText}</span>
                     </span>
                     <span class="arena-btn-meta">
-                        <span class="arena-btn-slot">${getSlotShortLabel(w.slot)}</span>
+                        <span class="arena-btn-slot">${escapeHtml(getSlotShortLabel(w.slot))}</span>
                         <span class="arena-btn-status">${escapeHtml(w.reasonLabel)}</span>
                     </span>
                 </span>
@@ -110,14 +106,15 @@ function createArenaControlsHTML(controls) {
     }).join('');
 
     const dash = controls.dash;
-    const dashReasonClass = dash.reason ? `is-locked is-locked--${dash.reason}` : 'is-ready';
+    const safeDashReason = escapeHtml(dash.reason || '');
+    const dashReasonClass = dash.reason ? `is-locked is-locked--${safeDashReason}` : 'is-ready';
     const dashButtonHtml = `
         <button
             type="button"
             class="btn arena-action-btn arena-dash-btn ${dashReasonClass}"
             data-action="player-dash"
             data-slot="Beine"
-            data-disabled-reason="${dash.reason || ''}"
+            data-disabled-reason="${safeDashReason}"
             ${dash.disabled ? 'disabled' : ''}
         >
             <span id="cooldown-dash-Beine" class="cooldown-overlay arena-btn-cooldown" style="height: ${100 - dash.progressPct}%"></span>
@@ -337,6 +334,30 @@ export function updateCooldownsAndButtons(battleState, options = {}) {
     }
 }
 
+function flashArenaPartRow(partInstanceId, tone = 'hit') {
+    if (!partInstanceId || typeof document === 'undefined') return;
+    const partEl = document.getElementById(`part-${partInstanceId}`);
+    if (!partEl) return;
+
+    const flashClasses = ['is-hit-flash', 'is-heal-flash', 'is-dodge-flash'];
+    const targetClass = tone === 'heal'
+        ? 'is-heal-flash'
+        : (tone === 'dodge' ? 'is-dodge-flash' : 'is-hit-flash');
+
+    const prevTimer = partFlashTimers.get(partInstanceId);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    partEl.classList.remove(...flashClasses);
+    void partEl.offsetWidth;
+    partEl.classList.add(targetClass);
+
+    const timerId = setTimeout(() => {
+        partFlashTimers.delete(partInstanceId);
+        partEl.classList.remove(targetClass);
+    }, 320);
+    partFlashTimers.set(partInstanceId, timerId);
+}
+
 export function applyArenaEvents(events, sim, options = {}) {
     if (!events || events.length === 0) return;
     const { onRevive } = options;
@@ -347,14 +368,14 @@ export function applyArenaEvents(events, sim, options = {}) {
     }
 
     events.forEach((evt) => {
-        if (evt.type === 'damage') {
-            showDamagePopup(evt.targetInstanceId, evt.damage);
-        } else if (evt.type === 'reflect') {
-            showDamagePopup(evt.targetInstanceId, evt.damage);
-        } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand' || evt.type === 'dash') {
-            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+        if (evt.type === 'damage' || evt.type === 'reflect') {
+            flashArenaPartRow(evt.targetInstanceId, 'hit');
+        } else if (evt.type === 'heal') {
+            flashArenaPartRow(evt.targetInstanceId, 'heal');
+        } else if (evt.type === 'dodge' || evt.type === 'last_stand' || evt.type === 'dash') {
+            flashArenaPartRow(evt.targetInstanceId, 'dodge');
         } else if (evt.type === 'revive') {
-            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+            flashArenaPartRow(evt.targetInstanceId, 'heal');
             if (typeof onRevive === 'function') onRevive(evt);
         }
     });
@@ -369,6 +390,10 @@ export function getArenaScene() {
 }
 
 export function unmountArena() {
+    for (const timerId of partFlashTimers.values()) {
+        clearTimeout(timerId);
+    }
+    partFlashTimers.clear();
     if (activeArenaScene) {
         activeArenaScene.destroy();
         activeArenaScene = null;
@@ -378,38 +403,4 @@ export function unmountArena() {
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.remove('arena-mode');
     }
-}
-
-export function showDamagePopup(partInstanceId, damage, specialText = null, customColor = null) {
-    if (!partInstanceId) return;
-    const partEl = document.getElementById(`part-${partInstanceId}`);
-    if (!partEl) return;
-
-    const damageEl = document.createElement('div');
-    damageEl.className = 'damage-popup';
-    damageEl.innerText = specialText ? specialText : `-${damage}`;
-
-    if (customColor) {
-        damageEl.style.color = customColor;
-    } else if (specialText) {
-        if (specialText.includes('WIEDERBELEBT') || specialText.includes('🩸')) {
-            damageEl.style.color = '#f43f5e';
-            damageEl.style.textShadow = '0 0 10px rgba(244, 63, 94, 0.9)';
-        } else if (specialText.includes('+')) {
-            damageEl.style.color = '#10B981';
-            damageEl.style.textShadow = '0 0 10px rgba(16, 185, 129, 0.9)';
-        } else {
-            damageEl.style.color = '#06b6d4';
-            damageEl.style.textShadow = '0 0 10px rgba(6, 182, 212, 0.9)';
-        }
-    } else {
-        damageEl.style.color = '#EF4444';
-        damageEl.style.textShadow = '0 0 8px rgba(239, 68, 68, 0.8)';
-    }
-
-    damageEl.style.left = `${Math.random() * 40 + 30}%`;
-    damageEl.style.top = `${Math.random() * 30 + 30}%`;
-    partEl.appendChild(damageEl);
-
-    setTimeout(() => damageEl.remove(), 1100);
 }

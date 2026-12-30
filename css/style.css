@@ -609,6 +609,14 @@ body.arena-mode .cyber-nav {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.arena-surrender-btn.is-armed {
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.92), rgba(185, 28, 28, 0.95));
+    border-color: #fca5a5 !important;
+    color: #fff !important;
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.55);
 }
 
 .arena-layout {
@@ -697,12 +705,13 @@ body.arena-mode .cyber-nav {
 
 .arena-callout {
     position: absolute;
-    top: 38%;
+    top: 28px;
     font-family: var(--font-heading);
-    font-size: 1.05rem;
+    font-size: 0.95rem;
     font-weight: 900;
+    line-height: 1.15;
     letter-spacing: 0.04em;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
     animation: arenaCalloutFloat 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
     white-space: nowrap;
 }
@@ -730,8 +739,8 @@ body.arena-mode .cyber-nav {
 .arena-callout--destroyed { color: #fbbf24; font-size: 0.92rem; }
 
 @keyframes arenaCalloutFloat {
-    0% { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
-    100% { opacity: 0; transform: translate(-50%, -34px) scale(0.92); }
+    0% { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
+    100% { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
 }
 
 /* --- Bot HP & Energy Panels --- */
@@ -793,6 +802,25 @@ body.arena-mode .cyber-nav {
     background: rgba(15, 23, 42, 0.78);
     border: 1px solid rgba(75, 85, 99, 0.38);
     box-shadow: none;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.arena-part-row.is-hit-flash {
+    border-color: rgba(248, 113, 113, 0.95);
+    background: rgba(153, 27, 27, 0.45);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.45);
+}
+
+.arena-part-row.is-heal-flash {
+    border-color: rgba(52, 211, 153, 0.95);
+    background: rgba(6, 95, 70, 0.42);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+}
+
+.arena-part-row.is-dodge-flash {
+    border-color: rgba(34, 211, 238, 0.95);
+    background: rgba(14, 116, 144, 0.38);
+    box-shadow: 0 0 10px rgba(6, 182, 212, 0.45);
 }
 
 .arena-part-row:hover {
@@ -814,16 +842,8 @@ body.arena-mode .cyber-nav {
     align-items: center;
     justify-content: space-between;
     gap: 0.25rem;
-    font-size: 0.66rem;
-    line-height: 1.15;
-}
-
-.arena-part-name {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    overflow: hidden;
+    font-size: 0.64rem;
+    line-height: 1.1;
 }
 
 .arena-part-slot {
@@ -836,7 +856,10 @@ body.arena-mode .cyber-nav {
 }
 
 .arena-part-title {
+    font-size: 0.7rem;
     font-weight: 700;
+    line-height: 1.15;
+    margin-top: 0.08rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1276,29 +1299,104 @@ body.arena-mode .cyber-nav {
 /* --- Compact Mobile Header during Arena (390x844 ohne Scrollen) --- */
 @media (max-width: 639px) {
     body.arena-mode header.hud-header {
-        padding: 0.35rem 0.5rem;
-        margin-bottom: 0.35rem;
-        gap: 0.3rem;
+        padding: 0.32rem 0.5rem;
+        margin-bottom: 0.3rem;
+        gap: 0.25rem;
     }
 
     body.arena-mode header.hud-header h1 {
-        font-size: 0.82rem;
+        font-size: 0.8rem;
     }
 
     body.arena-mode header.hud-header .cyber-nav .btn {
-        padding: 0.25rem 0.55rem;
-        font-size: 0.68rem;
+        padding: 0.22rem 0.5rem;
+        font-size: 0.66rem;
     }
 
     .arena-stage {
         height: 205px;
+    }
+
+    .arena-bot-panel {
+        padding: 0.38rem 0.38rem;
+    }
+
+    .arena-part-row {
+        padding: 0.2rem 0.28rem;
+    }
+
+    .arena-part-title {
+        font-size: 0.62rem;
+        letter-spacing: -0.01em;
+    }
+}
+
+/* --- Extra-Compact Small Phone (360x640 ohne Scrollen, Kopfbereich im Kampf eingeklappt) --- */
+@media (max-width: 639px) and (max-height: 700px) {
+    body.arena-mode .game-container {
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    body.arena-mode header.hud-header {
+        display: none;
+    }
+
+    body.arena-mode .arena-topbar {
+        margin-bottom: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    .arena-layout {
+        gap: 0.3rem;
+    }
+
+    .arena-stage {
+        height: 162px;
+    }
+
+    .arena-bot-panel {
+        padding: 0.3rem 0.35rem;
+    }
+
+    .arena-bot-header {
+        margin-bottom: 0.15rem;
+    }
+
+    .arena-parts-list {
+        gap: 0.16rem;
+    }
+
+    .arena-part-row {
+        padding: 0.14rem 0.28rem;
+    }
+
+    .arena-part-title {
+        font-size: 0.65rem;
+        line-height: 1.1;
+        margin-top: 0.04rem;
+    }
+
+    .arena-part-bar-bg {
+        height: 3px;
+        margin-top: 0.12rem;
+    }
+
+    .arena-controls {
+        gap: 0.25rem;
+    }
+
+    .arena-action-btn {
+        min-height: 44px;
+        padding: 0.25rem 0.5rem;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .arena-callout,
     .arena-2d-bot,
-    .arena-2d-part {
+    .arena-2d-part,
+    .arena-part-row {
         animation: none !important;
         transition: none !important;
     }

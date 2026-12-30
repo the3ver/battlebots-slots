@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { createBattle, step, DASH_ENERGY_COST } from '../js/services/battleSim.js';
 import {
@@ -9,6 +9,7 @@ import {
     capturePartHpSnapshot,
     mapEventsToAnimations,
 } from '../js/ui/arenaViewModel.js';
+import { mountArenaScene } from '../js/ui/arenaScene.js';
 
 function makePart(id, instanceId, hpOverride = null) {
     const base = ALL_PARTS.find((p) => p.id === id);
@@ -273,5 +274,152 @@ describe('Arena ViewModel: Zuordnung Ereignis zu Animation', () => {
         expect(anims.some((a) => a.type === 'dash' && a.side === 'a')).toBe(true);
         expect(anims.some((a) => a.type === 'attack' && a.side === 'a' && a.slot === 'L-Arm')).toBe(true);
         expect(anims.some((a) => a.type === 'dodge' && a.side === 'a' && a.isDashing === true)).toBe(true);
+    });
+});
+
+describe('Arena Scene: Fehler-Abbau & Unentschieden-Callouts', () => {
+    function createMiniDom() {
+        const makeEl = (tag) => {
+            const el = {
+                tagName: tag.toUpperCase(),
+                className: '',
+                dataset: {},
+                style: {},
+                attributes: {},
+                children: [],
+                parentNode: null,
+                isConnected: true,
+                _innerHTML: '',
+                _textContent: '',
+                setAttribute(k, v) { this.attributes[k] = String(v); },
+                getAttribute(k) { return this.attributes[k] ?? null; },
+                appendChild(child) {
+                    child.parentNode = this;
+                    this.children.push(child);
+                    return child;
+                },
+                removeChild(child) {
+                    const idx = this.children.indexOf(child);
+                    if (idx >= 0) this.children.splice(idx, 1);
+                    child.parentNode = null;
+                    return child;
+                },
+                remove() {
+                    if (this.parentNode) this.parentNode.removeChild(this);
+                },
+                addEventListener() {},
+                removeEventListener() {},
+                getBoundingClientRect() { return { left: 0, top: 0, width: 360, height: 220 }; },
+                get innerHTML() { return this._innerHTML; },
+                set innerHTML(v) {
+                    this._innerHTML = String(v);
+                    if (v === '') this.children = [];
+                },
+                get textContent() { return this._textContent; },
+                set textContent(v) { this._textContent = String(v); },
+                classList: {
+                    _set: new Set(),
+                    add(...cls) { cls.forEach((c) => this._set.add(c)); },
+                    remove(...cls) { cls.forEach((c) => this._set.delete(c)); },
+                    toggle(c, force) {
+                        if (force === undefined) {
+                            if (this._set.has(c)) this._set.delete(c);
+                            else this._set.add(c);
+                        } else if (force) this._set.add(c);
+                        else this._set.delete(c);
+                    },
+                    contains(c) { return this._set.has(c); },
+                },
+                querySelector() { return null; },
+                querySelectorAll(sel) {
+                    const found = [];
+                    const walk = (node) => {
+                        for (const ch of node.children) {
+                            if (sel === 'canvas' && ch.tagName === 'CANVAS') found.push(ch);
+                            if (sel === '.arena-callout' && ch.className.includes('arena-callout')) found.push(ch);
+                            walk(ch);
+                        }
+                    };
+                    walk(this);
+                    return found;
+                },
+                getContext(type) {
+                    if (type === 'webgl2' || type === 'webgl') {
+                        return {
+                            getExtension: (name) => name === 'WEBGL_lose_context' ? { loseContext: loseContextSpy } : null,
+                        };
+                    }
+                    return null;
+                },
+            };
+            return el;
+        };
+        const loseContextSpy = vi.fn();
+        return { makeEl, loseContextSpy };
+    }
+
+    it('baut Renderer und Canvas bei Fehler in der 3D-Einrichtung sauber ab und wechselt auf 2D', async () => {
+        const { makeEl, loseContextSpy } = createMiniDom();
+        const origDocument = globalThis.document;
+        globalThis.document = { createElement: makeEl };
+
+        const disposeSpy = vi.fn();
+        const fakeThree = {
+            SRGBColorSpace: 'srgb',
+            ACESFilmicToneMapping: 1,
+            WebGLRenderer: class {
+                constructor() {
+                    this.dispose = disposeSpy;
+                }
+                setClearColor() {}
+            },
+            Scene: class {
+                constructor() {
+                    throw new Error('simulated 3D setup failure after canvas append');
+                }
+            },
+        };
+
+        try {
+            const container = makeEl('div');
+            const sim = createSampleBattle();
+            const handle = mountArenaScene(container, sim, {
+                ownSide: 'a',
+                loadThree: () => Promise.resolve(fakeThree),
+            });
+
+            await new Promise((r) => setTimeout(r, 20));
+
+            expect(handle.getMode()).toBe('2d');
+            expect(container.dataset.renderMode).toBe('2d');
+            expect(container.querySelectorAll('canvas')).toHaveLength(0);
+            expect(disposeSpy).toHaveBeenCalledTimes(1);
+            expect(loseContextSpy).toHaveBeenCalledTimes(1);
+            handle.destroy();
+        } finally {
+            globalThis.document = origDocument;
+        }
+    });
+
+    it('zeigt bei Unentschieden (loser === "both") K.O.! auf beiden Seiten', () => {
+        const { makeEl } = createMiniDom();
+        const origDocument = globalThis.document;
+        globalThis.document = { createElement: makeEl };
+
+        try {
+            const container = makeEl('div');
+            const sim = createSampleBattle();
+            const handle = mountArenaScene(container, sim, { ownSide: 'a', force2D: true });
+            handle.playAnimations([{ type: 'ko', winner: null, loser: 'both', reason: 'draw' }]);
+
+            const callouts = container.querySelectorAll('.arena-callout');
+            const leftKo = callouts.filter((c) => c.className.includes('is-left') && c.textContent === 'K.O.!');
+            const rightKo = callouts.filter((c) => c.className.includes('is-right') && c.textContent === 'K.O.!');
+            expect(leftKo).toHaveLength(1);
+            expect(rightKo).toHaveLength(1);
+            handle.destroy();
+        } finally {
+            globalThis.document = origDocument;
+        }
     });
 });
