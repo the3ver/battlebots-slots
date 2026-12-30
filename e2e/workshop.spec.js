@@ -104,3 +104,58 @@ test.describe('Workshop & Inventory Flow', () => {
         await expect(page.locator('#robot-slots-visual .btn-unequip')).toHaveCount(0);
     });
 });
+
+// Fünf Teile mit Set-Namen, alle beschädigt: die höchsten Karten, die die Werkstatt zeigen kann
+const damagedSetRobot = () => {
+    const part = (slot, id) => ({
+        id, instanceId: `test-${slot}`, name: {
+            wpn018: 'Vampirzähne', arm014: 'Vampirumhang', leg014: 'Fledermausflügel', pwr013: 'Stählerner Blutspender'
+        }[id],
+        type: { wpn018: 'Waffe', arm014: 'Panzerung', leg014: 'Antrieb', pwr013: 'Energie' }[id],
+        slot, cost: 100, rarity: 'selten', stats: { hp: 500 }, currentHP: 1,
+        setName: 'Waffen des Blutsaugers',
+    });
+    return {
+        'L-Arm': part('L-Arm', 'wpn018'),
+        'R-Arm': part('R-Arm', 'wpn018'),
+        'Rumpf': part('Rumpf', 'arm014'),
+        'Beine': part('Beine', 'leg014'),
+        'Energie': part('Energie', 'pwr013'),
+    };
+};
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    test(`robot slots do not overlap at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.goto('/');
+        await page.evaluate((robot) => {
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
+            localStorage.setItem('roboArenaSave_v1', JSON.stringify({ credits: 9999, inventory: [], tools: [], robot }));
+        }, damagedSetRobot());
+        page.on('dialog', dialog => dialog.accept()); // Start fragt, ob der Spielstand geladen werden soll
+        await page.reload();
+        await page.click('#nav-workshop');
+        await expect(page.locator('#robot-slots-visual .btn-repair')).toHaveCount(5);
+
+        const problems = await page.evaluate(() => {
+            const container = document.getElementById('robot-slots-visual').getBoundingClientRect();
+            const boxes = [...document.querySelectorAll('.slot-wrapper')].flatMap(slot =>
+                ['.slot-circle', '.slot-name-label', '.card'].map(part => ({
+                    slot: slot.id, part, r: slot.querySelector(part).getBoundingClientRect(),
+                })));
+            const found = [];
+            for (const [i, a] of boxes.entries()) {
+                if (a.r.left < container.left || a.r.right > container.right || a.r.top < container.top || a.r.bottom > container.bottom) {
+                    found.push(`${a.slot} ${a.part} ragt aus dem Container`);
+                }
+                for (const b of boxes.slice(i + 1)) {
+                    if (a.slot !== b.slot && a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) {
+                        found.push(`${a.slot} ${a.part} überschneidet ${b.slot} ${b.part}`);
+                    }
+                }
+            }
+            return found;
+        });
+        expect(problems).toEqual([]);
+    });
+}

@@ -372,7 +372,16 @@ header.hud-header::before {
 #robot-slots-visual {
     position: relative;
     width: 100%;
-    height: 440px;
+    min-height: 440px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+        "l-arm rumpf   r-arm"
+        "l-arm energie r-arm"
+        ".     beine   .";
+    align-content: space-evenly;
+    gap: 0.75rem 0.25rem;
+    padding: 0.5rem 0.25rem;
     margin-bottom: 0.5rem;
     background: radial-gradient(circle at 50% 45%, rgba(0, 242, 254, 0.04) 0%, transparent 60%);
     border: 1px solid rgba(255, 255, 255, 0.05);
@@ -406,17 +415,15 @@ header.hud-header::before {
 }
 
 .slot-wrapper {
-    position: absolute;
-    width: 110px;
+    position: relative;
+    width: 100%;
+    max-width: 110px;
+    justify-self: center;
+    align-self: center;
     display: flex;
     flex-direction: column;
     align-items: center;
     z-index: 10;
-    transition: transform 0.2s ease;
-}
-
-.slot-wrapper:hover {
-    transform: scale(1.04);
 }
 
 .slot-circle {
@@ -460,36 +467,12 @@ header.hud-header::before {
     max-width: 100%;
 }
 
-/* Positionierung der Slots */
-#slot-pos-rumpf {
-    top: 2%;
-    left: 50%;
-    transform: translateX(-50%);
-}
-
-#slot-pos-l-arm {
-    top: 20%;
-    left: 16%;
-    transform: translateX(-50%);
-}
-
-#slot-pos-r-arm {
-    top: 20%;
-    right: 16%;
-    transform: translateX(50%);
-}
-
-#slot-pos-energie {
-    top: 40%;
-    left: 50%;
-    transform: translateX(-50%);
-}
-
-#slot-pos-beine {
-    top: 62%;
-    left: 50%;
-    transform: translateX(-50%);
-}
+/* Positionierung der Slots: eigene Rasterzelle je Slot, damit hohe Karten nichts verdecken */
+#slot-pos-rumpf { grid-area: rumpf; }
+#slot-pos-l-arm { grid-area: l-arm; }
+#slot-pos-r-arm { grid-area: r-arm; }
+#slot-pos-energie { grid-area: energie; }
+#slot-pos-beine { grid-area: beine; }
 
 /* --- Countdown Animation --- */
 @keyframes countdownPulse {
