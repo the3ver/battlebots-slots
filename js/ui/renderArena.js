@@ -2,7 +2,15 @@
  * Arena UI Rendering for Battlebots-Slots
  */
 import { RARITY_CONFIG } from '../config/rarity.js';
-import { getEffectiveCooldown } from '../services/battleEngine.js';
+import {
+    DASH_ENERGY_COST,
+    getWeaponCooldownProgress,
+    getDashCooldownProgress,
+} from '../services/battleSim.js';
+
+function resolveSimState(battleState) {
+    return battleState?.sim || battleState;
+}
 
 export function createArenaPartHTML(part, originalPart, slot, isPlayer) {
     if (!part) {
@@ -77,33 +85,37 @@ function renderArenaSetBadges(containerId, setBonuses, isPlayer) {
 export function renderArena(battleState, originalPlayerRobot, originalOpponentRobot) {
     const playerPartsEl = document.getElementById('player-robot-parts');
     const opponentPartsEl = document.getElementById('opponent-robot-parts');
-    if (!playerPartsEl || !opponentPartsEl || !battleState) return;
+    const sim = resolveSimState(battleState);
+    if (!playerPartsEl || !opponentPartsEl || !sim?.sides) return;
 
-    playerPartsEl.innerHTML = Object.entries(battleState.playerBattleParts || {})
+    playerPartsEl.innerHTML = Object.entries(sim.sides.a.parts || {})
         .map(([slot, part]) => createArenaPartHTML(part, originalPlayerRobot?.[slot], slot, true))
         .join('');
 
-    opponentPartsEl.innerHTML = Object.entries(battleState.opponentBattleParts || {})
+    opponentPartsEl.innerHTML = Object.entries(sim.sides.b.parts || {})
         .map(([slot, part]) => createArenaPartHTML(part, originalOpponentRobot?.[slot], slot, false))
         .join('');
 
-    renderArenaSetBadges('player-arena-sets', battleState.playerFlags?.setBonuses, true);
-    renderArenaSetBadges('opponent-arena-sets', battleState.opponentFlags?.setBonuses, false);
+    renderArenaSetBadges('player-arena-sets', sim.sides.a.setBonuses, true);
+    renderArenaSetBadges('opponent-arena-sets', sim.sides.b.setBonuses, false);
 
-    updateEnergyBars(battleState);
+    updateEnergyBars(sim);
 }
 
 export function updateEnergyBars(battleState) {
-    if (!battleState) return;
+    const sim = resolveSimState(battleState);
+    if (!sim?.sides) return;
 
-    const playerEnergyPercentage = battleState.playerMaxEnergy > 0
-        ? (battleState.playerCurrentEnergy / battleState.playerMaxEnergy) * 100
+    const sideA = sim.sides.a;
+    const playerEnergyPercentage = sideA.maxEnergy > 0
+        ? (sideA.currentEnergy / sideA.maxEnergy) * 100
         : 0;
     const playerEnergyBar = document.getElementById('player-energy-bar');
     if (playerEnergyBar) playerEnergyBar.style.width = `${Math.max(0, Math.min(100, playerEnergyPercentage))}%`;
 
-    const opponentEnergyPercentage = battleState.opponentMaxEnergy > 0
-        ? (battleState.opponentCurrentEnergy / battleState.opponentMaxEnergy) * 100
+    const sideB = sim.sides.b;
+    const opponentEnergyPercentage = sideB.maxEnergy > 0
+        ? (sideB.currentEnergy / sideB.maxEnergy) * 100
         : 0;
     const opponentEnergyBar = document.getElementById('opponent-energy-bar');
     if (opponentEnergyBar) opponentEnergyBar.style.width = `${Math.max(0, Math.min(100, opponentEnergyPercentage))}%`;
@@ -135,16 +147,16 @@ export function updatePartUI(part) {
     }
 }
 
-export function updateCooldownsAndButtons(battleState, timestamp) {
-    if (!battleState || !battleState.playerBattleParts) return;
+export function updateCooldownsAndButtons(battleState) {
+    const sim = resolveSimState(battleState);
+    if (!sim?.sides?.a?.parts) return;
+
+    const sideA = sim.sides.a;
 
     // Waffen Cooldowns
-    Object.entries(battleState.playerBattleParts).forEach(([slot, item]) => {
+    Object.entries(sideA.parts).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.stats) {
-            const cooldown = getEffectiveCooldown(item, battleState.playerBattleParts, battleState.opponentBattleParts, battleState.playerFlags);
-            const elapsed = timestamp - (battleState.lastPlayerAttack[slot] || 0);
-            const cooldownPercentage = Math.min(100, (elapsed / cooldown) * 100);
-            battleState.playerCooldowns[slot] = Math.max(0, cooldown - elapsed);
+            const cd = getWeaponCooldownProgress(sim, 'a', slot);
 
             const partEl = document.getElementById(`part-${item.instanceId}`);
             if (!partEl) return;
@@ -153,23 +165,19 @@ export function updateCooldownsAndButtons(battleState, timestamp) {
             const overlay = partEl.querySelector('.cooldown-overlay');
 
             if (overlay) {
-                overlay.style.height = `${100 - cooldownPercentage}%`;
+                overlay.style.height = `${100 - cd.progressPct}%`;
             }
             if (button) {
                 const energyCost = item.stats.energyCost || 0;
-                button.disabled = item.currentHP <= 0 || cooldownPercentage < 100 || battleState.playerCurrentEnergy < energyCost;
+                button.disabled = item.currentHP <= 0 || !cd.ready || sideA.currentEnergy < energyCost;
             }
         }
     });
 
     // Ausweich-Dash Cooldown (Beine)
-    const legs = battleState.playerBattleParts['Beine'];
+    const legs = sideA.parts['Beine'];
     if (legs) {
-        const cooldown = 5000;
-        const lastDash = battleState.lastPlayerDash || 0;
-        const elapsed = lastDash === 0 ? cooldown : (timestamp - lastDash);
-        const cooldownPercentage = Math.min(100, (elapsed / cooldown) * 100);
-        battleState.playerDashCooldown = Math.max(0, cooldown - elapsed);
+        const dashCd = getDashCooldownProgress(sim, 'a');
 
         const partEl = document.getElementById(`part-${legs.instanceId}`);
         if (partEl) {
@@ -177,10 +185,10 @@ export function updateCooldownsAndButtons(battleState, timestamp) {
             const overlay = partEl.querySelector(`#cooldown-dash-Beine`);
 
             if (overlay) {
-                overlay.style.height = `${100 - cooldownPercentage}%`;
+                overlay.style.height = `${100 - dashCd.progressPct}%`;
             }
             if (dashBtn) {
-                dashBtn.disabled = legs.currentHP <= 0 || cooldownPercentage < 100 || battleState.playerCurrentEnergy < 8;
+                dashBtn.disabled = legs.currentHP <= 0 || !dashCd.ready || sideA.currentEnergy < DASH_ENERGY_COST;
             }
         }
     }

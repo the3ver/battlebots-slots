@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../js/config/constants.js';
-import { setupBattleState, updateCombatTick } from '../js/services/battleEngine.js';
+import { TICK_MS, createBattle, step } from '../js/services/battleSim.js';
 import { renderArena } from '../js/ui/renderArena.js';
 import { gameState } from '../js/state/gameState.js';
 
@@ -32,7 +32,7 @@ function createFakeElement() {
     };
 }
 
-describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
+describe('Arena Bugs Regression Suite (Issue #4 Task 1, migrated to battleSim)', () => {
     let elements;
     let mainModule;
 
@@ -65,7 +65,7 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
     });
 
     describe('Bug 1: Flags and setBonuses separated from slot parts', () => {
-        it('keeps only the 5 robot slots in playerBattleParts and opponentBattleParts and renders only 5 slot cards', () => {
+        it('keeps only the 5 robot slots in sim.sides.a/b.parts and renders only 5 slot cards', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn001', 'p-larm'),
                 'R-Arm': null,
@@ -81,13 +81,13 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': null,
             };
 
-            const state = setupBattleState(playerRobot, opponentRobot);
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
             const expectedSlots = ['L-Arm', 'R-Arm', 'Rumpf', 'Beine', 'Energie'];
 
-            expect(Object.keys(state.playerBattleParts)).toEqual(expectedSlots);
-            expect(Object.keys(state.opponentBattleParts)).toEqual(expectedSlots);
+            expect(Object.keys(sim.sides.a.parts)).toEqual(expectedSlots);
+            expect(Object.keys(sim.sides.b.parts)).toEqual(expectedSlots);
 
-            renderArena(state, playerRobot, opponentRobot);
+            renderArena({ sim }, playerRobot, opponentRobot);
             const playerCards = (elements['player-robot-parts'].innerHTML.match(/class="card /g) || []).length;
             const opponentCards = (elements['opponent-robot-parts'].innerHTML.match(/class="card /g) || []).length;
 
@@ -98,9 +98,8 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
         });
     });
 
-    describe('Bug 2: energy_drain (wpn013) via playerAttack and opponentAttack', () => {
-        it('drains opponent energy and restores player energy through playerAttack', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    describe('Bug 2: energy_drain (wpn013) for side a and side b', () => {
+        it('drains side b energy and restores side a energy through step()', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn013', 'p-disruptor'),
                 'R-Arm': null,
@@ -116,19 +115,17 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': clonePart('pwr004', 'o-pwr'), // maxEnergy = 70
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            bs.playerCurrentEnergy = 50; // pays 20 -> 30, drains +25 -> 55 (<= 70)
-            bs.opponentCurrentEnergy = 40; // loses 25 -> 15
-            gameState.battleState = bs;
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.a.currentEnergy = 50; // +0.6 regen -> 50.6, pays 20 -> 30.6, drains +25 -> 55.6
+            sim.sides.b.currentEnergy = 40; // +0.6 regen -> 40.6, loses 25 -> 15.6
 
-            mainModule.playerAttack('L-Arm');
+            step(sim, { a: [{ type: 'attack', slot: 'L-Arm' }] });
 
-            expect(bs.playerCurrentEnergy).toBe(55);
-            expect(bs.opponentCurrentEnergy).toBe(15);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(55.6, 5);
+            expect(sim.sides.b.currentEnergy).toBeCloseTo(15.6, 5);
         });
 
-        it('drains player energy (down to 0) and restores opponent energy (up to max) through opponentAttack', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(0.99);
+        it('drains side a energy (down to 0) and restores side b energy (up to max) through step()', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn001', 'p-wpn'),
                 'R-Arm': null,
@@ -144,21 +141,19 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': clonePart('pwr004', 'o-pwr'), // maxEnergy = 70
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            bs.opponentCurrentEnergy = 65; // pays 20 -> 45, drains +25 -> 70 (capped at max 70)
-            bs.playerCurrentEnergy = 10; // loses 25 -> clamped to 0
-            gameState.battleState = bs;
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.b.currentEnergy = 65; // +0.6 -> 65.6, pays 20 -> 45.6, drains +25 -> capped at 70
+            sim.sides.a.currentEnergy = 10; // +0.6 -> 10.6, loses 25 -> clamped to 0
 
-            mainModule.opponentAttack('L-Arm');
+            step(sim, { b: [{ type: 'attack', slot: 'L-Arm' }] });
 
-            expect(bs.opponentCurrentEnergy).toBe(70);
-            expect(bs.playerCurrentEnergy).toBe(0);
+            expect(sim.sides.b.currentEnergy).toBe(70);
+            expect(sim.sides.a.currentEnergy).toBe(0);
         });
     });
 
-    describe('Bug 3: cooldown_haste (leg013) via opponentAttack and playerAttack', () => {
-        it('reduces player running weapon cooldowns by 250ms when player with Chrono-Antrieb is hit via opponentAttack', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(0.99); // avoids dodge (0.25)
+    describe('Bug 3: cooldown_haste (leg013) for side a and side b', () => {
+        it('reduces side a running weapon cooldowns by 250ms when side a with Chrono-Antrieb is hit', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn001', 'p-wpn'),
                 'R-Arm': null,
@@ -174,17 +169,16 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': null,
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            bs.lastPlayerAttack['L-Arm'] = 10000;
-            gameState.battleState = bs;
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.a.parts['Beine'].stats.dodge = 0; // ensure hit lands deterministically
+            sim.sides.a.lastAttackMs['L-Arm'] = 10000;
 
-            mainModule.opponentAttack('L-Arm');
+            step(sim, { b: [{ type: 'attack', slot: 'L-Arm' }] });
 
-            expect(bs.lastPlayerAttack['L-Arm']).toBe(9750);
+            expect(sim.sides.a.lastAttackMs['L-Arm']).toBe(9750);
         });
 
-        it('reduces opponent running weapon cooldowns by 250ms when opponent with Chrono-Antrieb is hit via playerAttack', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(0.99); // avoids dodge (0.25)
+        it('reduces side b running weapon cooldowns by 250ms when side b with Chrono-Antrieb is hit', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn001', 'p-wpn'),
                 'R-Arm': null,
@@ -200,18 +194,18 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': null,
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            bs.lastOpponentAttack['L-Arm'] = 10000;
-            gameState.battleState = bs;
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.b.parts['Beine'].stats.dodge = 0; // ensure hit lands deterministically
+            sim.sides.b.lastAttackMs['L-Arm'] = 10000;
 
-            mainModule.playerAttack('L-Arm');
+            step(sim, { a: [{ type: 'attack', slot: 'L-Arm' }] });
 
-            expect(bs.lastOpponentAttack['L-Arm']).toBe(9750);
+            expect(sim.sides.b.lastAttackMs['L-Arm']).toBe(9750);
         });
     });
 
     describe('Bug 4: initial_boost (pwr009) surplus persists across ticks and energy_drain', () => {
-        it('preserves initial_boost surplus during updateCombatTick and regenerates only up to maxEnergy once below max', () => {
+        it('preserves initial_boost surplus during step() and regenerates only up to maxEnergy once below max', () => {
             const playerRobot = {
                 'L-Arm': clonePart('wpn001', 'p-wpn'),
                 'R-Arm': null,
@@ -227,21 +221,20 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': null,
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            expect(bs.playerMaxEnergy).toBe(80);
-            expect(bs.playerCurrentEnergy).toBe(120);
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            expect(sim.sides.a.maxEnergy).toBe(80);
+            expect(sim.sides.a.currentEnergy).toBe(120);
 
-            updateCombatTick(bs, 0.5);
-            expect(bs.playerCurrentEnergy).toBe(120);
+            for (let i = 0; i < 10; i++) step(sim, {});
+            expect(sim.sides.a.currentEnergy).toBe(120);
 
             // Spend below maxEnergy and verify regen caps at maxEnergy
-            bs.playerCurrentEnergy = 75;
-            updateCombatTick(bs, 1.0); // regen = 2 + 10 = 12 -> capped at 80
-            expect(bs.playerCurrentEnergy).toBe(80);
+            sim.sides.a.currentEnergy = 75;
+            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {}); // regen = 12 -> capped at 80
+            expect(sim.sides.a.currentEnergy).toBe(80);
         });
 
         it('does not cap existing attacker energy surplus when energy_drain triggers', () => {
-            vi.spyOn(Math, 'random').mockReturnValue(0.99);
             const playerRobot = {
                 'L-Arm': clonePart('wpn013', 'p-disruptor'), // cost 20, drain 25
                 'R-Arm': null,
@@ -257,14 +250,12 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': clonePart('pwr004', 'o-pwr'),
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
             // 120 - 20 cost = 100 (still above maxEnergy 80); energy_drain must not clamp 100 down to 80
-            gameState.battleState = bs;
+            step(sim, { a: [{ type: 'attack', slot: 'L-Arm' }] });
 
-            mainModule.playerAttack('L-Arm');
-
-            expect(bs.playerCurrentEnergy).toBe(100);
-            expect(bs.opponentCurrentEnergy).toBe(45);
+            expect(sim.sides.a.currentEnergy).toBe(100);
+            expect(sim.sides.b.currentEnergy).toBe(45);
         });
 
         it('ignores destroyed energy core maxEnergy and initial_boost at battle start for both sides', () => {
@@ -288,17 +279,17 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': destroyedOpponentCore,
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
 
-            updateCombatTick(bs, 0.5);
-            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
         });
 
         it('clamps currentEnergy down to new maxEnergy when energy core is destroyed during combat for both sides', () => {
@@ -317,24 +308,24 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': clonePart('pwr009', 'o-overdrive'), // max 80, start 120
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            bs.playerCurrentEnergy = 95;
-            bs.opponentCurrentEnergy = 95;
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.a.currentEnergy = 95;
+            sim.sides.b.currentEnergy = 95;
 
             // Core still intact -> surplus stays
-            updateCombatTick(bs, 0.5);
-            expect(bs.playerCurrentEnergy).toBe(95);
-            expect(bs.opponentCurrentEnergy).toBe(95);
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.currentEnergy).toBe(95);
+            expect(sim.sides.b.currentEnergy).toBe(95);
 
             // Both cores destroyed in combat -> energy drops to BASE_ENERGY_MAX (20)
-            bs.playerBattleParts['Energie'].currentHP = 0;
-            bs.opponentBattleParts['Energie'].currentHP = 0;
-            updateCombatTick(bs, 0.5);
+            sim.sides.a.parts['Energie'].currentHP = 0;
+            sim.sides.b.parts['Energie'].currentHP = 0;
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
 
-            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
-            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
         });
     });
 
@@ -355,31 +346,31 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
                 'Energie': null,
             };
 
-            const bs = setupBattleState(playerRobot, opponentRobot);
-            expect(bs.playerEnergyRegen).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
 
-            bs.playerCurrentEnergy = 0;
-            updateCombatTick(bs, 1.0);
-            expect(bs.playerEnergyRegen).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
+            sim.sides.a.currentEnergy = 0;
+            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 5 + 3 + 4, 5);
 
             // Destroy torso (arm010) -> loses its +5 energyGen
-            bs.playerBattleParts['Rumpf'].currentHP = 0;
-            bs.playerCurrentEnergy = 0;
-            updateCombatTick(bs, 1.0);
-            expect(bs.playerEnergyRegen).toBe(BASE_ENERGY_REGEN + 3 + 4);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_REGEN + 3 + 4);
+            sim.sides.a.parts['Rumpf'].currentHP = 0;
+            sim.sides.a.currentEnergy = 0;
+            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 3 + 4);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 3 + 4, 5);
 
             // Destroy legs (leg009) -> loses its +3 energyGen
-            bs.playerBattleParts['Beine'].currentHP = 0;
-            bs.playerCurrentEnergy = 0;
-            updateCombatTick(bs, 1.0);
-            expect(bs.playerEnergyRegen).toBe(BASE_ENERGY_REGEN + 4);
-            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_REGEN + 4);
+            sim.sides.a.parts['Beine'].currentHP = 0;
+            sim.sides.a.currentEnergy = 0;
+            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 4);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 4, 5);
         });
     });
 
-    describe('Bug 6: lastOpponentAttack start offset relative to combat start after countdown', () => {
+    describe('Bug 6: AI opponent start offset relative to combat start after countdown & accumulator clamp', () => {
         it('delays opponent first attack from combat start (after countdown) instead of firing immediately', () => {
             vi.useFakeTimers();
             vi.spyOn(Math, 'random').mockReturnValue(0.5);
@@ -408,24 +399,54 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
             const bs = gameState.battleState;
             expect(bs.active).toBe(true);
 
-            const oppWeapon = bs.opponentBattleParts['L-Arm'];
+            const oppWeapon = bs.sim.sides.b.parts['L-Arm'];
             expect(oppWeapon).toBeTruthy();
             const cooldown = oppWeapon.stats.cooldown;
 
-            const playerHPBefore = Object.values(bs.playerBattleParts)
+            const playerHPBefore = Object.values(bs.sim.sides.a.parts)
                 .reduce((sum, p) => sum + (p?.currentHP || 0), 0);
 
-            // First frame right after countdown (16ms after battle start): opponent must NOT fire yet
-            mainModule.gameLoop(14016);
-            const playerHPAfterFirstFrame = Object.values(bs.playerBattleParts)
+            // First tick right after countdown (50ms after battle start): opponent must NOT fire yet
+            mainModule.gameLoop(14050);
+            const playerHPAfterFirstTick = Object.values(bs.sim.sides.a.parts)
                 .reduce((sum, p) => sum + (p?.currentHP || 0), 0);
-            expect(playerHPAfterFirstFrame).toBe(playerHPBefore);
+            expect(playerHPAfterFirstTick).toBe(playerHPBefore);
 
-            // Frame at startTime + 0.5 * cooldown: opponent MUST fire now
-            mainModule.gameLoop(14000 + cooldown * 0.5);
-            const playerHPAfterDelay = Object.values(bs.playerBattleParts)
+            // Step forward in 50ms increments up to startDelay + TICK_MS: opponent MUST fire now
+            const targetTime = 14000 + Math.round(cooldown * 0.5) + TICK_MS;
+            for (let t = 14100; t <= targetTime; t += TICK_MS) {
+                mainModule.gameLoop(t);
+            }
+            const playerHPAfterDelay = Object.values(bs.sim.sides.a.parts)
                 .reduce((sum, p) => sum + (p?.currentHP || 0), 0);
             expect(playerHPAfterDelay).toBeLessThan(playerHPBefore);
+        });
+
+        it('clamps frame delta after a long tab switch instead of catching up unboundedly', () => {
+            const playerRobot = {
+                'L-Arm': clonePart('wpn001', 'p-wpn'),
+                'Rumpf': clonePart('arm009', 'p-rumpf'),
+            };
+            const opponentRobot = {
+                'L-Arm': clonePart('wpn001', 'o-wpn'),
+                'Rumpf': clonePart('arm009', 'o-rumpf'),
+            };
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            gameState.battleState = {
+                active: true,
+                inCountdown: false,
+                sim,
+                pendingInputs: { a: [], b: [] },
+                aiStartDelays: { 'L-Arm': 999999 },
+                accumulatorMs: 0,
+                lastFrameTime: 1000,
+            };
+
+            // Simulate a 60-second tab switch
+            mainModule.gameLoop(61000);
+            // Clamped to MAX_FRAME_DELTA_MS (250ms) = 5 ticks
+            expect(sim.tick).toBe(5);
+            expect(sim.timeMs).toBe(250);
         });
     });
 });

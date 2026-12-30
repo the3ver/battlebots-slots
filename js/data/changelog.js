@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.4',
+        title: "Neuer Kampf-Unterbau",
+        date: 'Dezember 2026',
+        badge: 'ENGINE',
+        highlights: [
+            {
+                icon: '⚙️',
+                title: "Gleiche Regeln, neuer Unterbau",
+                description: "Der Kampf läuft jetzt als reine, deterministische Simulation ohne Browser-Abhängigkeiten — bereit für Balancing und Online-Kämpfe."
+            },
+            {
+                icon: '⏸️',
+                title: "Faire Pausen & Gleichstand",
+                description: "Bei verdecktem Browser-Tab pausiert der Kampf statt unbegrenzt vorzulaufen, und werden beide Bots im selben Tick zerstört, endet der Kampf als Unentschieden."
+            }
+        ]
+    },
+    {
         version: '1.3.3',
         title: "Saubere Arena & Teile-Effekte",
         date: 'Dezember 2026',
