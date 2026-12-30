@@ -8,7 +8,7 @@ export default defineConfig({
     workers: 1,
     reporter: 'list',
     use: {
-        baseURL: 'http://127.0.0.1:3000',
+        baseURL: process.env.E2E_ORIGIN,
         trace: 'on-first-retry',
     },
     projects: [
@@ -17,10 +17,12 @@ export default defineConfig({
             use: { ...devices['Desktop Chrome'] },
         },
     ],
+    // Eigener Server je Lauf, aus diesem Checkout, auf freiem Port. Er meldet seine Adresse,
+    // Playwright legt sie in E2E_ORIGIN ab; die Worker lesen die Config danach erneut.
+    // Ohne `port`/`url` kann Playwright keinen fremden Server mitbenutzen.
     webServer: {
-        command: 'npx serve -l 3000 .',
-        url: 'http://127.0.0.1:3000',
-        reuseExistingServer: !process.env.CI,
-        timeout: 120000,
+        command: 'node scripts/static-server.mjs',
+        wait: { stdout: /listening on (?<e2e_origin>http:\/\/\S+)/ },
+        timeout: 30000,
     },
 });

@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { CURRENT_VERSION } from '../js/config/version.js';
 
 test.describe('Arena & Combat Flow', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => {
+        await page.evaluate(version => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.4');
-        });
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+        }, CURRENT_VERSION);
 
         await page.reload();
     });
@@ -28,6 +29,19 @@ test.describe('Arena & Combat Flow', () => {
     });
 
     test('should start battle, render arena, and allow player attack', async ({ page }) => {
+        // Fester Zufall und angehaltene Uhr: Der Markt bietet eine bezahlbare Waffe, und der Kampf
+        // läuft nur, wenn der Test die Zeit weiterstellt.
+        await page.addInitScript(() => {
+            let seed = 42;
+            Math.random = () => {
+                seed = (seed * 48271) % 2147483647;
+                return seed / 2147483647;
+            };
+        });
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await page.reload();
+        await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+
         // 1. Select Waffen filter and buy an affordable weapon
         await page.click('#market-filter-chips button:has-text("Waffen")');
         const buyButton = page.locator('#market-items .card button:not([disabled])').first();
@@ -60,8 +74,9 @@ test.describe('Arena & Combat Flow', () => {
         await expect(marketNav).toBeDisabled();
         await expect(workshopNav).toBeDisabled();
 
-        // 7. Wait for countdown to finish and overlay to hide
-        await expect(countdownOverlay).toBeHidden({ timeout: 6000 });
+        // 7. Run the countdown (4 s) and the first 100 ms of the battle
+        await page.clock.runFor(4100);
+        await expect(countdownOverlay).toBeHidden();
 
         // 8. Verify arena container, energy bars, and strictly 5 slot cards per bot
         await expect(page.locator('#player-energy-bar')).toBeVisible();
@@ -69,23 +84,18 @@ test.describe('Arena & Combat Flow', () => {
         await expect(page.locator('#player-robot-parts .card')).toHaveCount(5);
         await expect(page.locator('#opponent-robot-parts .card')).toHaveCount(5);
 
-        // 7. If player equipped a weapon, attack button should be available
-        const attackButton = page.locator('button[data-action="player-attack"]').first();
-        if (await attackButton.count() > 0) {
-            await expect(attackButton).toBeVisible();
-            await attackButton.click();
-            await expect(page.locator('#arena-container')).toBeVisible();
-        }
+        // 9. Attack, then the weapon is on cooldown
+        const attackButton = page.locator('button[data-action="player-attack"]');
+        await attackButton.click();
+        await page.clock.runFor(100);
+        await expect(attackButton).toBeDisabled();
 
-        // 8. If battle is still running, click surrender; otherwise modal is already visible
+        // 10. Surrender
         const battleResultModal = page.locator('#battle-result-modal');
-        const surrenderBtn = page.locator('#arena-surrender-btn');
-        if (await battleResultModal.isHidden()) {
-            await expect(surrenderBtn).toBeVisible();
-            await surrenderBtn.click();
-        }
-
+        await expect(battleResultModal).toBeHidden();
+        await page.click('#arena-surrender-btn');
         await expect(battleResultModal).toBeVisible();
+        await expect(page.locator('#battle-result-title')).toContainText('Notausstieg');
         await page.click('#battle-result-close-btn');
         await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
     });

@@ -30,16 +30,17 @@
         </div>
 
         <!-- Integrated Navigation Tabs -->
-        <nav class="cyber-nav flex items-center gap-1.5 order-last sm:order-none w-full sm:w-auto justify-center">
+        <nav class="cyber-nav flex flex-wrap items-center gap-1.5 order-last sm:order-none w-full sm:w-auto justify-center">
             <button id="nav-market" class="btn btn-primary py-1.5 px-4 text-xs">Markt</button>
             <button id="nav-workshop" class="btn btn-secondary py-1.5 px-4 text-xs">Werkstatt</button>
             <button id="nav-arena" class="btn btn-danger py-1.5 px-4 text-xs">⚔️ KÄMPFEN!</button>
+            <button id="nav-online" class="btn btn-secondary py-1.5 px-4 text-xs hidden">Online</button>
         </nav>
 
         <!-- Credits, Version & Save Actions -->
         <div class="flex items-center space-x-2 sm:space-x-3">
             <button id="whats-new-btn" class="hud-chip py-1 px-2.5 hover:border-cyan-400 cursor-pointer flex items-center gap-1 transition-colors text-cyan-400 hover:text-cyan-300" title="Was gibt's Neues / Changelog ansehen">
-                <span class="text-[10px] font-bold font-mono">v1.3.4</span>
+                <span id="app-version" class="text-[10px] font-bold font-mono"></span>
                 <span class="text-[10px]">✨</span>
             </button>
 
@@ -206,6 +207,8 @@
                 </div>
             </div>
         </div>
+        <!-- Online View (versteckt bis ?online=1) -->
+        <div id="online-view" class="view"></div>
     </main>
 </div>
 

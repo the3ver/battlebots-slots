@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { CURRENT_VERSION } from '../js/config/constants.js';
+import { CURRENT_VERSION } from '../js/config/version.js';
 
 test.describe('Workshop & Inventory Flow', () => {
     test.beforeEach(async ({ page }) => {

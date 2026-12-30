@@ -571,3 +571,16 @@ header.hud-header::before {
     z-index: 1;
 }
 
+/* --- Online-Verbindung (Aufgabe 10) --- */
+.online-code-input::placeholder {
+    color: #64748b;
+    letter-spacing: 0.08em;
+}
+
+.online-slot-row {
+    transition: border-color 0.2s ease;
+}
+
+.online-slot-row:hover {
+    border-color: rgba(6, 182, 212, 0.35);
+}
