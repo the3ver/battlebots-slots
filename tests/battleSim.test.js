@@ -413,4 +413,100 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             expect(mapSimResultForSide({ winner: null, reason: 'draw' }, 'a')).toBe('draw');
         });
     });
+
+    describe('Energy core integrity and initial_boost clamping', () => {
+        it('ignores destroyed energy core for maxEnergy and initial_boost at battle start', () => {
+            const brokenCore = clonePart('pwr009', 'a-overdrive');
+            brokenCore.currentHP = 0;
+
+            const botA = {
+                'L-Arm': clonePart('wpn001', 'a-wpn'),
+                'Rumpf': clonePart('arm001', 'a-rumpf'),
+                'Energie': brokenCore,
+            };
+            const botB = makeStandardBot('b');
+
+            const state = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            expect(state.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(state.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+        });
+
+        it('keeps initial_boost surplus while core is intact, but clamps energy to new maxEnergy when core is destroyed', () => {
+            const botA = {
+                'L-Arm': clonePart('wpn001', 'a-wpn'),
+                'Rumpf': clonePart('arm001', 'a-rumpf'),
+                'Energie': clonePart('pwr009', 'a-overdrive'), // maxEnergy 60 -> 80, initial 120
+            };
+            const botB = {
+                'L-Arm': clonePart('wpn011', 'b-heavy'), // high damage weapon
+                'Rumpf': clonePart('arm001', 'b-rumpf'),
+                'Energie': clonePart('pwr004', 'b-pwr'),
+            };
+
+            const state = createBattle({ robotA: botA, robotB: botB, seed: 11 });
+            expect(state.sides.a.maxEnergy).toBe(80);
+            expect(state.sides.a.currentEnergy).toBe(120);
+
+            // Intact core: boost surplus persists across ticks
+            for (let i = 0; i < 10; i++) {
+                step(state, {});
+            }
+            expect(state.sides.a.maxEnergy).toBe(80);
+            expect(state.sides.a.currentEnergy).toBe(120);
+
+            // Destroy core via combat hit: leave only Energie and a weapon alive? Keep weapon & rumpf at 0?
+            // Set a's Energie HP to 1 and temporarily remove other targets so b's attack hits Energie directly
+            state.sides.a.parts['Energie'].currentHP = 1;
+            const savedWpnHP = state.sides.a.parts['L-Arm'].currentHP;
+            const savedTorsoHP = state.sides.a.parts['Rumpf'].currentHP;
+            state.sides.a.parts['L-Arm'].currentHP = 0;
+            state.sides.a.parts['Rumpf'].currentHP = 0;
+
+            step(state, { b: [{ type: 'attack', slot: 'L-Arm' }] });
+
+            expect(state.sides.a.parts['Energie'].currentHP).toBe(0);
+            expect(state.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(state.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+
+            // Also verify passive tick clamping if core HP drops to 0 before step()
+            const state2 = createBattle({ robotA: botA, robotB: botB, seed: 12 });
+            state2.sides.a.parts['L-Arm'].currentHP = savedWpnHP;
+            state2.sides.a.parts['Rumpf'].currentHP = savedTorsoHP;
+            expect(state2.sides.a.currentEnergy).toBe(120);
+            state2.sides.a.parts['Energie'].currentHP = 0;
+
+            step(state2, {});
+
+            expect(state2.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(state2.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+        });
+    });
+
+    describe('Side flags contract (Crash Early, no silent fallback)', () => {
+        it.each(['lastStandUsed', 'setReviveUsed', 'dashUntilMs', 'setBonuses'])(
+            'throws in step() when %s is missing from a side state',
+            (flagName) => {
+                const state = createBattle({
+                    robotA: makeStandardBot('a'),
+                    robotB: makeStandardBot('b'),
+                    seed: 5,
+                });
+                delete state.sides.b[flagName];
+
+                expect(() => step(state, {})).toThrow(flagName);
+            }
+        );
+
+        it('throws in getEffectiveCooldown() when setBonuses is missing instead of silently recomputing', () => {
+            const attackerSide = {
+                parts: { 'L-Arm': clonePart('wpn015', 'a-vamp') },
+            };
+            const defenderSide = {
+                parts: { 'Rumpf': clonePart('arm001', 'b-rumpf') },
+            };
+
+            expect(() => getEffectiveCooldown(attackerSide.parts['L-Arm'], attackerSide, defenderSide))
+                .toThrow('setBonuses');
+        });
+    });
 });

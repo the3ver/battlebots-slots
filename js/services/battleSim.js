@@ -134,13 +134,29 @@ export function createBattle({ robotA, robotB, seed = 1 } = {}) {
     };
 }
 
-function getBloodsuckerSetCount(sideState) {
-    if (sideState?.setBonuses && typeof sideState.setBonuses['Waffen des Blutsaugers'] === 'number') {
-        return sideState.setBonuses['Waffen des Blutsaugers'];
+function assertSideFlags(sideState, label = 'side') {
+    if (!sideState || typeof sideState !== 'object') {
+        throw new Error(`Invalid battle state: missing ${label}`);
     }
-    if (!sideState?.parts) return 0;
-    const bonuses = getActiveSetBonuses(sideState.parts);
-    return bonuses['Waffen des Blutsaugers'] || 0;
+    if (typeof sideState.lastStandUsed !== 'boolean') {
+        throw new Error(`Invalid battle state: missing ${label}.lastStandUsed`);
+    }
+    if (typeof sideState.setReviveUsed !== 'boolean') {
+        throw new Error(`Invalid battle state: missing ${label}.setReviveUsed`);
+    }
+    if (typeof sideState.dashUntilMs !== 'number' || !Number.isFinite(sideState.dashUntilMs)) {
+        throw new Error(`Invalid battle state: missing ${label}.dashUntilMs`);
+    }
+    if (!sideState.setBonuses || typeof sideState.setBonuses !== 'object' || Array.isArray(sideState.setBonuses)) {
+        throw new Error(`Invalid battle state: missing ${label}.setBonuses`);
+    }
+}
+
+function getBloodsuckerSetCount(sideState) {
+    if (!sideState || !sideState.setBonuses || typeof sideState.setBonuses !== 'object' || Array.isArray(sideState.setBonuses)) {
+        throw new Error('Invalid battle state: missing sideState.setBonuses');
+    }
+    return sideState.setBonuses['Waffen des Blutsaugers'] || 0;
 }
 
 export function getEffectiveCooldown(weapon, attackerSide, defenderSide) {
@@ -200,12 +216,22 @@ export function getDashCooldownProgress(state, side) {
     return { remainingMs, totalMs: DASH_COOLDOWN_MS, progressPct, ready: elapsed >= DASH_COOLDOWN_MS };
 }
 
-function applyPassiveTick(sideState, dt) {
+function syncEnergyCaps(sideState) {
+    const prevMaxEnergy = sideState.maxEnergy;
     const energyCore = Object.values(sideState.parts).find(p => p?.slot === 'Energie');
-    const coreActive = energyCore && energyCore.currentHP > 0;
+    const coreActive = Boolean(energyCore && energyCore.currentHP > 0);
+    const newMaxEnergy = BASE_ENERGY_MAX + (coreActive ? (energyCore.stats?.maxEnergy || 0) : 0);
 
-    sideState.maxEnergy = BASE_ENERGY_MAX + (coreActive ? (energyCore.stats?.maxEnergy || 0) : 0);
+    sideState.maxEnergy = newMaxEnergy;
     sideState.energyRegen = calculateEnergyRegen(sideState.parts);
+
+    if ((newMaxEnergy < prevMaxEnergy || (energyCore && !coreActive)) && sideState.currentEnergy > newMaxEnergy) {
+        sideState.currentEnergy = newMaxEnergy;
+    }
+}
+
+function applyPassiveTick(sideState, dt) {
+    syncEnergyCaps(sideState);
 
     if (sideState.currentEnergy < sideState.maxEnergy) {
         sideState.currentEnergy = Math.min(
@@ -414,6 +440,9 @@ function processAttack(state, attackerSide, weaponSlot, events) {
 
     if (target.currentHP <= 0) {
         target.currentHP = 0;
+        if (target.slot === 'Energie') {
+            syncEnergyCaps(defender);
+        }
     }
 
     // 6. Lebensraub (lifesteal) & Durst (2 Teile Waffen des Blutsaugers: +10% Lebensraub)
@@ -525,6 +554,8 @@ function collectActions(list, type) {
  */
 export function step(state, inputs = {}) {
     if (!state || state.ended) return [];
+    assertSideFlags(state.sides?.a, 'sides.a');
+    assertSideFlags(state.sides?.b, 'sides.b');
 
     const events = [];
     state.tick += 1;
