@@ -5,7 +5,7 @@ test.describe('Arena & Combat Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.3');
         });
 
         await page.reload();
@@ -63,11 +63,11 @@ test.describe('Arena & Combat Flow', () => {
         // 7. Wait for countdown to finish and overlay to hide
         await expect(countdownOverlay).toBeHidden({ timeout: 6000 });
 
-        // 8. Verify arena container and energy bars exist
+        // 8. Verify arena container, energy bars, and strictly 5 slot cards per bot
         await expect(page.locator('#player-energy-bar')).toBeVisible();
         await expect(page.locator('#opponent-energy-bar')).toBeVisible();
-        await expect(page.locator('#player-robot-parts .card')).not.toHaveCount(0);
-        await expect(page.locator('#opponent-robot-parts .card')).not.toHaveCount(0);
+        await expect(page.locator('#player-robot-parts .card')).toHaveCount(5);
+        await expect(page.locator('#opponent-robot-parts .card')).toHaveCount(5);
 
         // 7. If player equipped a weapon, attack button should be available
         const attackButton = page.locator('button[data-action="player-attack"]').first();

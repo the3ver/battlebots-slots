@@ -87,8 +87,8 @@ export function renderArena(battleState, originalPlayerRobot, originalOpponentRo
         .map(([slot, part]) => createArenaPartHTML(part, originalOpponentRobot?.[slot], slot, false))
         .join('');
 
-    renderArenaSetBadges('player-arena-sets', battleState.playerBattleParts?.setBonuses, true);
-    renderArenaSetBadges('opponent-arena-sets', battleState.opponentBattleParts?.setBonuses, false);
+    renderArenaSetBadges('player-arena-sets', battleState.playerFlags?.setBonuses, true);
+    renderArenaSetBadges('opponent-arena-sets', battleState.opponentFlags?.setBonuses, false);
 
     updateEnergyBars(battleState);
 }
@@ -141,7 +141,7 @@ export function updateCooldownsAndButtons(battleState, timestamp) {
     // Waffen Cooldowns
     Object.entries(battleState.playerBattleParts).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.stats) {
-            const cooldown = getEffectiveCooldown(item, battleState.playerBattleParts, battleState.opponentBattleParts);
+            const cooldown = getEffectiveCooldown(item, battleState.playerBattleParts, battleState.opponentBattleParts, battleState.playerFlags);
             const elapsed = timestamp - (battleState.lastPlayerAttack[slot] || 0);
             const cooldownPercentage = Math.min(100, (elapsed / cooldown) * 100);
             battleState.playerCooldowns[slot] = Math.max(0, cooldown - elapsed);

@@ -201,14 +201,14 @@ describe('Battle Engine Service', () => {
                     stats: { hp: 50 },
                     currentHP: 50,
                     special: { effect: 'last_stand' }
-                },
-                lastStandUsed: false
+                }
             };
+            const defenderFlags = { lastStandUsed: false };
 
-            const result = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            const result = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5, 0, { defenderFlags });
             expect(result.success).toBe(true);
             expect(defender['Rumpf'].currentHP).toBe(1);
-            expect(defender.lastStandUsed).toBe(true);
+            expect(defenderFlags.lastStandUsed).toBe(true);
         });
 
         it('triggers dodge_chance and takes 0 damage', () => {
@@ -400,13 +400,22 @@ describe('Battle Engine Service', () => {
             const dashResult = performDash(state, true, 8, 5000, 1200, now);
             expect(dashResult.success).toBe(true);
             expect(state.playerCurrentEnergy).toBe(12); // 20 - 8 = 12
-            expect(state.playerBattleParts.dashUntil).toBe(11200); // 10000 + 1200
+            expect(state.playerFlags.dashUntil).toBe(11200); // 10000 + 1200
 
             // Attacker attacks during dash window (at timestamp 10500)
             const attacker = {
                 'L-Arm': { type: 'Waffe', stats: { damage: 50, hp: 50 }, currentHP: 50 }
             };
-            const attackResult = handleAttack(attacker, state.playerBattleParts, 'L-Arm', null, null, () => 0.99, 10500);
+            const attackResult = handleAttack(
+                attacker,
+                state.playerBattleParts,
+                'L-Arm',
+                null,
+                null,
+                () => 0.99,
+                10500,
+                { defenderFlags: state.playerFlags }
+            );
             expect(attackResult.dodged).toBe(true);
             expect(attackResult.isDashing).toBe(true);
             expect(state.playerBattleParts['Rumpf'].currentHP).toBe(100);
@@ -451,23 +460,23 @@ describe('Battle Engine Service', () => {
             };
 
             const state = setupBattleState(bloodsuckerBot, opp);
-            expect(state.playerBattleParts.setBonuses['Waffen des Blutsaugers']).toBe(4);
-            expect(state.playerBattleParts.setReviveUsed).toBe(false);
+            expect(state.playerFlags.setBonuses['Waffen des Blutsaugers']).toBe(4);
+            expect(state.playerFlags.setReviveUsed).toBe(false);
         });
 
         it('Durst (2 Teile): applies +10% lifesteal to regular weapons and heals attacker torso', () => {
             const attacker = {
                 'L-Arm': { type: 'Waffe', stats: { damage: 100, hp: 100 }, currentHP: 100 },
                 'Rumpf': { instanceId: 'att-torso', slot: 'Rumpf', stats: { hp: 500 }, currentHP: 200 },
-                setBonuses: { 'Waffen des Blutsaugers': 2 }
             };
+            const attackerFlags = { setBonuses: { 'Waffen des Blutsaugers': 2 } };
 
             const defender = {
                 'Rumpf': { instanceId: 'def-torso', slot: 'Rumpf', stats: { hp: 500 }, currentHP: 500 }
             };
 
             // deterministic rng: 0.5 -> damage = 100 * (0.8 + 0.5 * 0.4) = 100
-            const result = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            const result = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5, 0, { attackerFlags });
             expect(result.success).toBe(true);
             expect(result.damage).toBe(100);
             expect(defender['Rumpf'].currentHP).toBe(400);
@@ -482,22 +491,22 @@ describe('Battle Engine Service', () => {
         it('Jagd (3 Teile): reduces cooldown by 20% when defender total HP is below 50%', () => {
             const attacker = {
                 'L-Arm': { type: 'Waffe', stats: { cooldown: 2000, hp: 100 } },
-                setBonuses: { 'Waffen des Blutsaugers': 3 }
             };
+            const attackerFlags = { setBonuses: { 'Waffen des Blutsaugers': 3 } };
 
             // Full HP defender (100%) -> normal cooldown 2000ms
             const healthyDefender = {
                 'Rumpf': { slot: 'Rumpf', stats: { hp: 200 }, currentHP: 200 },
                 'L-Arm': { slot: 'Arm', stats: { hp: 100 }, currentHP: 100 }
             };
-            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, healthyDefender)).toBe(2000);
+            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, healthyDefender, attackerFlags)).toBe(2000);
 
             // Weakened defender (40% HP: 120/300) -> 20% faster cooldown: 2000 * 0.8 = 1600ms
             const weakenedDefender = {
                 'Rumpf': { slot: 'Rumpf', stats: { hp: 200 }, currentHP: 70 },
                 'L-Arm': { slot: 'Arm', stats: { hp: 100 }, currentHP: 50 }
             };
-            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, weakenedDefender)).toBe(1600);
+            expect(getEffectiveCooldown(attacker['L-Arm'], attacker, weakenedDefender, attackerFlags)).toBe(1600);
         });
 
         it('Unsterblichkeit (4 Teile): intercepts fatal damage to torso and revives to 30% HP once per battle', () => {
@@ -507,22 +516,24 @@ describe('Battle Engine Service', () => {
 
             const defender = {
                 'Rumpf': { instanceId: 'vamp-torso', slot: 'Rumpf', stats: { hp: 300 }, currentHP: 50 },
+            };
+            const defenderFlags = {
                 setBonuses: { 'Waffen des Blutsaugers': 4 },
                 setReviveUsed: false
             };
 
             // Attack deals 200 damage to 50 HP torso -> lethal damage!
-            const result1 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            const result1 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5, 0, { defenderFlags });
             expect(result1.success).toBe(true);
             // Revives to 30% of 300 max HP = 90 HP
             expect(defender['Rumpf'].currentHP).toBe(90);
-            expect(defender.setReviveUsed).toBe(true);
+            expect(defenderFlags.setReviveUsed).toBe(true);
             const reviveEvent = result1.events.find(e => e.type === 'revive');
             expect(reviveEvent).toBeDefined();
             expect(reviveEvent.healAmount).toBe(90);
 
             // Subsequent fatal attack -> cannot revive second time, torso is destroyed
-            const result2 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5);
+            const result2 = handleAttack(attacker, defender, 'L-Arm', null, null, () => 0.5, 0, { defenderFlags });
             expect(result2.success).toBe(true);
             expect(defender['Rumpf'].currentHP).toBe(0);
         });
