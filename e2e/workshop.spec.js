@@ -5,7 +5,7 @@ test.describe('Workshop & Inventory Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
         });
 
         await page.reload();
@@ -129,7 +129,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
         await page.setViewportSize(viewport);
         await page.goto('/');
         await page.evaluate((robot) => {
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.1');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
             localStorage.setItem('roboArenaSave_v1', JSON.stringify({ credits: 9999, inventory: [], tools: [], robot }));
         }, damagedSetRobot());
         page.on('dialog', dialog => dialog.accept()); // Start fragt, ob der Spielstand geladen werden soll
