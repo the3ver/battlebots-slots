@@ -103,18 +103,41 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     return opponent;
 }
 
+function calculateEnergyRegen(parts) {
+    return Object.values(parts || {}).reduce((sum, part) => {
+        if (part && part.currentHP > 0 && typeof part.stats?.energyGen === 'number') {
+            return sum + part.stats.energyGen;
+        }
+        return sum;
+    }, BASE_ENERGY_REGEN);
+}
+
+export function initOpponentAttackTimers(battleState, startTime = (typeof performance !== 'undefined' ? performance.now() : 0), rng = Math.random) {
+    Object.entries(battleState.opponentBattleParts || {}).forEach(([slot, item]) => {
+        if (item && item.type === 'Waffe') {
+            const cooldown = item.stats?.cooldown || 2000;
+            const startDelay = cooldown * rng();
+            battleState.lastOpponentAttack[slot] = startTime - cooldown + startDelay;
+        }
+    });
+}
+
 export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) {
     const playerBattleParts = JSON.parse(JSON.stringify(playerRobot));
     const opponentBattleParts = JSON.parse(JSON.stringify(opponentRobot));
 
-    playerBattleParts.lastStandUsed = false;
-    opponentBattleParts.lastStandUsed = false;
-    playerBattleParts.setReviveUsed = false;
-    opponentBattleParts.setReviveUsed = false;
-    playerBattleParts.dashUntil = 0;
-    opponentBattleParts.dashUntil = 0;
-    playerBattleParts.setBonuses = getActiveSetBonuses(playerRobot);
-    opponentBattleParts.setBonuses = getActiveSetBonuses(opponentRobot);
+    const playerFlags = {
+        lastStandUsed: false,
+        setReviveUsed: false,
+        dashUntil: 0,
+        setBonuses: getActiveSetBonuses(playerRobot),
+    };
+    const opponentFlags = {
+        lastStandUsed: false,
+        setReviveUsed: false,
+        dashUntil: 0,
+        setBonuses: getActiveSetBonuses(opponentRobot),
+    };
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) anwenden -> senkt Waffen-Abklingzeit
     const playerLegs = playerBattleParts['Beine'];
@@ -160,12 +183,12 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
 
     const playerEnergyCore = Object.values(playerBattleParts).find(p => p?.slot === 'Energie');
     let playerMaxEnergy = BASE_ENERGY_MAX + (playerEnergyCore?.stats?.maxEnergy || 0);
-    const playerEnergyRegen = BASE_ENERGY_REGEN + (playerEnergyCore?.stats?.energyGen || 0);
+    const playerEnergyRegen = calculateEnergyRegen(playerBattleParts);
     let playerCurrentEnergy = playerMaxEnergy;
 
     const opponentEnergyCore = Object.values(opponentBattleParts).find(p => p?.slot === 'Energie');
     let opponentMaxEnergy = BASE_ENERGY_MAX + (opponentEnergyCore?.stats?.maxEnergy || 0);
-    const opponentEnergyRegen = BASE_ENERGY_REGEN + (opponentEnergyCore?.stats?.energyGen || 0);
+    const opponentEnergyRegen = calculateEnergyRegen(opponentBattleParts);
     let opponentCurrentEnergy = opponentMaxEnergy;
 
     // Initial Boost Effekte
@@ -177,6 +200,7 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
 
     const playerStartHP = Object.values(playerRobot).reduce((sum, p) => sum + (p ? (p.currentHP || 0) : 0), 0);
 
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
     const playerCooldowns = {};
     const opponentCooldowns = {};
     const lastPlayerAttack = {};
@@ -192,14 +216,15 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
     Object.entries(opponentBattleParts).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe') {
             opponentCooldowns[slot] = 0;
-            lastOpponentAttack[slot] = (item.stats?.cooldown || 2000) * rng();
         }
     });
 
-    return {
+    const battleState = {
         active: true,
         playerBattleParts,
         opponentBattleParts,
+        playerFlags,
+        opponentFlags,
         playerMaxEnergy,
         playerEnergyRegen,
         playerCurrentEnergy,
@@ -215,8 +240,11 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
         lastPlayerDash: 0,
         opponentDashCooldown: 0,
         lastOpponentDash: 0,
-        lastFrameTime: (typeof performance !== 'undefined' ? performance.now() : 0)
+        lastFrameTime: now
     };
+
+    initOpponentAttackTimers(battleState, now, rng);
+    return battleState;
 }
 
 export function performDash(battleState, isPlayer = true, energyCost = 8, cooldown = 5000, duration = 1200, timestamp = (typeof performance !== 'undefined' ? performance.now() : 0)) {
@@ -247,16 +275,19 @@ export function performDash(battleState, isPlayer = true, energyCost = 8, cooldo
         battleState.opponentDashCooldown = cooldown;
     }
 
-    parts.dashUntil = timestamp + duration;
+    const flags = isPlayer
+        ? (battleState.playerFlags ||= { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} })
+        : (battleState.opponentFlags ||= { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} });
+    flags.dashUntil = timestamp + duration;
     return { success: true, legs, duration };
 }
 
-export function getEffectiveCooldown(weapon, attackerParts, defenderParts) {
+export function getEffectiveCooldown(weapon, attackerParts, defenderParts, attackerFlags = null) {
     if (!weapon || !weapon.stats) return 2000;
     let cd = weapon.stats.cooldown || 2000;
 
     // Check Jagd (3 Teile Waffen des Blutsaugers: +20% Angriffsgeschwindigkeit bei < 50% Gegner-HP)
-    const bloodsuckerCount = getBloodsuckerSetCount(attackerParts);
+    const bloodsuckerCount = getBloodsuckerSetCount(attackerParts, attackerFlags);
     if (bloodsuckerCount >= 3 && defenderParts) {
         let defMaxHP = 0;
         let defCurrentHP = 0;
@@ -275,24 +306,37 @@ export function getEffectiveCooldown(weapon, attackerParts, defenderParts) {
     return cd;
 }
 
-function getBloodsuckerSetCount(parts) {
-    if (!parts) return 0;
-    if (parts.setBonuses && typeof parts.setBonuses['Waffen des Blutsaugers'] === 'number') {
-        return parts.setBonuses['Waffen des Blutsaugers'];
+function getBloodsuckerSetCount(parts, flags = null) {
+    if (flags?.setBonuses && typeof flags.setBonuses['Waffen des Blutsaugers'] === 'number') {
+        return flags.setBonuses['Waffen des Blutsaugers'];
     }
+    if (!parts) return 0;
     const bonuses = getActiveSetBonuses(parts);
     return bonuses['Waffen des Blutsaugers'] || 0;
 }
 
-export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState = null, defenderEnergyState = null, rng = Math.random, timestamp = (typeof performance !== 'undefined' ? performance.now() : 0)) {
+export function handleAttack(
+    attackerParts,
+    defenderParts,
+    weaponSlot,
+    attackerEnergyState = null,
+    defenderEnergyState = null,
+    rng = Math.random,
+    timestamp = (typeof performance !== 'undefined' ? performance.now() : 0),
+    combatContext = {}
+) {
     const events = [];
     const weapon = attackerParts[weaponSlot];
     if (!weapon || !weapon.stats) {
         return { events, success: false };
     }
 
+    const attackerFlags = combatContext?.attackerFlags || null;
+    const defenderFlags = combatContext?.defenderFlags || {};
+    const defenderAttackTimers = combatContext?.defenderAttackTimers || null;
+
     // 1. Ausweich-Prüfung (Aktiv Dash oder Passiver Dodge)
-    const isDashing = defenderParts.dashUntil && timestamp < defenderParts.dashUntil;
+    const isDashing = Boolean(defenderFlags.dashUntil && timestamp < defenderFlags.dashUntil);
 
     const defLegs = defenderParts['Beine'];
     const passiveDodge = (defLegs && defLegs.currentHP > 0 && typeof defLegs.stats?.dodge === 'number') ? defLegs.stats.dodge : 0;
@@ -360,17 +404,17 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
     target.currentHP -= damage;
 
     // Letztes Gefecht (last_stand)
-    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !defenderParts.lastStandUsed) {
+    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !defenderFlags.lastStandUsed) {
         target.currentHP = 1;
-        defenderParts.lastStandUsed = true;
+        defenderFlags.lastStandUsed = true;
         events.push({
             type: 'last_stand',
             targetInstanceId: target.instanceId,
             text: 'Überlebt!'
         });
-    } else if (target.currentHP <= 0 && target.slot === 'Rumpf' && getBloodsuckerSetCount(defenderParts) >= 4 && !defenderParts.setReviveUsed) {
+    } else if (target.currentHP <= 0 && target.slot === 'Rumpf' && getBloodsuckerSetCount(defenderParts, defenderFlags) >= 4 && !defenderFlags.setReviveUsed) {
         // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
-        defenderParts.setReviveUsed = true;
+        defenderFlags.setReviveUsed = true;
         const maxTorsoHP = target.stats?.hp || 100;
         const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
         target.currentHP = reviveAmount;
@@ -394,7 +438,7 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
 
     // 6. Lebensraub (lifesteal) & Durst (2 Teile Waffen des Blutsaugers: +10% Lebensraub)
     let lifestealRate = (weapon.special?.effect === 'lifesteal') ? (weapon.special.value || 0) : 0;
-    const attackerBloodsuckerCount = getBloodsuckerSetCount(attackerParts);
+    const attackerBloodsuckerCount = getBloodsuckerSetCount(attackerParts, attackerFlags);
     if (attackerBloodsuckerCount >= 2) {
         lifestealRate += 0.10;
     }
@@ -421,7 +465,8 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
             defenderEnergyState.currentEnergy = Math.max(0, defenderEnergyState.currentEnergy - drainAmount);
         }
         if (attackerEnergyState) {
-            attackerEnergyState.currentEnergy = Math.min(attackerEnergyState.maxEnergy, attackerEnergyState.currentEnergy + drainAmount);
+            const energyCap = Math.max(attackerEnergyState.maxEnergy, attackerEnergyState.currentEnergy);
+            attackerEnergyState.currentEnergy = Math.min(energyCap, attackerEnergyState.currentEnergy + drainAmount);
         }
         events.push({
             type: 'energy_drain',
@@ -431,9 +476,11 @@ export function handleAttack(attackerParts, defenderParts, weaponSlot, attackerE
 
     // 8. Cooldown Haste (cooldown_haste)
     const hastePart = Object.values(defenderParts).find(p => p?.special?.effect === 'cooldown_haste');
-    if (hastePart && hastePart.currentHP > 0 && defenderParts.lastAttackTimers) {
-        Object.keys(defenderParts.lastAttackTimers).forEach(slot => {
-            defenderParts.lastAttackTimers[slot] -= hastePart.special.value;
+    if (hastePart && hastePart.currentHP > 0 && defenderAttackTimers) {
+        Object.keys(defenderAttackTimers).forEach(slot => {
+            if (defenderAttackTimers[slot] !== 0) {
+                defenderAttackTimers[slot] -= hastePart.special.value;
+            }
         });
     }
 
@@ -448,19 +495,23 @@ export function updateCombatTick(battleState, deltaTime) {
     const opponentCoreActive = opponentEnergyCore && opponentEnergyCore.currentHP > 0;
 
     battleState.playerMaxEnergy = BASE_ENERGY_MAX + (playerCoreActive ? (playerEnergyCore.stats?.maxEnergy || 0) : 0);
-    battleState.playerEnergyRegen = BASE_ENERGY_REGEN + (playerCoreActive ? (playerEnergyCore.stats?.energyGen || 0) : 0);
+    battleState.playerEnergyRegen = calculateEnergyRegen(battleState.playerBattleParts);
 
     battleState.opponentMaxEnergy = BASE_ENERGY_MAX + (opponentCoreActive ? (opponentEnergyCore.stats?.maxEnergy || 0) : 0);
-    battleState.opponentEnergyRegen = BASE_ENERGY_REGEN + (opponentCoreActive ? (opponentEnergyCore.stats?.energyGen || 0) : 0);
+    battleState.opponentEnergyRegen = calculateEnergyRegen(battleState.opponentBattleParts);
 
-    battleState.playerCurrentEnergy = Math.min(
-        battleState.playerMaxEnergy,
-        battleState.playerCurrentEnergy + battleState.playerEnergyRegen * deltaTime
-    );
-    battleState.opponentCurrentEnergy = Math.min(
-        battleState.opponentMaxEnergy,
-        battleState.opponentCurrentEnergy + battleState.opponentEnergyRegen * deltaTime
-    );
+    if (battleState.playerCurrentEnergy < battleState.playerMaxEnergy) {
+        battleState.playerCurrentEnergy = Math.min(
+            battleState.playerMaxEnergy,
+            battleState.playerCurrentEnergy + battleState.playerEnergyRegen * deltaTime
+        );
+    }
+    if (battleState.opponentCurrentEnergy < battleState.opponentMaxEnergy) {
+        battleState.opponentCurrentEnergy = Math.min(
+            battleState.opponentMaxEnergy,
+            battleState.opponentCurrentEnergy + battleState.opponentEnergyRegen * deltaTime
+        );
+    }
 
     // Frame-basierte Effekte (shield_recharge, self_repair)
     const applyTickEffects = (parts, currentEnergy) => {
