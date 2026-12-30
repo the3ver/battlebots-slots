@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.3',
+        title: "Saubere Arena & Teile-Effekte",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🛡️',
+                title: "Exakt 5 Slot-Karten je Bot",
+                description: "Interne Kampf-Flags und Set-Boni erscheinen in der Arena nicht mehr als falsche Slot-Karten."
+            },
+            {
+                icon: '⚡',
+                title: "Alle Teile-Effekte im Kampf aktiv",
+                description: "Energieraub, Chrono-Antrieb, Overdrive-Startenergie, Energie-Regeneration aller intakten Teile, fairer Gegner-Startversatz und korrektes Energie-Limit bei zerstörtem Kern."
+            }
+        ]
+    },
+    {
         version: '1.3.2',
         title: "Aufgeräumte Werkstatt",
         date: 'Dezember 2026',

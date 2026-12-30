@@ -28,6 +28,8 @@ export function createInitialBattleState() {
         playerStartHP: 0,
         playerBattleParts: {},
         opponentBattleParts: {},
+        playerFlags: { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} },
+        opponentFlags: { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} },
         playerCurrentEnergy: 0,
         playerMaxEnergy: 0,
         playerEnergyRegen: 0,

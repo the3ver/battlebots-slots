@@ -12,6 +12,7 @@ import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } fr
 import {
     generateOpponent,
     setupBattleState,
+    initOpponentAttackTimers,
     performDash,
     handleAttack,
     updateCombatTick,
@@ -275,16 +276,27 @@ export function startBattle() {
     renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
 
     runArenaCountdown(() => {
+        const battleStartTime = performance.now();
         gameState.battleState.inCountdown = false;
         gameState.battleState.active = true;
-        gameState.battleState.lastFrameTime = performance.now();
+        gameState.battleState.lastFrameTime = battleStartTime;
+        initOpponentAttackTimers(gameState.battleState, battleStartTime);
         updateNavState();
         requestAnimationFrame(gameLoop);
     });
 }
 
-function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState, defenderEnergyState) {
-    const result = handleAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState, defenderEnergyState);
+function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState, defenderEnergyState, combatContext = {}) {
+    const result = handleAttack(
+        attackerParts,
+        defenderParts,
+        weaponSlot,
+        attackerEnergyState,
+        defenderEnergyState,
+        Math.random,
+        performance.now(),
+        combatContext
+    );
     if (result.success && result.events) {
         result.events.forEach(evt => {
             if (evt.type === 'damage') {
@@ -306,7 +318,7 @@ export function playerAttack(slot) {
     const bs = gameState.battleState;
     const weapon = bs.playerBattleParts[slot];
     const energyCost = weapon?.stats?.energyCost || 0;
-    const effectiveCooldown = getEffectiveCooldown(weapon, bs.playerBattleParts, bs.opponentBattleParts);
+    const effectiveCooldown = getEffectiveCooldown(weapon, bs.playerBattleParts, bs.opponentBattleParts, bs.playerFlags);
     const lastAttack = bs.lastPlayerAttack[slot] || 0;
     const elapsed = lastAttack === 0 ? effectiveCooldown : (performance.now() - lastAttack);
 
@@ -315,13 +327,22 @@ export function playerAttack(slot) {
     }
 
     bs.playerCurrentEnergy -= energyCost;
+    const attackerEnergy = { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy };
+    const defenderEnergy = { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy };
     executeAttack(
         bs.playerBattleParts,
         bs.opponentBattleParts,
         slot,
-        { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy },
-        { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy }
+        attackerEnergy,
+        defenderEnergy,
+        {
+            attackerFlags: bs.playerFlags,
+            defenderFlags: bs.opponentFlags,
+            defenderAttackTimers: bs.lastOpponentAttack,
+        }
     );
+    bs.playerCurrentEnergy = attackerEnergy.currentEnergy;
+    bs.opponentCurrentEnergy = defenderEnergy.currentEnergy;
     bs.lastPlayerAttack[slot] = performance.now();
 }
 
@@ -343,13 +364,22 @@ export function opponentAttack(slot) {
     const energyCost = weapon.stats?.energyCost || 0;
     bs.opponentCurrentEnergy -= energyCost;
 
+    const attackerEnergy = { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy };
+    const defenderEnergy = { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy };
     executeAttack(
         bs.opponentBattleParts,
         bs.playerBattleParts,
         slot,
-        { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy },
-        { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy }
+        attackerEnergy,
+        defenderEnergy,
+        {
+            attackerFlags: bs.opponentFlags,
+            defenderFlags: bs.playerFlags,
+            defenderAttackTimers: bs.lastPlayerAttack,
+        }
     );
+    bs.opponentCurrentEnergy = attackerEnergy.currentEnergy;
+    bs.playerCurrentEnergy = defenderEnergy.currentEnergy;
 }
 
 export function gameLoop(timestamp) {
@@ -372,8 +402,8 @@ export function gameLoop(timestamp) {
     // Gegnerische Angriffe ausführen
     Object.entries(bs.opponentBattleParts || {}).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.currentHP > 0 && item.stats) {
-            const cooldown = getEffectiveCooldown(item, bs.opponentBattleParts, bs.playerBattleParts);
-            const elapsed = timestamp - (bs.lastOpponentAttack[slot] || 0);
+            const cooldown = getEffectiveCooldown(item, bs.opponentBattleParts, bs.playerBattleParts, bs.opponentFlags);
+            const elapsed = timestamp - (bs.lastOpponentAttack[slot] ?? 0);
             const energyCost = item.stats.energyCost || 0;
 
             if (elapsed >= cooldown && bs.opponentCurrentEnergy >= energyCost) {
