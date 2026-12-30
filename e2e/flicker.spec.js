@@ -16,6 +16,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
             el.style.cssText = 'width:128px;height:128px;position:fixed;left:0;top:0;z-index:9999';
             document.body.appendChild(el);
             const h = await mountPart(el, 'wpn001', { mode: 'fest' });
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const canvas = el.querySelector('canvas');
             const data = Array.from(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data);
             h.unmount();
@@ -199,39 +200,57 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         const result = await page.evaluate(async () => {
             const { mountPart } = await import('./js/models/index.js');
 
+            const origRAF = window.requestAnimationFrame.bind(window);
+            let fakeNow = 1000;
+            let waiters = [];
+            window.requestAnimationFrame = (cb) => origRAF(() => {
+                cb(fakeNow);
+                const ls = waiters;
+                waiters = [];
+                for (const fn of ls) fn();
+            });
+            const stepFrame = () => {
+                fakeNow += 16.67;
+                return new Promise((resolve) => waiters.push(resolve));
+            };
+
             const host = document.createElement('div');
             host.style.cssText = 'width:64px;height:64px;position:fixed;left:8px;top:8px;z-index:9999';
             document.body.appendChild(host);
 
-            const handle = await mountPart(host, 'pwr004', { mode: 'hologramm' });
-            const canvas = host.querySelector('canvas');
-            const ctx = canvas.getContext('2d');
+            try {
+                const handle = await mountPart(host, 'pwr004', { mode: 'hologramm' });
+                const canvas = host.querySelector('canvas');
+                const ctx = canvas.getContext('2d');
 
-            const samples = [];
-            for (let f = 0; f < 16; f++) {
-                await new Promise((r) => requestAnimationFrame(r));
-                const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-                let sum = 0;
-                for (let i = 0; i < data.length; i += 4) {
-                    const a = data[i + 3] / 255;
-                    sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * a;
+                const samples = [];
+                for (let f = 0; f < 16; f++) {
+                    await stepFrame();
+                    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                    let sum = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                        const a = data[i + 3] / 255;
+                        sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * a;
+                    }
+                    samples.push(sum / (canvas.width * canvas.height));
                 }
-                samples.push(sum / (canvas.width * canvas.height));
-            }
 
-            handle.unmount();
-            host.remove();
+                handle.unmount();
+                host.remove();
 
-            const steady = samples.slice(2);
-            let maxDelta = 0;
-            let maxRelDelta = 0;
-            const mean = steady.reduce((a, b) => a + b, 0) / steady.length;
-            for (let i = 1; i < steady.length; i++) {
-                const d = Math.abs(steady[i] - steady[i - 1]);
-                if (d > maxDelta) maxDelta = d;
-                if (mean > 0 && d / mean > maxRelDelta) maxRelDelta = d / mean;
+                const steady = samples.slice(2);
+                let maxDelta = 0;
+                let maxRelDelta = 0;
+                const mean = steady.reduce((a, b) => a + b, 0) / steady.length;
+                for (let i = 1; i < steady.length; i++) {
+                    const d = Math.abs(steady[i] - steady[i - 1]);
+                    if (d > maxDelta) maxDelta = d;
+                    if (mean > 0 && d / mean > maxRelDelta) maxRelDelta = d / mean;
+                }
+                return { mean, maxDelta, maxRelDelta };
+            } finally {
+                window.requestAnimationFrame = origRAF;
             }
-            return { mean, maxDelta, maxRelDelta };
         });
 
         expect(result.mean).toBeGreaterThan(2);

@@ -17,6 +17,7 @@ function createMockEnvironment() {
             tagName: tag.toUpperCase(),
             className: '',
             style: {},
+            dataset: {},
             children,
             parentNode: null,
             isConnected: connected,
@@ -181,6 +182,7 @@ function createMockEnvironment() {
         createMockThree,
         docListeners,
         mediaListeners,
+        mockMediaQuery,
         observers,
         renderers,
         activeRafs,
@@ -241,6 +243,7 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
         const h3 = await mountPart(el3, 'leg001', { mode: 'fest' });
         expect(h3.ok).toBe(true);
         expect(env.renderers).toHaveLength(2);
+        expect(env.flushNextRaf(100)).toBe(true);
         expect(env.renderers[1].render).toHaveBeenCalled();
         expect(env.observers).toHaveLength(2);
         expect(env.docListeners.get('visibilitychange')?.size).toBe(1);
@@ -455,5 +458,56 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
         h1.unmount();
         h2.unmount();
         h3.unmount();
+    });
+
+    it.each([
+        ['normal', false],
+        ['prefers-reduced-motion', true],
+    ])('6 gleichzeitige mounts und 6 setMode ergeben genau einen Durchgang je Frame (%s)', async (_label, reducedMotion) => {
+        env.mockMediaQuery.matches = reducedMotion;
+        const mockThree = env.createMockThree();
+        vi.doMock('../js/vendor/three.module.min.js', () => mockThree);
+
+        const { mountPart } = await import('../js/models/viewer.js');
+        const parts = ['wpn001', 'arm001', 'leg001', 'pwr002', 'wpn009', 'tool002'];
+        const elements = parts.map((_, i) => env.createMockElement('div', true, {
+            width: 64 + (i % 3) * 32,
+            height: 64 + (i % 3) * 32,
+        }));
+
+        // 6 gleichzeitige Mounts: kein sofortiges render/drawImage, Symbol bleibt bis zum ersten Frame sichtbar
+        const handles = await Promise.all(
+            parts.map((id, i) => mountPart(elements[i], id, { mode: i % 2 === 0 ? 'fest' : 'hologramm' }))
+        );
+        expect(handles.every((h) => h.ok)).toBe(true);
+        expect(env.callLog.filter((op) => op === 'render' || op === 'drawImage')).toEqual([]);
+        expect(elements.every((el) => el.dataset.partRendered !== 'true')).toBe(true);
+        expect(env.activeRafs.size).toBe(1);
+
+        // Ein Frame zeichnet alle 6 in einem einzigen Atlas-Durchgang
+        expect(env.flushNextRaf(100)).toBe(true);
+        expect(env.callLog.filter((op) => op === 'render' || op === 'drawImage')).toEqual([
+            'render', 'render', 'render', 'render', 'render', 'render',
+            'drawImage', 'drawImage', 'drawImage', 'drawImage', 'drawImage', 'drawImage',
+        ]);
+        expect(elements.every((el) => el.dataset.partRendered === 'true')).toBe(true);
+        expect(env.activeRafs.size).toBe(reducedMotion ? 0 : 1);
+
+        // 6 gleichzeitige setMode()-Aufrufe: wieder kein sofortiges Zeichnen, sondern 1 Durchgang im nächsten Frame
+        env.callLog.length = 0;
+        for (const h of handles) {
+            h.setMode('hologramm');
+        }
+        expect(env.callLog.filter((op) => op === 'render' || op === 'drawImage')).toEqual([]);
+        expect(env.activeRafs.size).toBe(1);
+
+        expect(env.flushNextRaf(116)).toBe(true);
+        expect(env.callLog.filter((op) => op === 'render' || op === 'drawImage')).toEqual([
+            'render', 'render', 'render', 'render', 'render', 'render',
+            'drawImage', 'drawImage', 'drawImage', 'drawImage', 'drawImage', 'drawImage',
+        ]);
+        expect(env.activeRafs.size).toBe(reducedMotion ? 0 : 1);
+
+        for (const h of handles) h.unmount();
     });
 });

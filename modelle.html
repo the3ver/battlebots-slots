@@ -165,7 +165,9 @@
         }
 
         .part-fallback {
-            display: none;
+            position: absolute;
+            inset: 0;
+            display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
@@ -180,8 +182,13 @@
             color: var(--rarity-color, #94a3b8);
         }
 
-        .part-viewport[data-mount-state="fallback"] .part-fallback {
-            display: flex;
+        .part-viewport[data-mount-state="ok"][data-part-rendered="true"] .part-fallback {
+            display: none;
+        }
+
+        .part-viewport > canvas.part-3d-canvas {
+            position: relative;
+            z-index: 1;
         }
 
         .part-name {
@@ -655,6 +662,7 @@
             statusLine.textContent = fallbackCount > 0
                 ? `${ALL_PARTS.length} Bauteile (${fallbackCount} im 2D-Rückfall)`
                 : `${mountedOk} / ${ALL_PARTS.length} 3D-Modelle aktiv`;
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             document.body.dataset.catalogReady = 'true';
 
             window.addEventListener('pagehide', () => {

@@ -42,14 +42,12 @@ function isReducedMotion() {
 function onMotionPreferenceChange() {
     if (isReducedMotion()) {
         stopLoop();
-        const all = [...instances];
-        for (const inst of all) {
-            inst.pivot.rotation.y = INITIAL_ANGLE_Y;
-            inst.model.update(0, false, inst.cssH || 160);
+        for (const inst of instances) {
+            inst.dirty = true;
         }
-        renderBatch(all);
+        scheduleFrame();
     } else {
-        ensureLoop();
+        scheduleFrame();
     }
 }
 
@@ -57,7 +55,7 @@ function onVisibilityChange() {
     if (document.hidden) {
         stopLoop();
     } else {
-        ensureLoop();
+        scheduleFrame();
     }
 }
 
@@ -77,7 +75,7 @@ function getIntersectionObserver() {
                     inst.visible = entry.isIntersecting;
                 }
             }
-            ensureLoop();
+            scheduleFrame();
         },
         { rootMargin: '60px' }
     );
@@ -143,6 +141,9 @@ function unmountInstance(inst, { skipTeardown = false } = {}) {
     if (observer) observer.unobserve(inst.element);
     if (inst.element.__partViewerInstance === inst) {
         delete inst.element.__partViewerInstance;
+        if (inst.element.dataset) {
+            delete inst.element.dataset.partRendered;
+        }
     }
     if (inst.canvas.parentNode === inst.element) {
         inst.element.removeChild(inst.canvas);
@@ -370,44 +371,70 @@ function renderBatch(targetInstances) {
             cell.x, cell.y, cell.w, cell.h,
             0, 0, inst.canvas.width, inst.canvas.height
         );
+        inst.dirty = false;
+        if (!inst.rendered) {
+            inst.rendered = true;
+            if (inst.element.dataset) {
+                inst.element.dataset.partRendered = 'true';
+            }
+        }
     }
 }
 
-function hasVisibleInstance() {
+function hasWorkToRender() {
+    const reduced = isReducedMotion();
     for (const inst of instances) {
-        if (inst.visible) return true;
+        if (!inst.visible) continue;
+        if (!reduced || inst.dirty) return true;
     }
     return false;
 }
 
 function tick(now) {
     rafId = null;
-    if (document.hidden || isReducedMotion() || instances.size === 0 || !hasVisibleInstance()) {
+    if (document.hidden || instances.size === 0) {
         return;
     }
-    if (!startTime) startTime = now;
-    const elapsed = (now - startTime) * 0.001;
+
+    if (isReducedMotion()) {
+        const dirtyVisible = [];
+        for (const inst of instances) {
+            if (!inst.visible || !inst.dirty) continue;
+            inst.pivot.rotation.y = INITIAL_ANGLE_Y;
+            inst.model.update(0, false, inst.cssH || 160);
+            dirtyVisible.push(inst);
+        }
+        if (dirtyVisible.length > 0) {
+            renderBatch(dirtyVisible);
+        }
+        return;
+    }
 
     const visible = [];
     for (const inst of instances) {
         if (!inst.visible) continue;
-        inst.pivot.rotation.y = INITIAL_ANGLE_Y + elapsed * ROTATION_SPEED;
-        inst.model.update(elapsed, true, inst.cssH || 160);
         visible.push(inst);
     }
-
-    if (visible.length > 0) {
-        renderBatch(visible);
+    if (visible.length === 0) {
+        return;
     }
 
+    if (!startTime) startTime = now;
+    const elapsed = (now - startTime) * 0.001;
+
+    for (const inst of visible) {
+        inst.pivot.rotation.y = INITIAL_ANGLE_Y + elapsed * ROTATION_SPEED;
+        inst.model.update(elapsed, true, inst.cssH || 160);
+    }
+
+    renderBatch(visible);
     rafId = requestAnimationFrame(tick);
 }
 
-function ensureLoop() {
+function scheduleFrame() {
     if (rafId !== null) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (isReducedMotion()) return;
-    if (instances.size === 0 || !hasVisibleInstance()) return;
+    if (instances.size === 0 || !hasWorkToRender()) return;
     rafId = requestAnimationFrame(tick);
 }
 
@@ -541,6 +568,8 @@ export function mountPart(element, partId, options = {}) {
             pivot,
             model,
             visible: true,
+            dirty: true,
+            rendered: false,
             disposed: false,
         };
         mountedInst = inst;
@@ -552,19 +581,17 @@ export function mountPart(element, partId, options = {}) {
 
         instances.add(inst);
 
-        // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
+        // Größe ohne WebGL-Aufruf vorbereiten; gezeichnet wird gesammelt im nächsten Frame
         syncCanvasSize(inst);
-        model.update(0, false, inst.cssH || 160);
-        renderBatch([inst]);
-        ensureLoop();
+        scheduleFrame();
 
         return {
             ok: true,
             setMode(newMode) {
                 if (inst.disposed) return;
                 model.setMode(newMode);
-                model.update(0, !isReducedMotion(), inst.cssH || 160);
-                renderBatch([inst]);
+                inst.dirty = true;
+                scheduleFrame();
             },
             unmount() {
                 unmountInstance(inst);
