@@ -22,8 +22,8 @@ import {
 } from './services/battleSim.js';
 
 import { showToast } from './ui/toast.js';
-import { renderMarket } from './ui/renderMarket.js';
-import { renderWorkshop } from './ui/renderWorkshop.js';
+import { renderMarket, renderBuyPreview, clearBuyPreview, unmountMarketPreviews } from './ui/renderMarket.js';
+import { renderWorkshop, unmountWorkshopPreviews } from './ui/renderWorkshop.js';
 import { openWhatsNewModal, closeWhatsNewModal } from './ui/renderWhatsNew.js';
 import {
     renderArena,
@@ -87,6 +87,9 @@ export function navigateTo(viewName) {
     }
 
     gameState.currentView = viewName;
+
+    if (viewName !== 'market') unmountMarketPreviews();
+    if (viewName !== 'workshop') unmountWorkshopPreviews();
 
     Object.values(views).forEach(v => v?.classList.remove('active-view'));
     if (views[viewName]) {
@@ -152,6 +155,7 @@ function requestBuyConfirmation(item) {
     }
     if (confirmBuyModal) {
         confirmBuyModal.classList.remove('hidden');
+        renderBuyPreview(item);
     }
 }
 
@@ -159,6 +163,7 @@ function executeBuyItem(itemId) {
     const result = buyMarketItem(gameState.player, ALL_PARTS, itemId);
     if (result.success) {
         showToast(`"${result.item.name}" gekauft!`);
+        clearBuyPreview();
         if (confirmBuyModal) confirmBuyModal.classList.add('hidden');
         renderAll();
     } else {
@@ -535,7 +540,10 @@ export function initializeGame() {
 
     // Modal Events
     if (cancelBuyBtn && confirmBuyModal) {
-        cancelBuyBtn.addEventListener('click', () => confirmBuyModal.classList.add('hidden'));
+        cancelBuyBtn.addEventListener('click', () => {
+            clearBuyPreview();
+            confirmBuyModal.classList.add('hidden');
+        });
     }
 
     if (battleResultCloseBtn && battleResultModal) {

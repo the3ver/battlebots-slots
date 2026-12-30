@@ -3,6 +3,7 @@
  * Includes category filter chips and compact card layout
  */
 import { RARITY_CONFIG, TYPE_ICONS } from '../config/rarity.js';
+import { partViewerManager } from './partViewerManager.js';
 
 let activeCategoryFilter = 'ALL';
 
@@ -43,6 +44,40 @@ export function renderMarket(marketItems, player, onBuyRequest) {
     renderFilteredItems(marketItems, player, onBuyRequest);
 }
 
+export function renderBuyPreview(item) {
+    const previewContainer = document.getElementById('confirm-buy-preview');
+    if (!previewContainer || !item) return;
+
+    const iconSVG = (TYPE_ICONS[item.type] || '').replace('w-8 h-8', 'w-10 h-10');
+    partViewerManager.beginRender(previewContainer);
+    previewContainer.innerHTML = `<div class="part-preview part-preview--modal" data-part-preview-placeholder title="${item.name}"><span class="part-preview-fallback">${iconSVG}</span></div>`;
+    const placeholder = previewContainer.querySelector('[data-part-preview-placeholder]');
+    if (placeholder) {
+        partViewerManager.attach(previewContainer, placeholder, {
+            key: `buy-modal:${item.id}`,
+            partId: item.id,
+            mode: 'hologramm',
+            partData: item,
+        });
+    }
+    partViewerManager.endRender(previewContainer);
+}
+
+export function clearBuyPreview() {
+    const previewContainer = document.getElementById('confirm-buy-preview');
+    if (!previewContainer) return;
+    partViewerManager.unmountContainer(previewContainer);
+    previewContainer.innerHTML = '';
+}
+
+export function unmountMarketPreviews() {
+    const marketItemsEl = document.getElementById('market-items');
+    if (marketItemsEl) {
+        partViewerManager.unmountContainer(marketItemsEl);
+    }
+    clearBuyPreview();
+}
+
 function renderFilterChips(marketItems, player, onBuyRequest) {
     const filterContainer = document.getElementById('market-filter-chips');
     if (!filterContainer) return;
@@ -78,6 +113,7 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
     const marketItemsEl = document.getElementById('market-items');
     if (!marketItemsEl) return;
 
+    partViewerManager.beginRender(marketItemsEl);
     marketItemsEl.innerHTML = '';
     const itemsToDisplay = (marketItems || []).filter(item => {
         if (activeCategoryFilter === 'ALL') return true;
@@ -90,13 +126,17 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
                 <p>Keine Gegenstände in dieser Kategorie vorhanden.</p>
             </div>
         `;
+        partViewerManager.endRender(marketItemsEl);
         return;
     }
 
+    const seenById = new Map();
     itemsToDisplay.forEach(item => {
+        const occurrence = seenById.get(item.id) || 0;
+        seenById.set(item.id, occurrence + 1);
         const canAfford = (player?.credits || 0) >= item.cost;
         const rarityConf = RARITY_CONFIG[item.rarity] || { name: 'Standard', color: 'text-gray-300', hex: '#D1D5DB' };
-        const iconSVG = (TYPE_ICONS[item.type] || '').replace('w-8 h-8', 'w-6 h-6');
+        const iconSVG = (TYPE_ICONS[item.type] || '').replace('w-8 h-8', 'w-7 h-7');
 
         let specialText = '';
         if (item.special) {
@@ -118,34 +158,36 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
 
         card.innerHTML = `
             <div>
-                <!-- Top Row: Icon + Name + Rarity + Cost & Buy Button -->
-                <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-center space-x-2.5 min-w-0">
-                        <div class="opacity-70 group-hover:opacity-100 transition-opacity flex-shrink-0" title="${item.type}">
-                            ${iconSVG}
-                        </div>
-                        <div class="min-w-0">
-                            <h4 class="text-sm md:text-base font-bold text-white leading-snug truncate" title="${item.name}">${item.name}</h4>
-                            <div class="flex items-center gap-1.5 mt-0.5">
-                                <span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-white/5 ${rarityConf.color} border border-white/10 font-mono">${rarityConf.name}</span>
-                                <span class="text-[10px] text-gray-400 font-mono">${item.type}</span>
+                <!-- Top Row: 3D Preview + Name/Rarity + Cost & Buy Button -->
+                <div class="flex items-start gap-2.5">
+                    <div class="part-preview part-preview--market flex-shrink-0" data-part-preview-placeholder title="${item.type}">
+                        <span class="part-preview-fallback opacity-80 group-hover:opacity-100">${iconSVG}</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h4 class="text-sm md:text-base font-bold text-white leading-snug truncate" title="${item.name}">${item.name}</h4>
+                                <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                    <span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-white/5 ${rarityConf.color} border border-white/10 font-mono">${rarityConf.name}</span>
+                                    <span class="text-[10px] text-gray-400 font-mono">${item.type}</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center space-x-1.5 flex-shrink-0">
+                                <div class="text-right">
+                                    <span class="text-sm md:text-base font-black text-yellow-400 font-mono">${item.cost}</span>
+                                    <span class="text-[10px] font-bold text-yellow-500 font-mono">C</span>
+                                </div>
+                                <button class="btn ${canAfford ? 'btn-primary' : 'btn-secondary opacity-40 cursor-not-allowed'} py-1 px-2.5 text-xs" ${!canAfford ? 'disabled' : ''}>
+                                    Kaufen
+                                </button>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="flex items-center space-x-2 flex-shrink-0">
-                        <div class="text-right">
-                            <span class="text-base font-black text-yellow-400 font-mono">${item.cost}</span>
-                            <span class="text-[10px] font-bold text-yellow-500 font-mono">C</span>
-                        </div>
-                        <button class="btn ${canAfford ? 'btn-primary' : 'btn-secondary opacity-40 cursor-not-allowed'} py-1 px-3 text-xs" ${!canAfford ? 'disabled' : ''}>
-                            Kaufen
-                        </button>
+                        <!-- Middle Row: Compact Inline Stats -->
+                        ${statsHTML ? `<div class="flex flex-wrap gap-1.5 mt-2">${statsHTML}</div>` : ''}
                     </div>
                 </div>
-
-                <!-- Middle Row: Compact Inline Stats -->
-                ${statsHTML ? `<div class="flex flex-wrap gap-1.5 mt-2.5">${statsHTML}</div>` : ''}
 
                 <!-- Bottom Row: Special Effects & Sets -->
                 ${specialText}
@@ -161,5 +203,17 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
         }
 
         marketItemsEl.appendChild(card);
+
+        const previewEl = card.querySelector('[data-part-preview-placeholder]');
+        if (previewEl) {
+            partViewerManager.attach(marketItemsEl, previewEl, {
+                key: `market:${item.id}:${occurrence}`,
+                partId: item.id,
+                mode: 'hologramm',
+                partData: item,
+            });
+        }
     });
+
+    partViewerManager.endRender(marketItemsEl);
 }

@@ -4,6 +4,7 @@
 import { RARITY_CONFIG, TYPE_ICONS, SLOT_POSITIONS } from '../config/rarity.js';
 import { SET_BONUSES } from '../data/setBonuses.js';
 import { calculateRepairCost, calculateSellPrice, getActiveSetBonuses } from '../services/workshop.js';
+import { partViewerManager } from './partViewerManager.js';
 
 export function renderWorkshop(player, handlers = {}) {
     renderRobotSlots(player, handlers);
@@ -12,9 +13,21 @@ export function renderWorkshop(player, handlers = {}) {
     renderActiveSetBonuses(player);
 }
 
+export function unmountWorkshopPreviews() {
+    const slotsContainer = document.getElementById('robot-slots-visual');
+    if (slotsContainer) {
+        partViewerManager.unmountContainer(slotsContainer);
+    }
+    const inventoryItemsEl = document.getElementById('inventory-items');
+    if (inventoryItemsEl) {
+        partViewerManager.unmountContainer(inventoryItemsEl);
+    }
+}
+
 export function renderRobotSlots(player, handlers = {}) {
     const slotsContainer = document.getElementById('robot-slots-visual');
     if (!slotsContainer) return;
+    partViewerManager.beginRender(slotsContainer);
     slotsContainer.innerHTML = '';
 
     const silhouetteHTML = `
@@ -50,7 +63,9 @@ export function renderRobotSlots(player, handlers = {}) {
 
             slotEl.innerHTML = `
                 <div class="slot-circle slot-filled" style="border-color: ${rarityConf.hex}; box-shadow: 0 0 12px ${rarityConf.hex}50;">
-                    ${itemIcon}
+                    <div class="part-preview part-preview--slot" data-part-preview-placeholder title="${item.name}">
+                        <span class="part-preview-fallback">${itemIcon}</span>
+                    </div>
                 </div>
                 <span class="slot-name-label ${rarityConf.color}">${item.name}</span>
                 <div class="card p-1.5 mt-1 w-full text-xs text-left rounded-lg shadow border border-gray-700/60 bg-gray-900/90">
@@ -91,13 +106,28 @@ export function renderRobotSlots(player, handlers = {}) {
         }
 
         slotsContainer.appendChild(slotEl);
+
+        if (item) {
+            const previewEl = slotEl.querySelector('[data-part-preview-placeholder]');
+            if (previewEl) {
+                partViewerManager.attach(slotsContainer, previewEl, {
+                    key: `slot:${slotName}:${item.instanceId || item.id}`,
+                    partId: item.id,
+                    mode: 'fest',
+                    partData: item,
+                });
+            }
+        }
     });
+
+    partViewerManager.endRender(slotsContainer);
 }
 
 export function renderInventory(player, handlers = {}) {
     const inventoryItemsEl = document.getElementById('inventory-items');
     if (!inventoryItemsEl) return;
 
+    partViewerManager.beginRender(inventoryItemsEl);
     inventoryItemsEl.innerHTML = '';
     const inventory = player?.inventory || [];
     const tools = player?.tools || [];
@@ -109,16 +139,18 @@ export function renderInventory(player, handlers = {}) {
                 <p class="text-xs text-gray-600 mt-1">Besuche den Markt, um neue Module zu erwerben.</p>
             </div>
         `;
+        partViewerManager.endRender(inventoryItemsEl);
         return;
     }
 
-    inventory.forEach(item => {
+    inventory.forEach((item, index) => {
         const maxHP = item.stats?.hp;
         const currentHP = typeof item.currentHP === 'number' ? item.currentHP : (maxHP || 0);
         const hpPercentage = maxHP ? Math.max(0, (currentHP / maxHP) * 100) : 100;
         const repairCost = calculateRepairCost(item, tools);
         const sellPrice = calculateSellPrice(item, tools);
         const rarityConf = RARITY_CONFIG[item.rarity] || { name: 'Standard', color: 'text-gray-300', hex: '#D1D5DB' };
+        const itemIcon = (TYPE_ICONS[item.type] || '').replace('w-8 h-8', 'w-7 h-7').replace('text-gray-400', rarityConf.color);
 
         let specialText = '';
         if (item.special) {
@@ -151,9 +183,16 @@ export function renderInventory(player, handlers = {}) {
 
         card.innerHTML = `
             <div>
-                <span class="text-[9px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-white/5 ${rarityConf.color} border border-white/10 inline-block mb-1">${rarityConf.name}</span>
-                <h4 class="text-base font-bold text-white leading-tight">${item.name}</h4>
-                <div class="text-xs text-gray-400 font-mono mb-2">${item.type} // ${item.slot || 'Zubehör'}</div>
+                <div class="flex items-center gap-3 mb-2">
+                    <div class="part-preview part-preview--inventory flex-shrink-0" data-part-preview-placeholder title="${item.type}">
+                        <span class="part-preview-fallback">${itemIcon}</span>
+                    </div>
+                    <div class="min-w-0">
+                        <span class="text-[9px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-white/5 ${rarityConf.color} border border-white/10 inline-block mb-1">${rarityConf.name}</span>
+                        <h4 class="text-base font-bold text-white leading-tight truncate" title="${item.name}">${item.name}</h4>
+                        <div class="text-xs text-gray-400 font-mono">${item.type} // ${item.slot || 'Zubehör'}</div>
+                    </div>
+                </div>
                 
                 <div class="grid grid-cols-2 gap-1 mt-2">
                     ${statsHTML}
@@ -212,7 +251,19 @@ export function renderInventory(player, handlers = {}) {
         }
 
         inventoryItemsEl.appendChild(card);
+
+        const previewEl = card.querySelector('[data-part-preview-placeholder]');
+        if (previewEl) {
+            partViewerManager.attach(inventoryItemsEl, previewEl, {
+                key: `inv:${item.instanceId || `${item.id}:${index}`}`,
+                partId: item.id,
+                mode: 'fest',
+                partData: item,
+            });
+        }
     });
+
+    partViewerManager.endRender(inventoryItemsEl);
 }
 
 export function renderWorkshopTools(player) {
