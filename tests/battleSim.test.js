@@ -95,14 +95,130 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             expect(events).toEqual(ref.events);
         });
 
-        it('produces different outcomes for different seeds', () => {
+        it('produces different outcomes for different seeds including 0 vs 1', () => {
             const botA = makeStandardBot('a');
             const botB = makeStandardBot('b');
 
+            const run0 = runAiBattle(botA, botB, 0);
             const run1 = runAiBattle(botA, botB, 1);
             const run2 = runAiBattle(botA, botB, 2);
 
+            expect(run0.state.seed).toBe(0);
+            expect(run1.state.seed).toBe(1);
+            expect(run0.state.rng).not.toBe(run1.state.rng);
             expect(run1.state.rng).not.toBe(run2.state.rng);
+            expect(run0.events).not.toEqual(run1.events);
+        });
+
+        it('produces identical outcomes regardless of robot part key insertion order across 50 seeds', () => {
+            const botA = makeStandardBot('a');
+            const botB = makeStandardBot('b');
+            const reversedBotA = Object.fromEntries(Object.entries(botA).reverse());
+            const reversedBotB = Object.fromEntries(Object.entries(botB).reverse());
+
+            for (let seed = 1; seed <= 50; seed++) {
+                const normal = runAiBattle(botA, botB, seed);
+                const reversed = runAiBattle(reversedBotA, reversedBotB, seed);
+                expect(reversed.state).toEqual(normal.state);
+                expect(reversed.events).toEqual(normal.events);
+            }
+        });
+    });
+
+    describe('Seed & Robot Validation (Crash Early)', () => {
+        it.each([
+            ['NaN', NaN],
+            ['Infinity', Infinity],
+            ['-Infinity', -Infinity],
+            ['negative integer', -1],
+            ['non-integer float', 1.5],
+            ['uint32 overflow', 2 ** 32],
+            ['empty string', ''],
+            ['null', null],
+            ['object', {}],
+            ['array', []],
+            ['boolean', true],
+        ])('rejects invalid seed (%s)', (_label, badSeed) => {
+            expect(() => createBattle({
+                robotA: makeStandardBot('a'),
+                robotB: makeStandardBot('b'),
+                seed: badSeed,
+            })).toThrow();
+        });
+
+        it('accepts boundary valid seeds (0, 2^32-1, non-empty string)', () => {
+            const botA = makeStandardBot('a');
+            const botB = makeStandardBot('b');
+
+            expect(() => createBattle({ robotA: botA, robotB: botB, seed: 0 })).not.toThrow();
+            expect(() => createBattle({ robotA: botA, robotB: botB, seed: 0xFFFFFFFF })).not.toThrow();
+            expect(() => createBattle({ robotA: botA, robotB: botB, seed: 'seed-ä-€' })).not.toThrow();
+        });
+
+        it('rejects non-object robots and unknown extra slots', () => {
+            const validBot = makeStandardBot('a');
+
+            expect(() => createBattle({ robotA: 'abc', robotB: validBot, seed: 1 })).toThrow();
+            expect(() => createBattle({ robotA: null, robotB: validBot, seed: 1 })).toThrow();
+            expect(() => createBattle({ robotA: [], robotB: validBot, seed: 1 })).toThrow();
+
+            const extraSlotBot = {
+                ...makeStandardBot('a'),
+                'X-Arm': clonePart('wpn001', 'extra-wpn'),
+            };
+            expect(() => createBattle({ robotA: extraSlotBot, robotB: validBot, seed: 1 })).toThrow();
+        });
+
+        it('rejects parts that do not match their slot type', () => {
+            const validBot = makeStandardBot('b');
+
+            const armorInWeaponSlot = {
+                'L-Arm': clonePart('arm001', 'wrong-slot'),
+                'Rumpf': clonePart('arm001', 'a-rumpf'),
+            };
+            expect(() => createBattle({ robotA: armorInWeaponSlot, robotB: validBot, seed: 1 })).toThrow();
+
+            const weaponInTorsoSlot = {
+                'L-Arm': clonePart('wpn001', 'a-wpn'),
+                'Rumpf': clonePart('wpn001', 'wrong-torso'),
+            };
+            expect(() => createBattle({ robotA: weaponInTorsoSlot, robotB: validBot, seed: 1 })).toThrow();
+
+            const toolInEnergySlot = {
+                'L-Arm': clonePart('wpn001', 'a-wpn'),
+                'Energie': { ...clonePart('tool001', 'wrong-tool'), currentHP: 10 },
+            };
+            expect(() => createBattle({ robotA: toolInEnergySlot, robotB: validBot, seed: 1 })).toThrow();
+        });
+
+        it('rejects non-finite or negative stat/HP/special values while allowing upgraded finite values', () => {
+            const validBot = makeStandardBot('b');
+
+            const negDamage = makeStandardBot('a');
+            negDamage['L-Arm'].stats.damage = -10;
+            expect(() => createBattle({ robotA: negDamage, robotB: validBot, seed: 1 })).toThrow();
+
+            const infCooldown = makeStandardBot('a');
+            infCooldown['L-Arm'].stats.cooldown = Infinity;
+            expect(() => createBattle({ robotA: infCooldown, robotB: validBot, seed: 1 })).toThrow();
+
+            const nanHP = makeStandardBot('a');
+            nanHP['Rumpf'].currentHP = NaN;
+            expect(() => createBattle({ robotA: nanHP, robotB: validBot, seed: 1 })).toThrow();
+
+            const negHP = makeStandardBot('a');
+            negHP['Rumpf'].currentHP = -1;
+            expect(() => createBattle({ robotA: negHP, robotB: validBot, seed: 1 })).toThrow();
+
+            const negSpecial = makeStandardBot('a');
+            negSpecial['Rumpf'].special = { effect: 'damage_reflect', value: -0.1 };
+            expect(() => createBattle({ robotA: negSpecial, robotB: validBot, seed: 1 })).toThrow();
+
+            // Upgraded weapon with custom higher finite damage is allowed (not rebuilt from ALL_PARTS)
+            const upgraded = makeStandardBot('a');
+            upgraded['L-Arm'].stats.damage = 77;
+            const sim = createBattle({ robotA: upgraded, robotB: validBot, seed: 1 });
+            expect(sim.sides.a.parts['L-Arm'].stats.damage).toBe(77);
         });
     });
 
@@ -192,6 +308,93 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
 
             // Stepping after ended returns []
             expect(step(state, { b: [{ type: 'attack', slot: 'L-Arm' }] })).toEqual([]);
+        });
+
+        it('does not advance state.rng when one side sends only invalid or non-executable attacks', () => {
+            const botA = {
+                'L-Arm': clonePart('wpn005', 'a-laser'), // cost 8
+                'Rumpf': clonePart('arm004', 'a-rumpf'),
+            };
+            const botB = {
+                'L-Arm': clonePart('wpn005', 'b-laser'), // cost 8
+                'Rumpf': clonePart('arm004', 'b-rumpf'),
+            };
+
+            // Baseline: only side A attacks
+            const baseline = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            const baseEvents = step(baseline, { a: [{ type: 'attack', slot: 'L-Arm' }] });
+
+            // Case 1: side B sends bogus slots / non-weapon / malformed entries
+            const withBogus = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            const bogusEvents = step(withBogus, {
+                a: [{ type: 'attack', slot: 'L-Arm' }],
+                b: [
+                    { type: 'attack', slot: 'nope' },
+                    { type: 'attack', slot: '__proto__' },
+                    { type: 'attack', slot: 'Rumpf' },
+                    { type: 'attack', slot: 123 },
+                ],
+            });
+            expect(withBogus.rng).toBe(baseline.rng);
+            expect(bogusEvents).toEqual(baseEvents);
+
+            // Case 2: side B's weapon is on cooldown
+            const withCooldown = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            withCooldown.sides.b.lastAttackMs['L-Arm'] = 0;
+            step(withCooldown, {
+                a: [{ type: 'attack', slot: 'L-Arm' }],
+                b: [{ type: 'attack', slot: 'L-Arm' }],
+            });
+            expect(withCooldown.rng).toBe(baseline.rng);
+
+            // Case 3: side B lacks energy
+            const withNoEnergy = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            withNoEnergy.sides.b.currentEnergy = 0;
+            step(withNoEnergy, {
+                a: [{ type: 'attack', slot: 'L-Arm' }],
+                b: [{ type: 'attack', slot: 'L-Arm' }],
+            });
+            expect(withNoEnergy.rng).toBe(baseline.rng);
+
+            // Case 4: side B's weapon is destroyed
+            const withDeadWpn = createBattle({ robotA: botA, robotB: botB, seed: 7 });
+            withDeadWpn.sides.b.parts['L-Arm'].currentHP = 0;
+            step(withDeadWpn, {
+                a: [{ type: 'attack', slot: 'L-Arm' }],
+                b: [{ type: 'attack', slot: 'L-Arm' }],
+            });
+            expect(withDeadWpn.rng).toBe(baseline.rng);
+        });
+
+        it('allows at most one attack per slot and at most one dash per side in a single tick', () => {
+            const botA = {
+                'L-Arm': clonePart('wpn001', 'a-larm'),
+                'R-Arm': clonePart('wpn003', 'a-rarm'),
+                'Rumpf': clonePart('arm009', 'a-rumpf'),
+                'Beine': clonePart('leg001', 'a-beine'),
+                'Energie': clonePart('pwr004', 'a-pwr'),
+            };
+            const botB = {
+                'L-Arm': clonePart('wpn001', 'b-larm'),
+                'Rumpf': clonePart('arm009', 'b-rumpf'),
+            };
+
+            const state = createBattle({ robotA: botA, robotB: botB, seed: 19 });
+            // Duplicate L-Arm attacks and duplicate dashes in one tick
+            const events = step(state, {
+                a: [
+                    { type: 'dash' },
+                    { type: 'dash' },
+                    { type: 'attack', slot: 'L-Arm' },
+                    { type: 'attack', slot: 'L-Arm' },
+                    { type: 'attack', slot: 'R-Arm' },
+                    { type: 'attack', slot: 'R-Arm' },
+                ],
+            });
+
+            expect(events.filter(e => e.type === 'dash')).toHaveLength(1);
+            expect(events.filter(e => e.type === 'damage' && e.slot === 'L-Arm')).toHaveLength(1);
+            expect(events.filter(e => e.type === 'damage' && e.slot === 'R-Arm')).toHaveLength(1);
         });
     });
 
@@ -411,6 +614,36 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             expect(mapSimResultForSide({ winner: 'a', reason: 'tko' }, 'b')).toBe('loss_tko');
             expect(mapSimResultForSide({ winner: 'b', reason: 'destroyed' }, 'a')).toBe('loss');
             expect(mapSimResultForSide({ winner: null, reason: 'draw' }, 'a')).toBe('draw');
+        });
+
+        it('ends in a draw when both robots are destroyed in the same tick', () => {
+            const botA = {
+                'L-Arm': { instanceId: 'a-w', type: 'Waffe', slot: 'Arm', stats: { damage: 200, cooldown: 2000, hp: 50 }, currentHP: 50 },
+                'Rumpf': { instanceId: 'a-t', type: 'Panzerung', slot: 'Rumpf', stats: { hp: 100 }, currentHP: 1 },
+            };
+            const botB = {
+                'L-Arm': { instanceId: 'b-w', type: 'Waffe', slot: 'Arm', stats: { damage: 10, cooldown: 2000, hp: 50 }, currentHP: 0 },
+                'Rumpf': {
+                    instanceId: 'b-t',
+                    type: 'Panzerung',
+                    slot: 'Rumpf',
+                    stats: { hp: 100 },
+                    special: { effect: 'damage_reflect', value: 0.10 },
+                    currentHP: 10,
+                },
+            };
+
+            const sim = createBattle({ robotA: botA, robotB: botB, seed: 1 });
+            sim.sides.a.parts['L-Arm'].currentHP = 0;
+            sim.sides.a.parts['Rumpf'].currentHP = 0;
+            sim.sides.b.parts['Rumpf'].currentHP = 0;
+
+            const events = step(sim, {});
+            expect(sim.ended).toBe(true);
+            expect(sim.result).toEqual({ winner: null, reason: 'draw' });
+            expect(events).toContainEqual({ type: 'end', winner: null, reason: 'draw' });
+            expect(mapSimResultForSide(sim.result, 'a')).toBe('draw');
+            expect(mapSimResultForSide(sim.result, 'b')).toBe('draw');
         });
     });
 

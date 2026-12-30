@@ -10,20 +10,108 @@ export const TICK_MS = 50;
 export const DASH_ENERGY_COST = 8;
 export const DASH_COOLDOWN_MS = 5000;
 export const DASH_DURATION_MS = 1200;
+export const ROBOT_SLOTS = ['L-Arm', 'R-Arm', 'Rumpf', 'Beine', 'Energie'];
+
+const SLOT_RULES = {
+    'L-Arm': { expectedSlot: 'Arm', expectedType: 'Waffe' },
+    'R-Arm': { expectedSlot: 'Arm', expectedType: 'Waffe' },
+    'Rumpf': { expectedSlot: 'Rumpf', expectedType: 'Panzerung' },
+    'Beine': { expectedSlot: 'Beine', expectedType: 'Antrieb' },
+    'Energie': { expectedSlot: 'Energie', expectedType: 'Energie' },
+};
+
+function isPlainObject(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function assertNonNegativeFinite(value, label) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        throw new Error(`Invalid battle input: ${label} must be a finite non-negative number`);
+    }
+}
 
 function normalizeSeed(seed) {
-    if (typeof seed === 'number' && Number.isFinite(seed)) {
-        return (seed >>> 0) || 1;
+    if (typeof seed === 'number') {
+        if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
+            throw new Error('Invalid seed: number seed must be an integer between 0 and 2^32 - 1');
+        }
+        return seed >>> 0;
     }
-    if (typeof seed === 'string' && seed.length > 0) {
+    if (typeof seed === 'string') {
+        if (seed.length === 0) {
+            throw new Error('Invalid seed: string seed must not be empty');
+        }
         let h = 2166136261 >>> 0;
         for (let i = 0; i < seed.length; i++) {
             h ^= seed.charCodeAt(i);
             h = Math.imul(h, 16777619) >>> 0;
         }
-        return h || 1;
+        return h >>> 0;
     }
-    return 1;
+    throw new Error('Invalid seed: must be an integer in [0, 2^32 - 1] or a non-empty string');
+}
+
+function validateAndNormalizeParts(robot, sideLabel) {
+    if (!isPlainObject(robot)) {
+        throw new Error(`Invalid robot (${sideLabel}): expected a plain object`);
+    }
+
+    for (const key of Object.keys(robot)) {
+        if (!Object.prototype.hasOwnProperty.call(SLOT_RULES, key)) {
+            throw new Error(`Invalid robot (${sideLabel}): unknown slot "${key}"`);
+        }
+    }
+
+    const parts = {};
+    for (const slot of ROBOT_SLOTS) {
+        const raw = robot[slot];
+        if (raw === null || raw === undefined) {
+            parts[slot] = null;
+            continue;
+        }
+        if (!isPlainObject(raw)) {
+            throw new Error(`Invalid robot (${sideLabel}): part in slot "${slot}" must be an object or null`);
+        }
+
+        const { expectedSlot, expectedType } = SLOT_RULES[slot];
+        if (raw.slot !== undefined && raw.slot !== expectedSlot) {
+            throw new Error(`Invalid robot (${sideLabel}): part in "${slot}" has incompatible slot "${raw.slot}"`);
+        }
+        if (raw.type !== undefined && raw.type !== expectedType) {
+            throw new Error(`Invalid robot (${sideLabel}): part in "${slot}" has incompatible type "${raw.type}"`);
+        }
+
+        assertNonNegativeFinite(raw.currentHP, `${sideLabel}.${slot}.currentHP`);
+
+        if (!isPlainObject(raw.stats)) {
+            throw new Error(`Invalid robot (${sideLabel}): part in "${slot}" must have a stats object`);
+        }
+        for (const [statKey, statVal] of Object.entries(raw.stats)) {
+            assertNonNegativeFinite(statVal, `${sideLabel}.${slot}.stats.${statKey}`);
+        }
+
+        if (raw.cost !== undefined) {
+            assertNonNegativeFinite(raw.cost, `${sideLabel}.${slot}.cost`);
+        }
+
+        if (raw.special !== undefined && raw.special !== null) {
+            if (!isPlainObject(raw.special)) {
+                throw new Error(`Invalid robot (${sideLabel}): ${slot}.special must be an object`);
+            }
+            if (raw.special.value !== undefined) {
+                assertNonNegativeFinite(raw.special.value, `${sideLabel}.${slot}.special.value`);
+            }
+        }
+
+        parts[slot] = JSON.parse(JSON.stringify(raw));
+    }
+
+    return parts;
+}
+
+function getActiveEnergyCore(parts) {
+    const core = parts?.['Energie'];
+    return (core && core.currentHP > 0) ? core : null;
 }
 
 /**
@@ -46,8 +134,8 @@ function calculateEnergyRegen(parts) {
     }, BASE_ENERGY_REGEN);
 }
 
-function createSideState(robot) {
-    const parts = JSON.parse(JSON.stringify(robot || {}));
+function createSideState(robot, sideLabel) {
+    const parts = validateAndNormalizeParts(robot, sideLabel);
     const setBonuses = getActiveSetBonuses(parts);
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) -> senkt Waffen-Abklingzeit
@@ -72,15 +160,14 @@ function createSideState(robot) {
         }
     });
 
-    const energyCore = Object.values(parts).find(p => p?.slot === 'Energie');
-    const energyCoreActive = energyCore && (typeof energyCore.currentHP !== 'number' || energyCore.currentHP > 0);
-    const maxEnergy = BASE_ENERGY_MAX + (energyCoreActive ? (energyCore.stats?.maxEnergy || 0) : 0);
+    const activeEnergyCore = getActiveEnergyCore(parts);
+    const maxEnergy = BASE_ENERGY_MAX + (activeEnergyCore ? (activeEnergyCore.stats?.maxEnergy || 0) : 0);
     const energyRegen = calculateEnergyRegen(parts);
     let currentEnergy = maxEnergy;
 
-    // Initial Boost Effekte
+    // Initial Boost Effekte (nur aus intakten Teilen)
     const boostPart = Object.values(parts).find(
-        p => p?.special?.effect === 'initial_boost' && (typeof p.currentHP !== 'number' || p.currentHP > 0)
+        p => p && p.currentHP > 0 && p.special?.effect === 'initial_boost'
     );
     if (boostPart) {
         currentEnergy *= boostPart.special.value;
@@ -128,8 +215,8 @@ export function createBattle({ robotA, robotB, seed = 1 } = {}) {
         ended: false,
         result: null,
         sides: {
-            a: createSideState(robotA),
-            b: createSideState(robotB),
+            a: createSideState(robotA, 'robotA'),
+            b: createSideState(robotB, 'robotB'),
         },
     };
 }
@@ -218,14 +305,14 @@ export function getDashCooldownProgress(state, side) {
 
 function syncEnergyCaps(sideState) {
     const prevMaxEnergy = sideState.maxEnergy;
-    const energyCore = Object.values(sideState.parts).find(p => p?.slot === 'Energie');
-    const coreActive = Boolean(energyCore && energyCore.currentHP > 0);
-    const newMaxEnergy = BASE_ENERGY_MAX + (coreActive ? (energyCore.stats?.maxEnergy || 0) : 0);
+    const energyCore = sideState.parts?.['Energie'];
+    const activeCore = getActiveEnergyCore(sideState.parts);
+    const newMaxEnergy = BASE_ENERGY_MAX + (activeCore ? (activeCore.stats?.maxEnergy || 0) : 0);
 
     sideState.maxEnergy = newMaxEnergy;
     sideState.energyRegen = calculateEnergyRegen(sideState.parts);
 
-    if ((newMaxEnergy < prevMaxEnergy || (energyCore && !coreActive)) && sideState.currentEnergy > newMaxEnergy) {
+    if ((newMaxEnergy < prevMaxEnergy || (energyCore && !activeCore)) && sideState.currentEnergy > newMaxEnergy) {
         sideState.currentEnergy = newMaxEnergy;
     }
 }
@@ -529,9 +616,54 @@ export function mapSimResultForSide(result, side = 'a') {
     return won ? 'win' : 'loss';
 }
 
-function collectActions(list, type) {
+function hasDashAction(list) {
+    if (!Array.isArray(list)) return false;
+    for (let i = 0; i < list.length; i++) {
+        const action = list[i];
+        if (action && typeof action === 'object' && action.type === 'dash') {
+            return true;
+        }
+    }
+    return false;
+}
+
+function collectExecutableAttacks(state, side, list) {
     if (!Array.isArray(list)) return [];
-    return list.filter(action => action && typeof action === 'object' && action.type === type);
+    const attacker = state.sides[side];
+    const defender = state.sides[side === 'a' ? 'b' : 'a'];
+    const seenSlots = new Set();
+    const executable = [];
+    let availableEnergy = attacker.currentEnergy;
+
+    for (let i = 0; i < list.length; i++) {
+        const action = list[i];
+        if (!action || typeof action !== 'object' || action.type !== 'attack') continue;
+        const slot = action.slot;
+        if (typeof slot !== 'string' || seenSlots.has(slot)) continue;
+        if (!Object.prototype.hasOwnProperty.call(attacker.parts, slot)) continue;
+
+        const weapon = attacker.parts[slot];
+        if (!weapon || weapon.type !== 'Waffe' || !weapon.stats || typeof weapon.currentHP !== 'number' || weapon.currentHP <= 0) {
+            continue;
+        }
+
+        const effectiveCooldown = getEffectiveCooldown(weapon, attacker, defender);
+        const lastAttack = attacker.lastAttackMs[slot];
+        if (lastAttack !== null && lastAttack !== undefined && (state.timeMs - lastAttack) < effectiveCooldown) {
+            continue;
+        }
+
+        const energyCost = weapon.stats.energyCost || 0;
+        if (availableEnergy < energyCost) {
+            continue;
+        }
+
+        seenSlots.add(slot);
+        availableEnergy -= energyCost;
+        executable.push({ type: 'attack', slot });
+    }
+
+    return executable;
 }
 
 /**
@@ -540,9 +672,10 @@ function collectActions(list, type) {
  * Resolution order per tick (documented & symmetric):
  * 1. Advance tick counter & simulation time (timeMs = tick * tickMs).
  * 2. Apply passive tick effects (energy regen, shield_recharge, self_repair) to sides 'a' and 'b'.
- * 3. Process all 'dash' inputs for 'a' and 'b' (simultaneous dashes protect against attacks in the same tick).
- * 4. Process all 'attack' inputs:
- *    - When both sides attack in the same tick, the starting side is chosen via deterministic PRNG
+ * 3. Process at most one 'dash' input per side for 'a' and 'b' (simultaneous dashes protect against attacks in the same tick).
+ * 4. Filter 'attack' inputs to executable actions (valid slot, intact weapon, ready cooldown, sufficient energy;
+ *    at most one action per slot per side per tick) so invalid inputs never consume RNG:
+ *    - When both sides have executable attacks in the same tick, the starting side is chosen via deterministic PRNG
  *      (nextRandom(state) < 0.5 ? ['a', 'b'] : ['b', 'a']) and attacks are interleaved round-robin
  *      so neither side has a structural first-mover advantage.
  *    - Invalid inputs (cooldown, energy, destroyed part, unknown slot/type) are silently ignored.
@@ -569,17 +702,17 @@ export function step(state, inputs = {}) {
     const rawA = inputs?.a;
     const rawB = inputs?.b;
 
-    // 2. Dashes resolve before attacks (independent per side)
-    for (const _dash of collectActions(rawA, 'dash')) {
+    // 2. Dashes resolve before attacks (at most one per side per tick)
+    if (hasDashAction(rawA)) {
         processDash(state, 'a', events);
     }
-    for (const _dash of collectActions(rawB, 'dash')) {
+    if (hasDashAction(rawB)) {
         processDash(state, 'b', events);
     }
 
-    // 3. Attacks: fair deterministic order when both sides attack in the same tick
-    const attacksA = collectActions(rawA, 'attack');
-    const attacksB = collectActions(rawB, 'attack');
+    // 3. Attacks: filter to executable actions first so invalid inputs never touch RNG
+    const attacksA = collectExecutableAttacks(state, 'a', rawA);
+    const attacksB = collectExecutableAttacks(state, 'b', rawB);
 
     if (attacksA.length > 0 && attacksB.length > 0) {
         const order = nextRandom(state) < 0.5 ? ['a', 'b'] : ['b', 'a'];

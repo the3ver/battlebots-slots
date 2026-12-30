@@ -11,7 +11,12 @@ export const CHANGELOG_HISTORY = [
             {
                 icon: '⚙️',
                 title: "Gleiche Regeln, neuer Unterbau",
-                description: "Der Kampf läuft jetzt als reine, deterministische Simulation ohne Browser-Abhängigkeiten — identische Spielregeln, bereit für Balancing und Online-Kämpfe."
+                description: "Der Kampf läuft jetzt als reine, deterministische Simulation ohne Browser-Abhängigkeiten — bereit für Balancing und Online-Kämpfe."
+            },
+            {
+                icon: '⏸️',
+                title: "Faire Pausen & Gleichstand",
+                description: "Bei verdecktem Browser-Tab pausiert der Kampf statt unbegrenzt vorzulaufen, und werden beide Bots im selben Tick zerstört, endet der Kampf als Unentschieden."
             }
         ]
     },
