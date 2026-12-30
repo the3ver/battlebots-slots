@@ -25,6 +25,6 @@ export async function startServer() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-    const { server } = await startServer();
-    console.log(`listening on port ${server.address().port}`);
+    const { origin } = await startServer();
+    console.log(`listening on ${origin}`);
 }
