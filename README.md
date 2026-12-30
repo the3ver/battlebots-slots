@@ -1,4 +1,4 @@
-# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.2
+# 🤖 Battlebots mit Slots (`battlebots-slots`) - v1.3.3
 
 [![Live Demo](https://img.shields.io/badge/Play%20Live-GitHub%20Pages-brightgreen?style=for-the-badge&logo=github)](https://the3ver.github.io/battlebots-slots/)
 
@@ -116,9 +116,13 @@ git push -u origin main
 ```
 
 ### 🌍 Kostenloses Hosting via GitHub Pages
+Zuerst den Branch `live` anlegen: `git push origin main:live`. Dann:
+
 1. Navigiere im GitHub-Repository zu **Settings > Pages**.
-2. Wähle als Source `Deploy from a branch` und Branch `main` / `root`.
+2. Wähle als Source `Deploy from a branch` und Branch `live` / `root`.
 3. Klicke auf **Save**. Nach wenigen Augenblicken ist dein Spiel weltweit unter **[https://the3ver.github.io/battlebots-slots/](https://the3ver.github.io/battlebots-slots/)** spielbar!
+
+Veröffentlicht wird danach nur, was per Pull Request von `main` nach `live` gelangt.
 
 
 ---

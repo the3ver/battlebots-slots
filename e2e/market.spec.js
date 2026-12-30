@@ -6,7 +6,7 @@ test.describe('Market View & Purchasing Flow', () => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
+            localStorage.setItem('roboArena_lastSeenVersion', '1.3.3');
         });
 
         await page.reload();
