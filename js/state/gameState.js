@@ -20,22 +20,11 @@ export function createInitialPlayer() {
 export function createInitialBattleState() {
     return {
         active: false,
-        playerCooldowns: {},
-        opponentCooldowns: {},
-        lastPlayerAttack: {},
-        lastOpponentAttack: {},
-        playerTotalHP: 0,
-        playerStartHP: 0,
-        playerBattleParts: {},
-        opponentBattleParts: {},
-        playerFlags: { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} },
-        opponentFlags: { lastStandUsed: false, setReviveUsed: false, dashUntil: 0, setBonuses: {} },
-        playerCurrentEnergy: 0,
-        playerMaxEnergy: 0,
-        playerEnergyRegen: 0,
-        opponentCurrentEnergy: 0,
-        opponentMaxEnergy: 0,
-        opponentEnergyRegen: 0,
+        inCountdown: false,
+        sim: null,
+        pendingInputs: { a: [], b: [] },
+        aiStartDelays: {},
+        accumulatorMs: 0,
         lastFrameTime: 0,
     };
 }

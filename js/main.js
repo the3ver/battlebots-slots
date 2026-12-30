@@ -11,15 +11,15 @@ import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
     generateOpponent,
-    setupBattleState,
-    initOpponentAttackTimers,
-    performDash,
-    handleAttack,
-    updateCombatTick,
-    checkEndCondition,
     calculateBattleRewards,
-    getEffectiveCooldown
 } from './services/battleEngine.js';
+import {
+    TICK_MS,
+    createBattle,
+    step,
+    chooseInputs,
+    mapSimResultForSide,
+} from './services/battleSim.js';
 
 import { showToast } from './ui/toast.js';
 import { renderMarket } from './ui/renderMarket.js';
@@ -259,6 +259,23 @@ export function runArenaCountdown(onComplete) {
     nextStep();
 }
 
+const MAX_FRAME_DELTA_MS = 250;
+
+function createBattleSeed() {
+    return ((Date.now() ^ Math.floor(Math.random() * 0xFFFFFFFF)) >>> 0) || 1;
+}
+
+function initAiStartDelays(sim, rng = Math.random) {
+    const delays = {};
+    Object.entries(sim?.sides?.b?.parts || {}).forEach(([slot, item]) => {
+        if (item && item.type === 'Waffe') {
+            const cooldown = item.stats?.cooldown || 2000;
+            delays[slot] = Math.round(cooldown * rng());
+        }
+    });
+    return delays;
+}
+
 export function startBattle() {
     const hasParts = Object.values(gameState.player.robot).some(p => p !== null);
     if (!hasParts) {
@@ -268,9 +285,20 @@ export function startBattle() {
     }
 
     gameState.opponent = generateOpponent(gameState.player.robot, ALL_PARTS);
-    gameState.battleState = setupBattleState(gameState.player.robot, gameState.opponent);
-    gameState.battleState.active = false;
-    gameState.battleState.inCountdown = true;
+    const sim = createBattle({
+        robotA: gameState.player.robot,
+        robotB: gameState.opponent,
+        seed: createBattleSeed(),
+    });
+    gameState.battleState = {
+        active: false,
+        inCountdown: true,
+        sim,
+        pendingInputs: { a: [], b: [] },
+        aiStartDelays: {},
+        accumulatorMs: 0,
+        lastFrameTime: 0,
+    };
 
     updateNavState();
     renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
@@ -280,7 +308,8 @@ export function startBattle() {
         gameState.battleState.inCountdown = false;
         gameState.battleState.active = true;
         gameState.battleState.lastFrameTime = battleStartTime;
-        initOpponentAttackTimers(gameState.battleState, battleStartTime);
+        gameState.battleState.accumulatorMs = 0;
+        gameState.battleState.aiStartDelays = initAiStartDelays(gameState.battleState.sim);
         updateNavState();
         requestAnimationFrame(gameLoop);
     });
@@ -302,136 +331,48 @@ function applyBattleEventsToUI(events) {
     });
 }
 
-function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState, defenderEnergyState, combatContext = {}) {
-    const result = handleAttack(
-        attackerParts,
-        defenderParts,
-        weaponSlot,
-        attackerEnergyState,
-        defenderEnergyState,
-        Math.random,
-        performance.now(),
-        combatContext
-    );
-    if (result.success && result.events) {
-        applyBattleEventsToUI(result.events);
-    }
-    return result;
-}
-
 export function playerAttack(slot) {
     const bs = gameState.battleState;
-    const weapon = bs.playerBattleParts[slot];
-    const energyCost = weapon?.stats?.energyCost || 0;
-    const effectiveCooldown = getEffectiveCooldown(weapon, bs.playerBattleParts, bs.opponentBattleParts, bs.playerFlags);
-    const lastAttack = bs.lastPlayerAttack[slot] || 0;
-    const elapsed = lastAttack === 0 ? effectiveCooldown : (performance.now() - lastAttack);
-
-    if (!weapon || elapsed < effectiveCooldown || bs.playerCurrentEnergy < energyCost || !bs.active) {
-        return;
-    }
-
-    bs.playerCurrentEnergy -= energyCost;
-    const attackerEnergy = { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy };
-    const defenderEnergy = { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy };
-    executeAttack(
-        bs.playerBattleParts,
-        bs.opponentBattleParts,
-        slot,
-        attackerEnergy,
-        defenderEnergy,
-        {
-            attackerFlags: bs.playerFlags,
-            defenderFlags: bs.opponentFlags,
-            defenderAttackTimers: bs.lastOpponentAttack,
-        }
-    );
-    bs.playerCurrentEnergy = attackerEnergy.currentEnergy;
-    bs.opponentCurrentEnergy = defenderEnergy.currentEnergy;
-    bs.lastPlayerAttack[slot] = performance.now();
+    if (!bs?.active || !bs.sim) return;
+    bs.pendingInputs.a.push({ type: 'attack', slot });
 }
 
 export function playerDash() {
     const bs = gameState.battleState;
-    if (!bs.active) return;
-
-    const result = performDash(bs, true, 8, 5000, 1200, performance.now());
-    if (result.success && result.legs) {
-        showDamagePopup(result.legs.instanceId, 0, 'DASH! 💨');
-    }
-}
-
-export function opponentAttack(slot) {
-    const bs = gameState.battleState;
-    const weapon = bs.opponentBattleParts[slot];
-    if (!weapon || !bs.active) return;
-
-    const energyCost = weapon.stats?.energyCost || 0;
-    bs.opponentCurrentEnergy -= energyCost;
-
-    const attackerEnergy = { currentEnergy: bs.opponentCurrentEnergy, maxEnergy: bs.opponentMaxEnergy };
-    const defenderEnergy = { currentEnergy: bs.playerCurrentEnergy, maxEnergy: bs.playerMaxEnergy };
-    executeAttack(
-        bs.opponentBattleParts,
-        bs.playerBattleParts,
-        slot,
-        attackerEnergy,
-        defenderEnergy,
-        {
-            attackerFlags: bs.opponentFlags,
-            defenderFlags: bs.playerFlags,
-            defenderAttackTimers: bs.lastPlayerAttack,
-        }
-    );
-    bs.opponentCurrentEnergy = attackerEnergy.currentEnergy;
-    bs.playerCurrentEnergy = defenderEnergy.currentEnergy;
+    if (!bs?.active || !bs.sim) return;
+    bs.pendingInputs.a.push({ type: 'dash' });
 }
 
 export function gameLoop(timestamp) {
     const bs = gameState.battleState;
-    if (!bs.active) return;
+    if (!bs?.active || !bs.sim) return;
 
-    const deltaTime = (timestamp - (bs.lastFrameTime || timestamp)) / 1000;
+    const rawDelta = bs.lastFrameTime ? (timestamp - bs.lastFrameTime) : TICK_MS;
+    const clampedDelta = Math.max(0, Math.min(rawDelta, MAX_FRAME_DELTA_MS));
     bs.lastFrameTime = timestamp;
+    bs.accumulatorMs += clampedDelta;
 
-    updateCombatTick(bs, deltaTime);
-    updateEnergyBars(bs);
+    while (bs.accumulatorMs >= bs.sim.tickMs && bs.active) {
+        bs.accumulatorMs -= bs.sim.tickMs;
+        const aInputs = bs.pendingInputs.a.splice(0);
+        const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays });
+        const events = step(bs.sim, { a: aInputs, b: bInputs });
+        applyBattleEventsToUI(events);
+
+        if (bs.sim.ended) {
+            endBattle(mapSimResultForSide(bs.sim.result, 'a'));
+            return;
+        }
+    }
+
+    updateEnergyBars(bs.sim);
 
     // Update HP/Status overlays of parts
-    Object.values(bs.playerBattleParts || {}).forEach(updatePartUI);
-    Object.values(bs.opponentBattleParts || {}).forEach(updatePartUI);
+    Object.values(bs.sim.sides.a.parts || {}).forEach(updatePartUI);
+    Object.values(bs.sim.sides.b.parts || {}).forEach(updatePartUI);
 
     // Update Cooldowns & Buttons
-    updateCooldownsAndButtons(bs, timestamp);
-
-    // Gegnerische Angriffe ausführen
-    Object.entries(bs.opponentBattleParts || {}).forEach(([slot, item]) => {
-        if (item && item.type === 'Waffe' && item.currentHP > 0 && item.stats) {
-            const cooldown = getEffectiveCooldown(item, bs.opponentBattleParts, bs.playerBattleParts, bs.opponentFlags);
-            const elapsed = timestamp - (bs.lastOpponentAttack[slot] ?? 0);
-            const energyCost = item.stats.energyCost || 0;
-
-            if (elapsed >= cooldown && bs.opponentCurrentEnergy >= energyCost) {
-                opponentAttack(slot);
-                bs.lastOpponentAttack[slot] = timestamp;
-            }
-        }
-    });
-
-
-    const playerCanAttack = Object.values(bs.playerBattleParts || {}).some(p => p?.type === 'Waffe' && p.currentHP > 0);
-    const opponentCanAttack = Object.values(bs.opponentBattleParts || {}).some(p => p?.type === 'Waffe' && p.currentHP > 0);
-
-    if (!playerCanAttack && !opponentCanAttack && bs.active) {
-        endBattle('draw');
-        return;
-    }
-
-    const endResult = checkEndCondition(bs.playerBattleParts, bs.opponentBattleParts);
-    if (endResult) {
-        endBattle(endResult);
-        return;
-    }
+    updateCooldownsAndButtons(bs.sim);
 
     requestAnimationFrame(gameLoop);
 }
@@ -440,6 +381,7 @@ export function endBattle(result) {
     const bs = gameState.battleState;
     bs.active = false;
     bs.inCountdown = false;
+    bs.pendingInputs = { a: [], b: [] };
 
     if (countdownTimerId) {
         clearTimeout(countdownTimerId);
@@ -449,15 +391,17 @@ export function endBattle(result) {
     if (overlay) overlay.classList.add('hidden');
 
     // HP-Stand auf Spieler-Roboter übertragen
+    const simPartsA = bs.sim?.sides?.a?.parts || {};
     Object.keys(gameState.player.robot).forEach(slot => {
         if (gameState.player.robot[slot]) {
-            const finalPart = bs.playerBattleParts[slot];
+            const finalPart = simPartsA[slot];
             gameState.player.robot[slot].currentHP = finalPart ? finalPart.currentHP : 0;
         }
     });
 
     const playerCurrentHP = Object.values(gameState.player.robot).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
-    const rewards = calculateBattleRewards(result, gameState.opponent, bs.playerStartHP, playerCurrentHP);
+    const playerStartHP = bs.sim?.sides?.a?.startHP ?? playerCurrentHP;
+    const rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP);
 
     if (battleResultTitle) {
         if (result === 'win' || result === 'win_tko') {
