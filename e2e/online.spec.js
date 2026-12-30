@@ -44,13 +44,14 @@ function createPlaywrightTransportHub() {
             }, 10);
         });
 
-        await page.exposeFunction('__bbsHubSend', async (roomCode, packet) => {
+        await page.exposeFunction('__bbsHubSend', async (roomCode, packet, targetPeerId = null) => {
             const sender = peers.get(peerId);
             if (!sender || sender.detached) return;
             const room = rooms.get(roomCode);
             if (!room) return;
             for (const otherId of room) {
                 if (otherId === peerId) continue;
+                if (targetPeerId !== null && targetPeerId !== undefined && otherId !== targetPeerId) continue;
                 const other = peers.get(otherId);
                 if (other && !other.detached) {
                     await deliver(other.page, 'message', packet, peerId);
@@ -87,8 +88,8 @@ function createPlaywrightTransportHub() {
                     callbacks.onInfo?.('Test-Transport');
                     await window.__bbsHubConnect(roomCode);
                     return {
-                        send(packet) {
-                            window.__bbsHubSend(roomCode, packet);
+                        send(packet, targetPeerId) {
+                            window.__bbsHubSend(roomCode, packet, targetPeerId ?? null);
                         },
                         leave() {
                             activeCallbacks = null;
@@ -206,7 +207,7 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             // Host erstellt Raum
             await hostPage.click('#online-create-btn');
             const roomCode = (await hostPage.locator('#online-room-code').textContent()).trim();
-            expect(roomCode).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/);
+            expect(roomCode).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
 
             // Gast tritt bei
             await guestPage.fill('#online-code-input', roomCode);
@@ -264,14 +265,14 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
 
             // 1. Falsche Protokollversion
             await hostPage.click('#online-create-btn');
-            await expect(hostPage.locator('#online-room-code')).not.toHaveText('-----');
+            await expect(hostPage.locator('#online-room-code')).not.toHaveText('------');
             await hub.injectPacket('host', { type: 'hello', v: 999 });
             await expect(hostPage.locator('#online-status')).toContainText('Unterschiedliche Protokollversion');
             await expect(hostPage.locator('#online-lobby-controls')).toBeVisible();
 
             // 2. Manipulierte Bot-Daten (falsches Teil / HTML-Injection-Versuch)
             await hostPage.click('#online-create-btn');
-            await expect(hostPage.locator('#online-room-code')).not.toHaveText('-----');
+            await expect(hostPage.locator('#online-room-code')).not.toHaveText('------');
             await hub.injectPacket('host', { type: 'hello', v: 1 });
             await hub.injectPacket('host', {
                 type: 'bot',
@@ -287,6 +288,49 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             expect(xssTriggered).toBe(false);
         } finally {
             await ctxHost.close();
+        }
+    });
+
+    test('B2 & B3: rejects third browser with Raum voll and leaves room when navigating away', async ({ browser }) => {
+        const hub = createPlaywrightTransportHub();
+        const ctxHost = await browser.newContext();
+        const ctxGuest = await browser.newContext();
+        const ctxThird = await browser.newContext();
+
+        try {
+            const hostPage = await hub.attachContext(ctxHost, 'host');
+            const guestPage = await hub.attachContext(ctxGuest, 'guest');
+            const thirdPage = await hub.attachContext(ctxThird, 'third');
+
+            await seedSaveAndOpenOnline(hostPage, HOST_ROBOT);
+            await seedSaveAndOpenOnline(guestPage, GUEST_ROBOT);
+            await seedSaveAndOpenOnline(thirdPage, HOST_ROBOT);
+
+            await hostPage.click('#online-create-btn');
+            const roomCode = (await hostPage.locator('#online-room-code').textContent()).trim();
+
+            await guestPage.fill('#online-code-input', roomCode);
+            await guestPage.click('#online-join-btn');
+            await expect(hostPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
+            await expect(guestPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
+
+            // Dritter Browser tritt demselben Raum bei -> Raum voll
+            await thirdPage.fill('#online-code-input', roomCode);
+            await thirdPage.click('#online-join-btn');
+            await expect(thirdPage.locator('#online-status')).toContainText('Raum voll');
+
+            // Host und Gast bleiben ungestört verbunden
+            await expect(hostPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
+            await expect(guestPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
+
+            // B3: Wechsel von Online zum Markt beendet die Sitzung und sendet leave
+            await guestPage.click('#nav-market');
+            await expect(guestPage.locator('#market-view')).toHaveClass(/active-view/);
+            await expect(hostPage.locator('#online-status')).toContainText('Gegner hat den Raum verlassen');
+        } finally {
+            await ctxHost.close();
+            await ctxGuest.close();
+            await ctxThird.close();
         }
     });
 });

@@ -49,6 +49,7 @@ const navButtons = {
     online: document.getElementById('nav-online'),
 };
 let onlineModulePromise = null;
+let onlineModule = null;
 
 function isOnlineFeatureEnabled() {
     if (typeof window === 'undefined') return false;
@@ -57,7 +58,10 @@ function isOnlineFeatureEnabled() {
 
 function loadOnlineModule() {
     if (!onlineModulePromise) {
-        onlineModulePromise = import('./ui/renderOnline.js');
+        onlineModulePromise = import('./ui/renderOnline.js').then((mod) => {
+            onlineModule = mod;
+            return mod;
+        });
     }
     return onlineModulePromise;
 }
@@ -104,6 +108,18 @@ export function navigateTo(viewName) {
     if ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena') {
         showToast("Gefecht läuft! Beende den Kampf oder nutze den Notausstieg.");
         return;
+    }
+
+    if (gameState.currentView === 'online' && viewName !== 'online') {
+        if (onlineModule) {
+            onlineModule.leaveOnlineIfActive();
+        } else if (onlineModulePromise) {
+            onlineModulePromise.then((mod) => {
+                if (gameState.currentView !== 'online') {
+                    mod.leaveOnlineIfActive();
+                }
+            });
+        }
     }
 
     gameState.currentView = viewName;

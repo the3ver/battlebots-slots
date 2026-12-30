@@ -1,5 +1,9 @@
 Package: @trystero-p2p/torrent@0.27.0
-Source: https://github.com/dmotz/trystero (bundled ESM via https://esm.sh/@trystero-p2p/torrent@0.27.0/es2022/torrent.bundle.mjs)
+Source: https://github.com/dmotz/trystero
+Bundle-URL: https://esm.sh/@trystero-p2p/torrent@0.27.0/es2022/torrent.bundle.mjs
+File: js/net/vendor/trystero-torrent.esm.js
+SHA-256: 1bbb134d387753fa17cec1c2a052e4b6860d3e216385c81dd9b53eea86a4c5a9
+Build-Command: curl -fsSL https://esm.sh/@trystero-p2p/torrent@0.27.0/es2022/torrent.bundle.mjs | sed '/^\/\/# sourceMappingURL=/d' > js/net/vendor/trystero-torrent.esm.js
 License: MIT
 
 Copyright (c) 2021 Dan Motzenbecker

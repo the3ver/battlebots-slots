@@ -8,13 +8,14 @@
 import { RARITY_CONFIG } from '../config/rarity.js';
 import { getRobotPower } from '../services/battleEngine.js';
 import { ROBOT_SLOTS, createLocalOnlineBotCopy } from '../net/botPayload.js';
-import { createOnlineSession } from '../net/onlineSession.js';
+import { createOnlineSession, loadStoredOnlineSession } from '../net/onlineSession.js';
+import { resolveInjectedTestTransport } from '../net/testTransport.js';
 import { showToast } from './toast.js';
 
 let session = null;
 let unsubscribe = null;
 let currentGetPlayer = null;
-let initialized = false;
+let skeletonBuilt = false;
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -182,7 +183,7 @@ function buildViewSkeleton(root) {
     codeInput.maxLength = 8;
     codeInput.autocomplete = 'off';
     codeInput.spellcheck = false;
-    codeInput.placeholder = 'RAUMCODE (5 ZEICHEN)';
+    codeInput.placeholder = 'RAUMCODE (6 ZEICHEN)';
     codeInput.setAttribute('aria-label', 'Raumcode eingeben');
     codeInput.className = 'online-code-input flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs font-mono uppercase tracking-widest text-white focus:outline-none focus:border-cyan-400';
 
@@ -200,7 +201,7 @@ function buildViewSkeleton(root) {
 
     const codeGroup = el('div', 'flex flex-wrap items-center gap-2');
     codeGroup.appendChild(el('span', 'text-xs text-gray-400 font-mono', 'Raumcode:'));
-    const codeDisplay = el('span', 'text-base md:text-lg font-black font-mono tracking-widest text-cyan-400 bg-gray-900 px-3 py-1 rounded-lg border border-cyan-500/40', '-----');
+    const codeDisplay = el('span', 'text-base md:text-lg font-black font-mono tracking-widest text-cyan-400 bg-gray-900 px-3 py-1 rounded-lg border border-cyan-500/40', '------');
     codeDisplay.id = 'online-room-code';
     codeGroup.appendChild(codeDisplay);
 
@@ -278,7 +279,7 @@ function updateUI(state) {
 
     if (lobbyControls) lobbyControls.classList.toggle('hidden', isRoomOpen);
     if (activeControls) activeControls.classList.toggle('hidden', !isRoomOpen);
-    if (codeDisplay) codeDisplay.textContent = state.roomCode || '-----';
+    if (codeDisplay) codeDisplay.textContent = state.roomCode || '------';
     if (turnBadge) turnBadge.textContent = state.turnStatus ? `Transport: ${state.turnStatus}` : '';
 
     if (statusBox) {
@@ -332,26 +333,38 @@ export function renderOnline(getPlayer) {
     const root = document.getElementById('online-view');
     if (!root) return;
 
-    if (!initialized) {
+    if (!skeletonBuilt) {
         buildViewSkeleton(root);
-        const testTransport = typeof window !== 'undefined' && window.__BBS_ONLINE_TRANSPORT__
-            ? window.__BBS_ONLINE_TRANSPORT__
-            : null;
+        skeletonBuilt = true;
+    }
+
+    if (!session) {
+        const testTransport = resolveInjectedTestTransport();
         session = createOnlineSession({
             transport: testTransport,
             getLocalRobot: () => (typeof currentGetPlayer === 'function' ? currentGetPlayer()?.robot : null),
         });
         unsubscribe = session.onChange(updateUI);
-        initialized = true;
+
+        const stored = loadStoredOnlineSession();
+        const codeInput = document.getElementById('online-code-input');
+        if (stored && codeInput && !codeInput.value) {
+            codeInput.value = stored.roomCode;
+        }
     }
 
     updateUI(session.getState());
 }
 
 export function leaveOnlineIfActive() {
-    if (session && session.getState().status !== 'idle') {
+    if (session) {
         session.leave();
     }
+    if (unsubscribe) {
+        unsubscribe();
+        unsubscribe = null;
+    }
+    session = null;
 }
 
 export function getOnlineSession() {

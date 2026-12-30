@@ -20,30 +20,45 @@ async function loadTrysteroJoinRoom(importer) {
     return cachedJoinRoom;
 }
 
+function extractPeerId(info) {
+    if (typeof info === 'string') return info;
+    if (info && typeof info === 'object' && typeof info.peerId === 'string') {
+        return info.peerId;
+    }
+    return null;
+}
+
 function bindAction(room, actionName, onReceive) {
     const action = room.makeAction(actionName);
     if (Array.isArray(action)) {
         const [send, listen] = action;
         if (typeof listen === 'function') {
-            listen((data, peerId) => onReceive(data, peerId));
+            listen((data, peerId) => onReceive(data, extractPeerId(peerId)));
         }
-        return send;
+        return (data, targetPeerId) => {
+            return targetPeerId !== undefined && targetPeerId !== null
+                ? send(data, targetPeerId)
+                : send(data);
+        };
     }
     if (action && typeof action === 'object') {
+        const handler = (data, meta) => {
+            onReceive(data, extractPeerId(meta));
+        };
         if (typeof action.onMessage === 'function') {
-            action.onMessage((data, meta) => {
-                const peerId = meta && typeof meta === 'object' ? meta.peerId : meta;
-                onReceive(data, peerId);
-            });
+            action.onMessage(handler);
         } else {
-            action.onMessage = (data, meta) => {
-                const peerId = meta && typeof meta === 'object' ? meta.peerId : meta;
-                onReceive(data, peerId);
-            };
+            action.onMessage = handler;
         }
-        return (data) => {
+        return (data, targetPeerId) => {
             if (typeof action.send === 'function') {
-                return action.send(data);
+                const res = targetPeerId !== undefined && targetPeerId !== null
+                    ? action.send(data, { target: targetPeerId })
+                    : action.send(data);
+                if (res && typeof res.catch === 'function') {
+                    res.catch(() => {});
+                }
+                return res;
             }
         };
     }
@@ -73,19 +88,25 @@ export function createTrysteroTransport({
             });
 
             if (typeof room.onPeerJoin === 'function') {
-                room.onPeerJoin((peerId) => {
-                    if (callbacks.onPeerJoin) callbacks.onPeerJoin(peerId);
+                room.onPeerJoin((info) => {
+                    const peerId = extractPeerId(info);
+                    if (peerId && callbacks.onPeerJoin) callbacks.onPeerJoin(peerId);
                 });
             }
             if (typeof room.onPeerLeave === 'function') {
-                room.onPeerLeave((peerId) => {
-                    if (callbacks.onPeerLeave) callbacks.onPeerLeave(peerId);
+                room.onPeerLeave((info) => {
+                    const peerId = extractPeerId(info);
+                    if (peerId && callbacks.onPeerLeave) callbacks.onPeerLeave(peerId);
                 });
             }
 
             return {
-                send(packet) {
-                    sendMsg(packet);
+                send(packet, targetPeerId) {
+                    if (targetPeerId !== undefined && targetPeerId !== null) {
+                        sendMsg(packet, targetPeerId);
+                    } else {
+                        sendMsg(packet);
+                    }
                 },
                 leave() {
                     try {
