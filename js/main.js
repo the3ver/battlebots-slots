@@ -30,7 +30,8 @@ import {
     updateEnergyBars,
     updatePartUI,
     updateCooldownsAndButtons,
-    showDamagePopup
+    applyArenaEvents,
+    unmountArena,
 } from './ui/renderArena.js';
 
 
@@ -126,6 +127,7 @@ export function navigateTo(viewName) {
 
     if (viewName !== 'market') unmountMarketPreviews();
     if (viewName !== 'workshop') unmountWorkshopPreviews();
+    if (viewName !== 'arena') unmountArena();
 
     Object.values(views).forEach(v => v?.classList.remove('active-view'));
     if (views[viewName]) {
@@ -362,19 +364,12 @@ export function startBattle() {
     });
 }
 
-function applyBattleEventsToUI(events) {
-    if (!events || events.length === 0) return;
-    events.forEach(evt => {
-        if (evt.type === 'damage') {
-            showDamagePopup(evt.targetInstanceId, evt.damage);
-        } else if (evt.type === 'reflect') {
-            showDamagePopup(evt.targetInstanceId, evt.damage);
-        } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand' || evt.type === 'dash') {
-            showDamagePopup(evt.targetInstanceId, 0, evt.text);
-        } else if (evt.type === 'revive') {
-            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+function applyBattleEventsToUI(events, sim) {
+    applyArenaEvents(events, sim, {
+        ownSide: 'a',
+        onRevive: () => {
             showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
-        }
+        },
     });
 }
 
@@ -404,7 +399,7 @@ export function gameLoop(timestamp) {
         const aInputs = bs.pendingInputs.a.splice(0);
         const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays });
         const events = step(bs.sim, { a: aInputs, b: bInputs });
-        applyBattleEventsToUI(events);
+        applyBattleEventsToUI(events, bs.sim);
 
         if (bs.sim.ended) {
             endBattle(mapSimResultForSide(bs.sim.result, 'a'));

@@ -12,7 +12,15 @@ function resolveSimState(battleState) {
     return battleState?.sim || battleState;
 }
 
-export function createArenaPartHTML(part, originalPart, slot, isPlayer) {
+function resolveSides(ownSide = 'a') {
+    const normalizedOwn = ownSide === 'b' ? 'b' : 'a';
+    return {
+        ownSide: normalizedOwn,
+        enemySide: normalizedOwn === 'a' ? 'b' : 'a',
+    };
+}
+
+export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer) {
     if (!part) {
         return `<div class="card p-2 border-dashed text-center text-gray-500 text-xs">${slot}: Leer</div>`;
     }
@@ -82,40 +90,46 @@ function renderArenaSetBadges(containerId, setBonuses, isPlayer) {
     });
 }
 
-export function renderArena(battleState, originalPlayerRobot, originalOpponentRobot) {
+export function renderArena(battleState, _originalPlayerRobot, _originalOpponentRobot, options = {}) {
     const playerPartsEl = document.getElementById('player-robot-parts');
     const opponentPartsEl = document.getElementById('opponent-robot-parts');
     const sim = resolveSimState(battleState);
     if (!playerPartsEl || !opponentPartsEl || !sim?.sides) return;
 
-    playerPartsEl.innerHTML = Object.entries(sim.sides.a.parts || {})
-        .map(([slot, part]) => createArenaPartHTML(part, originalPlayerRobot?.[slot], slot, true))
+    const { ownSide, enemySide } = resolveSides(options.ownSide);
+    const ownState = sim.sides[ownSide];
+    const enemyState = sim.sides[enemySide];
+    if (!ownState || !enemyState) return;
+
+    playerPartsEl.innerHTML = Object.entries(ownState.parts || {})
+        .map(([slot, part]) => createArenaPartHTML(part, null, slot, true))
         .join('');
 
-    opponentPartsEl.innerHTML = Object.entries(sim.sides.b.parts || {})
-        .map(([slot, part]) => createArenaPartHTML(part, originalOpponentRobot?.[slot], slot, false))
+    opponentPartsEl.innerHTML = Object.entries(enemyState.parts || {})
+        .map(([slot, part]) => createArenaPartHTML(part, null, slot, false))
         .join('');
 
-    renderArenaSetBadges('player-arena-sets', sim.sides.a.setBonuses, true);
-    renderArenaSetBadges('opponent-arena-sets', sim.sides.b.setBonuses, false);
+    renderArenaSetBadges('player-arena-sets', ownState.setBonuses, true);
+    renderArenaSetBadges('opponent-arena-sets', enemyState.setBonuses, false);
 
-    updateEnergyBars(sim);
+    updateEnergyBars(sim, { ownSide });
 }
 
-export function updateEnergyBars(battleState) {
+export function updateEnergyBars(battleState, options = {}) {
     const sim = resolveSimState(battleState);
     if (!sim?.sides) return;
 
-    const sideA = sim.sides.a;
-    const playerEnergyPercentage = sideA.maxEnergy > 0
-        ? (sideA.currentEnergy / sideA.maxEnergy) * 100
+    const { ownSide, enemySide } = resolveSides(options.ownSide);
+    const sideOwn = sim.sides[ownSide];
+    const playerEnergyPercentage = sideOwn.maxEnergy > 0
+        ? (sideOwn.currentEnergy / sideOwn.maxEnergy) * 100
         : 0;
     const playerEnergyBar = document.getElementById('player-energy-bar');
     if (playerEnergyBar) playerEnergyBar.style.width = `${Math.max(0, Math.min(100, playerEnergyPercentage))}%`;
 
-    const sideB = sim.sides.b;
-    const opponentEnergyPercentage = sideB.maxEnergy > 0
-        ? (sideB.currentEnergy / sideB.maxEnergy) * 100
+    const sideEnemy = sim.sides[enemySide];
+    const opponentEnergyPercentage = sideEnemy.maxEnergy > 0
+        ? (sideEnemy.currentEnergy / sideEnemy.maxEnergy) * 100
         : 0;
     const opponentEnergyBar = document.getElementById('opponent-energy-bar');
     if (opponentEnergyBar) opponentEnergyBar.style.width = `${Math.max(0, Math.min(100, opponentEnergyPercentage))}%`;
@@ -147,16 +161,16 @@ export function updatePartUI(part) {
     }
 }
 
-export function updateCooldownsAndButtons(battleState) {
+export function updateCooldownsAndButtons(battleState, options = {}) {
     const sim = resolveSimState(battleState);
-    if (!sim?.sides?.a?.parts) return;
-
-    const sideA = sim.sides.a;
+    const { ownSide } = resolveSides(options.ownSide);
+    const sideOwn = sim?.sides?.[ownSide];
+    if (!sideOwn?.parts) return;
 
     // Waffen Cooldowns
-    Object.entries(sideA.parts).forEach(([slot, item]) => {
+    Object.entries(sideOwn.parts).forEach(([slot, item]) => {
         if (item && item.type === 'Waffe' && item.stats) {
-            const cd = getWeaponCooldownProgress(sim, 'a', slot);
+            const cd = getWeaponCooldownProgress(sim, ownSide, slot);
 
             const partEl = document.getElementById(`part-${item.instanceId}`);
             if (!partEl) return;
@@ -169,15 +183,15 @@ export function updateCooldownsAndButtons(battleState) {
             }
             if (button) {
                 const energyCost = item.stats.energyCost || 0;
-                button.disabled = item.currentHP <= 0 || !cd.ready || sideA.currentEnergy < energyCost;
+                button.disabled = item.currentHP <= 0 || !cd.ready || sideOwn.currentEnergy < energyCost;
             }
         }
     });
 
     // Ausweich-Dash Cooldown (Beine)
-    const legs = sideA.parts['Beine'];
+    const legs = sideOwn.parts['Beine'];
     if (legs) {
-        const dashCd = getDashCooldownProgress(sim, 'a');
+        const dashCd = getDashCooldownProgress(sim, ownSide);
 
         const partEl = document.getElementById(`part-${legs.instanceId}`);
         if (partEl) {
@@ -188,10 +202,31 @@ export function updateCooldownsAndButtons(battleState) {
                 overlay.style.height = `${100 - dashCd.progressPct}%`;
             }
             if (dashBtn) {
-                dashBtn.disabled = legs.currentHP <= 0 || !dashCd.ready || sideA.currentEnergy < DASH_ENERGY_COST;
+                dashBtn.disabled = legs.currentHP <= 0 || !dashCd.ready || sideOwn.currentEnergy < DASH_ENERGY_COST;
             }
         }
     }
+}
+
+export function applyArenaEvents(events, _sim, options = {}) {
+    if (!events || events.length === 0) return;
+    const { onRevive } = options;
+    events.forEach(evt => {
+        if (evt.type === 'damage') {
+            showDamagePopup(evt.targetInstanceId, evt.damage);
+        } else if (evt.type === 'reflect') {
+            showDamagePopup(evt.targetInstanceId, evt.damage);
+        } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand' || evt.type === 'dash') {
+            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+        } else if (evt.type === 'revive') {
+            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+            if (typeof onRevive === 'function') onRevive(evt);
+        }
+    });
+}
+
+export function unmountArena() {
+    // Vorbereitet für den Abbau der Arena-Szene beim Verlassen der Ansicht
 }
 
 export function showDamagePopup(partInstanceId, damage, specialText = null, customColor = null) {
