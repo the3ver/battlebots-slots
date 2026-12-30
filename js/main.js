@@ -39,12 +39,27 @@ const views = {
     market: document.getElementById('market-view'),
     workshop: document.getElementById('workshop-view'),
     arena: document.getElementById('arena-view'),
+    online: document.getElementById('online-view'),
 };
 const navButtons = {
     market: document.getElementById('nav-market'),
     workshop: document.getElementById('nav-workshop'),
     arena: document.getElementById('nav-arena'),
+    online: document.getElementById('nav-online'),
 };
+let onlineModulePromise = null;
+
+function isOnlineFeatureEnabled() {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('online') === '1';
+}
+
+function loadOnlineModule() {
+    if (!onlineModulePromise) {
+        onlineModulePromise = import('./ui/renderOnline.js');
+    }
+    return onlineModulePromise;
+}
 const confirmBuyModal = document.getElementById('confirm-buy-modal');
 const confirmBuyText = document.getElementById('confirm-buy-text');
 const confirmBuyBtn = document.getElementById('confirm-buy-btn');
@@ -71,6 +86,11 @@ export function updateNavState() {
         navButtons.workshop.disabled = battleActive;
         navButtons.workshop.classList.toggle('opacity-40', battleActive);
         navButtons.workshop.classList.toggle('cursor-not-allowed', battleActive);
+    }
+    if (navButtons.online) {
+        navButtons.online.disabled = battleActive;
+        navButtons.online.classList.toggle('opacity-40', battleActive);
+        navButtons.online.classList.toggle('cursor-not-allowed', battleActive);
     }
     if (saveGameBtn) {
         saveGameBtn.disabled = battleActive;
@@ -131,6 +151,12 @@ export function renderAll() {
         });
     } else if (gameState.currentView === 'arena') {
         renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
+    } else if (gameState.currentView === 'online') {
+        loadOnlineModule().then(({ renderOnline }) => {
+            if (gameState.currentView === 'online') {
+                renderOnline(() => gameState.player);
+            }
+        });
     }
 }
 
@@ -509,6 +535,10 @@ export function initializeGame() {
     // Navigation & Arena Action Buttons
     if (navButtons.market) navButtons.market.addEventListener('click', () => navigateTo('market'));
     if (navButtons.workshop) navButtons.workshop.addEventListener('click', () => navigateTo('workshop'));
+    if (navButtons.online && isOnlineFeatureEnabled()) {
+        navButtons.online.classList.remove('hidden');
+        navButtons.online.addEventListener('click', () => navigateTo('online'));
+    }
     if (navButtons.arena) {
         navButtons.arena.addEventListener('click', () => {
             if (confirm("Bist du bereit zu kämpfen? Du kannst die Werkstatt danach nicht mehr betreten.")) {
