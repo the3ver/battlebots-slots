@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { CURRENT_VERSION } from '../js/config/version.js';
 
 test.describe('Arena & Combat Flow', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => {
+        await page.evaluate(version => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.4');
-        });
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+        }, CURRENT_VERSION);
 
         await page.reload();
     });

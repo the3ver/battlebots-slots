@@ -56,6 +56,18 @@ battlebots-slots/
    - Unit-Tests: `npm test` (Vitest).
    - E2E-Tests: `npm run test:e2e` (Playwright).
    - Test-Suite: `npm run test:all`.
+   - `npm run test:e2e` startet je Lauf einen eigenen Server (`scripts/static-server.mjs`) aus dem eigenen Checkout auf freiem Port.
+
+---
+
+## Versionssprung
+
+Genau diese Stellen ändern:
+1. `js/config/version.js` (`CURRENT_VERSION`, einzige Quelle im Spielcode)
+2. `package.json` und `package-lock.json` (`npm version <x.y.z> --no-git-tag-version`)
+3. neuer oberster Eintrag in `js/data/changelog.js`
+
+`index.html`, README und Tests tragen keine aktuelle Version. `tests/version.test.js` prüft beides.
 
 ---
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CURRENT_VERSION, LAST_SEEN_VERSION_KEY } from '../js/config/constants.js';
+import { LAST_SEEN_VERSION_KEY } from '../js/config/constants.js';
+import { CURRENT_VERSION } from '../js/config/version.js';
 import { CHANGELOG_HISTORY } from '../js/data/changelog.js';
 import { getLastSeenVersion, setLastSeenVersion, shouldShowWhatsNew } from '../js/services/storage.js';
 

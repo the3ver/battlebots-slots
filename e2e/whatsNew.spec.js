@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { CURRENT_VERSION } from '../js/config/version.js';
 
 test.describe('Whats New / Changelog Flow', () => {
     test('should automatically open Whats New modal on fresh visit with unread version', async ({ page }) => {
@@ -9,7 +10,8 @@ test.describe('Whats New / Changelog Flow', () => {
         const modal = page.locator('#whats-new-modal');
         await expect(modal).toBeVisible();
         await expect(modal).toContainText("WAS GIBT'S NEUES?");
-        await expect(modal).toContainText('v1.3.4');
+        await expect(modal).toContainText(`v${CURRENT_VERSION}`);
+        await expect(page.locator('#app-version')).toHaveText(`v${CURRENT_VERSION}`);
 
         // Click "Verstanden & Weiterspielen"
         const confirmBtn = page.locator('#confirm-whats-new-btn');
@@ -21,7 +23,7 @@ test.describe('Whats New / Changelog Flow', () => {
 
         // Verify version was recorded in localStorage
         const storedVersion = await page.evaluate(() => localStorage.getItem('roboArena_lastSeenVersion'));
-        expect(storedVersion).toBe('1.3.4');
+        expect(storedVersion).toBe(CURRENT_VERSION);
 
         // Reload page - modal should NOT open automatically anymore
         await page.reload();
@@ -30,10 +32,10 @@ test.describe('Whats New / Changelog Flow', () => {
 
     test('should allow manually opening and closing Whats New modal via header version button', async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => {
+        await page.evaluate(version => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.4');
-        });
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+        }, CURRENT_VERSION);
         await page.reload();
 
         const modal = page.locator('#whats-new-modal');
@@ -56,10 +58,10 @@ test.describe('Whats New / Changelog Flow', () => {
 
     test('should toggle older versions accordion inside Whats New modal', async ({ page }) => {
         await page.goto('/');
-        await page.evaluate(() => {
+        await page.evaluate(version => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.4');
-        });
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+        }, CURRENT_VERSION);
         await page.reload();
 
         // Open modal
