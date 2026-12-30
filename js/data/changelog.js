@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.2',
+        title: "Aufgeräumte Werkstatt",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🔧',
+                title: "Slots überdecken sich nicht mehr",
+                description: "Alle fünf Slots deines Roboters bleiben sichtbar und bedienbar, auch mit beschädigten Set-Teilen."
+            }
+        ]
+    },
+    {
         version: '1.3.1',
         title: "Wartungs- & Tooling-Update",
         date: 'September 2026',
