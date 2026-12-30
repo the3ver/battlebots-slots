@@ -308,16 +308,10 @@ describe('3D-Viewer Lebenszyklus & Nebenläufigkeit (js/models/viewer.js)', () =
         expect(env.renderers).toHaveLength(0);
     });
 
-    it('setzt threePromise nach einem Ladefehler zurück, sodass ein zweiter Versuch gelingt', async () => {
+    it('setzt threePromise nach einem Ladefehler zurück und nutzt für den nächsten Versuch eine neue URL', async () => {
         const mockThree = env.createMockThree();
-        let attempts = 0;
-        vi.doMock('../js/vendor/three.module.min.js', () => {
-            attempts += 1;
-            if (attempts === 1) {
-                return Promise.reject(new Error('network error'));
-            }
-            return Promise.resolve(mockThree);
-        });
+        vi.doMock('../js/vendor/three.module.min.js', () => Promise.reject(new Error('network error')));
+        vi.doMock('../js/vendor/three.module.min.js?retry=2', () => Promise.resolve(mockThree));
 
         const { mountPart } = await import('../js/models/viewer.js');
         const el = env.createMockElement('div', true);

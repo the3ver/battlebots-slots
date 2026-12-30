@@ -63,7 +63,7 @@ export function renderRobotSlots(player, handlers = {}) {
 
             slotEl.innerHTML = `
                 <div class="slot-circle slot-filled" style="border-color: ${rarityConf.hex}; box-shadow: 0 0 12px ${rarityConf.hex}50;">
-                    <div class="part-preview part-preview--slot" data-part-preview-placeholder title="${item.name}">
+                    <div class="part-preview part-preview--slot" data-part-preview-placeholder aria-hidden="true">
                         <span class="part-preview-fallback">${itemIcon}</span>
                     </div>
                 </div>
@@ -184,7 +184,7 @@ export function renderInventory(player, handlers = {}) {
         card.innerHTML = `
             <div>
                 <div class="flex items-center gap-3 mb-2">
-                    <div class="part-preview part-preview--inventory flex-shrink-0" data-part-preview-placeholder title="${item.type}">
+                    <div class="part-preview part-preview--inventory flex-shrink-0" data-part-preview-placeholder aria-hidden="true">
                         <span class="part-preview-fallback">${itemIcon}</span>
                     </div>
                     <div class="min-w-0">

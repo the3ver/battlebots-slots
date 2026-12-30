@@ -50,7 +50,7 @@ export function renderBuyPreview(item) {
 
     const iconSVG = (TYPE_ICONS[item.type] || '').replace('w-8 h-8', 'w-10 h-10');
     partViewerManager.beginRender(previewContainer);
-    previewContainer.innerHTML = `<div class="part-preview part-preview--modal" data-part-preview-placeholder title="${item.name}"><span class="part-preview-fallback">${iconSVG}</span></div>`;
+    previewContainer.innerHTML = `<div class="part-preview part-preview--modal" data-part-preview-placeholder aria-hidden="true"><span class="part-preview-fallback">${iconSVG}</span></div>`;
     const placeholder = previewContainer.querySelector('[data-part-preview-placeholder]');
     if (placeholder) {
         partViewerManager.attach(previewContainer, placeholder, {
@@ -160,20 +160,20 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
             <div>
                 <!-- Top Row: 3D Preview + Name/Rarity + Cost & Buy Button -->
                 <div class="flex items-start gap-2.5">
-                    <div class="part-preview part-preview--market flex-shrink-0" data-part-preview-placeholder title="${item.type}">
+                    <div class="part-preview part-preview--market flex-shrink-0" data-part-preview-placeholder aria-hidden="true">
                         <span class="part-preview-fallback opacity-80 group-hover:opacity-100">${iconSVG}</span>
                     </div>
                     <div class="flex-1 min-w-0">
-                        <div class="flex items-start justify-between gap-2">
+                        <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                             <div class="min-w-0">
-                                <h4 class="text-sm md:text-base font-bold text-white leading-snug truncate" title="${item.name}">${item.name}</h4>
+                                <h4 class="text-sm md:text-base font-bold text-white leading-snug break-words" title="${item.name}">${item.name}</h4>
                                 <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                     <span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.2 rounded bg-white/5 ${rarityConf.color} border border-white/10 font-mono">${rarityConf.name}</span>
                                     <span class="text-[10px] text-gray-400 font-mono">${item.type}</span>
                                 </div>
                             </div>
 
-                            <div class="flex items-center space-x-1.5 flex-shrink-0">
+                            <div class="flex items-center justify-end space-x-1.5 flex-shrink-0">
                                 <div class="text-right">
                                     <span class="text-sm md:text-base font-black text-yellow-400 font-mono">${item.cost}</span>
                                     <span class="text-[10px] font-bold text-yellow-500 font-mono">C</span>

@@ -6,8 +6,14 @@
  * - Übernimmt unveränderte Hosts (`key`, `partId`, `mode`) beim Neuzeichnen ohne Flackern.
  */
 
+let modelsLoadAttempt = 0;
+
 function defaultLoadModels() {
-    return import('../models/index.js');
+    const attempt = ++modelsLoadAttempt;
+    const url = attempt === 1
+        ? '../models/index.js'
+        : `../models/index.js?retry=${attempt}`;
+    return import(/* @vite-ignore */ url);
 }
 
 function disposeEntry(entry) {
@@ -85,6 +91,7 @@ export function createPartViewerManager({ loadModels = defaultLoadModels } = {})
         if (
             existing &&
             !existing.cancelled &&
+            !existing.retryable &&
             existing.partId === partId &&
             existing.mode === mode &&
             existing.hostEl
@@ -121,6 +128,7 @@ export function createPartViewerManager({ loadModels = defaultLoadModels } = {})
             promise: null,
             handle: null,
             cancelled: false,
+            retryable: false,
         };
         active.set(key, entry);
 
@@ -143,12 +151,14 @@ export function createPartViewerManager({ loadModels = defaultLoadModels } = {})
                     return;
                 }
                 entry.handle = handle;
+                entry.retryable = !handle.ok && handle.reason === 'load-error';
                 if (hostEl.dataset) {
                     hostEl.dataset.mountState = handle.ok ? 'ok' : 'fallback';
                 }
             })
             .catch(() => {
                 if (entry.cancelled) return;
+                entry.retryable = true;
                 if (hostEl.dataset) {
                     hostEl.dataset.mountState = 'fallback';
                 }

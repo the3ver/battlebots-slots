@@ -173,6 +173,63 @@ describe('partViewerManager (js/ui/partViewerManager.js)', () => {
         expect(host2.dataset.mountState).toBe('fallback');
     });
 
+    it('übernimmt fallback-Einträge nach load-error nicht und versucht denselben Key beim Neuzeichnen erneut', async () => {
+        let attempt = 0;
+        const mountPart = vi.fn(() => {
+            attempt += 1;
+            const handle = attempt === 1
+                ? { ok: false, reason: 'load-error', unmount: vi.fn() }
+                : { ok: true, unmount: vi.fn() };
+            const p = Promise.resolve(handle);
+            p.unmount = vi.fn();
+            return p;
+        });
+        const mgr = createPartViewerManager({ loadModels: async () => ({ mountPart }) });
+        const container = { id: 'market-items' };
+
+        const host1 = createFakeHost();
+        mgr.beginRender(container);
+        mgr.attach(container, host1, { key: 'market:wpn001:0', partId: 'wpn001', mode: 'hologramm' });
+        mgr.endRender(container);
+        await flushMicrotasks();
+        expect(host1.dataset.mountState).toBe('fallback');
+
+        // Neuzeichnen mit demselben Key -> darf nicht übernommen werden, muss erneut mountPart aufrufen
+        const host2 = createFakeHost();
+        mgr.beginRender(container);
+        mgr.attach(container, host2, { key: 'market:wpn001:0', partId: 'wpn001', mode: 'hologramm' });
+        mgr.endRender(container);
+        await flushMicrotasks();
+        expect(mountPart).toHaveBeenCalledTimes(2);
+        expect(host2.replacedWith).toBeNull();
+        expect(host2.dataset.mountState).toBe('ok');
+    });
+
+    it('behält fallback-Einträge bei webgl-unavailable ohne Dauerversuche beim Neuzeichnen', async () => {
+        const mountPart = vi.fn(() => {
+            const p = Promise.resolve({ ok: false, reason: 'webgl-unavailable', unmount: vi.fn() });
+            p.unmount = vi.fn();
+            return p;
+        });
+        const mgr = createPartViewerManager({ loadModels: async () => ({ mountPart }) });
+        const container = { id: 'market-items' };
+
+        const host1 = createFakeHost();
+        mgr.beginRender(container);
+        mgr.attach(container, host1, { key: 'market:wpn001:0', partId: 'wpn001', mode: 'hologramm' });
+        mgr.endRender(container);
+        await flushMicrotasks();
+        expect(host1.dataset.mountState).toBe('fallback');
+
+        const host2 = createFakeHost();
+        mgr.beginRender(container);
+        mgr.attach(container, host2, { key: 'market:wpn001:0', partId: 'wpn001', mode: 'hologramm' });
+        mgr.endRender(container);
+        await flushMicrotasks();
+        expect(mountPart).toHaveBeenCalledTimes(1);
+        expect(host2.replacedWith).toBe(host1);
+    });
+
     it('unmountAll baut alle Container sauber ab', async () => {
         const unmounts = [];
         const mountPart = vi.fn(() => {

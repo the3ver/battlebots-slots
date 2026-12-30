@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { CURRENT_VERSION } from '../js/config/constants.js';
+import { CURRENT_VERSION } from '../js/config/version.js';
 
 function instrumentWebGLTracking(page) {
     return page.addInitScript(() => {
@@ -55,15 +55,16 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
 
         await page.reload();
 
-        // Markt: alle 6 Karten zeigen 3D-Hologramme
+        // Markt: alle 6 Karten zeigen 3D-Hologramme und sind dekorativ (aria-hidden)
         const marketPreviews = page.locator('#market-items .part-preview[data-part-mode="hologramm"][data-mount-state="ok"]');
         await expect(marketPreviews).toHaveCount(6);
+        await expect(page.locator('#market-items .part-preview[aria-hidden="true"]')).toHaveCount(6);
         await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(6);
 
         // Kaufdialog öffnen -> zeigt Hologramm
         const buyButton = page.locator('#market-items .card button:not([disabled])').first();
         await buyButton.click();
-        const modalPreview = page.locator('#confirm-buy-preview .part-preview[data-part-mode="hologramm"][data-mount-state="ok"]');
+        const modalPreview = page.locator('#confirm-buy-preview .part-preview[data-part-mode="hologramm"][data-mount-state="ok"][aria-hidden="true"]');
         await expect(modalPreview).toBeVisible();
         await expect(page.locator('#confirm-buy-preview canvas.part-3d-canvas')).toHaveCount(1);
 
@@ -73,7 +74,7 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
 
         // Werkstatt: Inventar zeigt gekauftes Teil fest (nicht Hologramm)
         await page.click('#nav-workshop');
-        const invPreview = page.locator('#inventory-items .part-preview[data-part-mode="fest"][data-mount-state="ok"]').first();
+        const invPreview = page.locator('#inventory-items .part-preview[data-part-mode="fest"][data-mount-state="ok"][aria-hidden="true"]').first();
         await expect(invPreview).toBeVisible();
         await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(0);
 
@@ -81,7 +82,7 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         const equipBtn = page.locator('#inventory-items button.btn-equip').first();
         if (await equipBtn.count() > 0) {
             await equipBtn.click();
-            const slotPreview = page.locator('#robot-slots-visual .part-preview[data-part-mode="fest"][data-mount-state="ok"]').first();
+            const slotPreview = page.locator('#robot-slots-visual .part-preview[data-part-mode="fest"][data-mount-state="ok"][aria-hidden="true"]').first();
             await expect(slotPreview).toBeVisible();
         }
 
@@ -131,9 +132,11 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         page.on('pageerror', (err) => errors.push(err.message));
 
         await page.addInitScript(() => {
+            window.__webglAttempts = 0;
             const origGetContext = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = function (type, ...args) {
                 if (typeof type === 'string' && type.toLowerCase().includes('webgl')) {
+                    window.__webglAttempts += 1;
                     return null;
                 }
                 return origGetContext.call(this, type, ...args);
@@ -146,7 +149,13 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         await expect(page.locator('#market-items .part-preview-fallback svg').first()).toBeVisible();
         await expect(page.locator('canvas.part-3d-canvas')).toHaveCount(0);
 
-        // Kaufen & in Werkstatt wechseln -> ebenfalls Fallback-Symbol ohne Fehler
+        const attemptsAfterFirstLoad = await page.evaluate(() => window.__webglAttempts);
+
+        // Neuzeichnen im Markt -> keine Dauerversuche
+        await page.locator('#market-filter-chips .filter-chip').first().click();
+        await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+
+        // Kaufen & in Werkstatt wechseln -> ebenfalls Fallback-Symbol ohne Fehler und ohne neue WebGL-Versuche
         await page.locator('#market-items .card button:not([disabled])').first().click();
         await expect(page.locator('#confirm-buy-preview .part-preview[data-mount-state="fallback"]')).toBeVisible();
         await expect(page.locator('#confirm-buy-preview .part-preview-fallback svg')).toBeVisible();
@@ -158,6 +167,8 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
             await expect(invFallback).toBeVisible();
         }
         await expect(page.locator('canvas.part-3d-canvas')).toHaveCount(0);
+        const attemptsAfterSwitch = await page.evaluate(() => window.__webglAttempts);
+        expect(attemptsAfterSwitch).toBe(attemptsAfterFirstLoad);
         expect(errors).toEqual([]);
     });
 
@@ -175,5 +186,87 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
 
         const workshopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(workshopOverflow).toBeLessThanOrEqual(0);
+    });
+
+    test('alle Teilenamen aus ALL_PARTS sind im Markt bei 390x844 und 1280x800 vollständig lesbar', async ({ page }) => {
+        for (const viewport of [
+            { width: 390, height: 844 },
+            { width: 1280, height: 800 },
+        ]) {
+            await page.setViewportSize(viewport);
+            await page.reload();
+
+            const result = await page.evaluate(async () => {
+                const [{ ALL_PARTS }, { renderMarket }] = await Promise.all([
+                    import('/js/data/parts.js'),
+                    import('/js/ui/renderMarket.js'),
+                ]);
+                renderMarket(ALL_PARTS, { credits: 99999 }, () => {});
+                const cards = [...document.querySelectorAll('#market-items .card')];
+                const clipped = [];
+                for (const card of cards) {
+                    const h4 = card.querySelector('h4');
+                    if (!h4) continue;
+                    const cs = getComputedStyle(h4);
+                    const horizontallyClipped = h4.scrollWidth > h4.clientWidth + 1;
+                    const verticallyClipped = cs.overflowY !== 'visible' && h4.scrollHeight > h4.clientHeight + 1;
+                    if (horizontallyClipped || verticallyClipped) {
+                        clipped.push({
+                            name: h4.textContent.trim(),
+                            scrollW: h4.scrollWidth,
+                            clientW: h4.clientWidth,
+                            scrollH: h4.scrollHeight,
+                            clientH: h4.clientHeight,
+                        });
+                    }
+                }
+                return {
+                    total: ALL_PARTS.length,
+                    rendered: cards.length,
+                    overflowX: document.documentElement.scrollWidth - window.innerWidth,
+                    clipped,
+                };
+            });
+
+            expect(result.rendered).toBe(result.total);
+            expect(result.overflowX).toBeLessThanOrEqual(0);
+            expect(result.clipped, `Abgeschnittene Namen bei ${viewport.width}x${viewport.height}`).toEqual([]);
+        }
+    });
+
+    test('nach Ladefehler von Three.js gelingt der nächste Versuch beim Neuzeichnen und beim Ansichtswechsel', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+
+        let blockThree = true;
+        await page.route('**/three.module.min.js*', (route) => {
+            if (blockThree) {
+                return route.abort();
+            }
+            return route.continue();
+        });
+
+        // 1. Neuzeichnen im Markt (Filter-Chip "Alle" mit denselben Keys)
+        await page.reload();
+        await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+        await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(0);
+
+        blockThree = false;
+        await page.locator('#market-filter-chips .filter-chip').first().click();
+        await expect(page.locator('#market-items .part-preview[data-mount-state="ok"]')).toHaveCount(6);
+        await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(6);
+
+        // 2. Ansichtswechsel (Werkstatt -> Markt) nach frischem Ladefehler
+        blockThree = true;
+        await page.reload();
+        await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+        await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(0);
+
+        blockThree = false;
+        await page.click('#nav-workshop');
+        await page.click('#nav-market');
+        await expect(page.locator('#market-items .part-preview[data-mount-state="ok"]')).toHaveCount(6);
+        await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(6);
+        expect(errors).toEqual([]);
     });
 });

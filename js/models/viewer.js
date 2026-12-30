@@ -8,6 +8,7 @@ const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
 
 let threePromise = null;
+let threeLoadAttempt = 0;
 let sharedRenderer = null;
 let rendererFailed = false;
 let sharedCanvas = null;
@@ -79,7 +80,11 @@ function getIntersectionObserver() {
 
 async function loadThree() {
     if (!threePromise) {
-        threePromise = import('../vendor/three.module.min.js').catch((err) => {
+        const attempt = ++threeLoadAttempt;
+        const url = attempt === 1
+            ? '../vendor/three.module.min.js'
+            : `../vendor/three.module.min.js?retry=${attempt}`;
+        threePromise = import(url).catch((err) => {
             threePromise = null;
             throw err;
         });

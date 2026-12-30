@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.5',
+        title: "3D-Bauteile in Markt & Werkstatt",
+        date: 'Dezember 2026',
+        badge: 'UPDATE',
+        highlights: [
+            {
+                icon: '🧊',
+                title: "Drehende 3D-Modelle",
+                description: "Alle Bauteile drehen sich als 3D-Modelle: im Markt und Kaufdialog als Hologramm, nach dem Kauf im Inventar und in den Bot-Slots fest."
+            }
+        ]
+    },
+    {
         version: '1.3.4',
         title: "Neuer Kampf-Unterbau",
         date: 'Dezember 2026',
