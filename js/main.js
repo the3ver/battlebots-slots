@@ -591,6 +591,9 @@ export function initializeGame() {
         });
     }
 
+    const versionLabel = document.getElementById('app-version');
+    if (versionLabel) versionLabel.textContent = `v${CURRENT_VERSION}`;
+
     const whatsNewBtn = document.getElementById('whats-new-btn');
     if (whatsNewBtn) {
         whatsNewBtn.addEventListener('click', () => openWhatsNewModal());
