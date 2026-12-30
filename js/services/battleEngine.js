@@ -103,6 +103,12 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     return opponent;
 }
 
+function calculateMaxEnergy(parts) {
+    const energyCore = Object.values(parts || {}).find(p => p?.slot === 'Energie');
+    const coreActive = energyCore && energyCore.currentHP > 0;
+    return BASE_ENERGY_MAX + (coreActive ? (energyCore.stats?.maxEnergy || 0) : 0);
+}
+
 function calculateEnergyRegen(parts) {
     return Object.values(parts || {}).reduce((sum, part) => {
         if (part && part.currentHP > 0 && typeof part.stats?.energyGen === 'number') {
@@ -181,21 +187,19 @@ export function setupBattleState(playerRobot, opponentRobot, rng = Math.random) 
         }
     });
 
-    const playerEnergyCore = Object.values(playerBattleParts).find(p => p?.slot === 'Energie');
-    let playerMaxEnergy = BASE_ENERGY_MAX + (playerEnergyCore?.stats?.maxEnergy || 0);
+    let playerMaxEnergy = calculateMaxEnergy(playerBattleParts);
     const playerEnergyRegen = calculateEnergyRegen(playerBattleParts);
     let playerCurrentEnergy = playerMaxEnergy;
 
-    const opponentEnergyCore = Object.values(opponentBattleParts).find(p => p?.slot === 'Energie');
-    let opponentMaxEnergy = BASE_ENERGY_MAX + (opponentEnergyCore?.stats?.maxEnergy || 0);
+    let opponentMaxEnergy = calculateMaxEnergy(opponentBattleParts);
     const opponentEnergyRegen = calculateEnergyRegen(opponentBattleParts);
     let opponentCurrentEnergy = opponentMaxEnergy;
 
-    // Initial Boost Effekte
-    const playerBoost = Object.values(playerBattleParts).find(p => p?.special?.effect === 'initial_boost');
+    // Initial Boost Effekte (nur aus intakten Teilen)
+    const playerBoost = Object.values(playerBattleParts).find(p => p?.special?.effect === 'initial_boost' && p.currentHP > 0);
     if (playerBoost) playerCurrentEnergy *= playerBoost.special.value;
 
-    const opponentBoost = Object.values(opponentBattleParts).find(p => p?.special?.effect === 'initial_boost');
+    const opponentBoost = Object.values(opponentBattleParts).find(p => p?.special?.effect === 'initial_boost' && p.currentHP > 0);
     if (opponentBoost) opponentCurrentEnergy *= opponentBoost.special.value;
 
     const playerStartHP = Object.values(playerRobot).reduce((sum, p) => sum + (p ? (p.currentHP || 0) : 0), 0);
@@ -488,23 +492,27 @@ export function handleAttack(
 }
 
 export function updateCombatTick(battleState, deltaTime) {
-    const playerEnergyCore = Object.values(battleState.playerBattleParts).find(p => p?.slot === 'Energie');
-    const opponentEnergyCore = Object.values(battleState.opponentBattleParts).find(p => p?.slot === 'Energie');
+    const prevPlayerMax = battleState.playerMaxEnergy;
+    const prevOpponentMax = battleState.opponentMaxEnergy;
 
-    const playerCoreActive = playerEnergyCore && playerEnergyCore.currentHP > 0;
-    const opponentCoreActive = opponentEnergyCore && opponentEnergyCore.currentHP > 0;
-
-    battleState.playerMaxEnergy = BASE_ENERGY_MAX + (playerCoreActive ? (playerEnergyCore.stats?.maxEnergy || 0) : 0);
+    battleState.playerMaxEnergy = calculateMaxEnergy(battleState.playerBattleParts);
     battleState.playerEnergyRegen = calculateEnergyRegen(battleState.playerBattleParts);
 
-    battleState.opponentMaxEnergy = BASE_ENERGY_MAX + (opponentCoreActive ? (opponentEnergyCore.stats?.maxEnergy || 0) : 0);
+    battleState.opponentMaxEnergy = calculateMaxEnergy(battleState.opponentBattleParts);
     battleState.opponentEnergyRegen = calculateEnergyRegen(battleState.opponentBattleParts);
 
+    if (battleState.playerMaxEnergy < prevPlayerMax) {
+        battleState.playerCurrentEnergy = Math.min(battleState.playerCurrentEnergy, battleState.playerMaxEnergy);
+    }
     if (battleState.playerCurrentEnergy < battleState.playerMaxEnergy) {
         battleState.playerCurrentEnergy = Math.min(
             battleState.playerMaxEnergy,
             battleState.playerCurrentEnergy + battleState.playerEnergyRegen * deltaTime
         );
+    }
+
+    if (battleState.opponentMaxEnergy < prevOpponentMax) {
+        battleState.opponentCurrentEnergy = Math.min(battleState.opponentCurrentEnergy, battleState.opponentMaxEnergy);
     }
     if (battleState.opponentCurrentEnergy < battleState.opponentMaxEnergy) {
         battleState.opponentCurrentEnergy = Math.min(

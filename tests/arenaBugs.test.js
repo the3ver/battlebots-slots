@@ -266,6 +266,76 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1)', () => {
             expect(bs.playerCurrentEnergy).toBe(100);
             expect(bs.opponentCurrentEnergy).toBe(45);
         });
+
+        it('ignores destroyed energy core maxEnergy and initial_boost at battle start for both sides', () => {
+            const destroyedPlayerCore = clonePart('pwr009', 'p-overdrive-dead');
+            destroyedPlayerCore.currentHP = 0;
+            const destroyedOpponentCore = clonePart('pwr009', 'o-overdrive-dead');
+            destroyedOpponentCore.currentHP = 0;
+
+            const playerRobot = {
+                'L-Arm': clonePart('wpn001', 'p-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'p-rumpf'),
+                'Beine': null,
+                'Energie': destroyedPlayerCore,
+            };
+            const opponentRobot = {
+                'L-Arm': clonePart('wpn001', 'o-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'o-rumpf'),
+                'Beine': null,
+                'Energie': destroyedOpponentCore,
+            };
+
+            const bs = setupBattleState(playerRobot, opponentRobot);
+            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+
+            updateCombatTick(bs, 0.5);
+            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+        });
+
+        it('clamps currentEnergy down to new maxEnergy when energy core is destroyed during combat for both sides', () => {
+            const playerRobot = {
+                'L-Arm': clonePart('wpn001', 'p-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'p-rumpf'),
+                'Beine': null,
+                'Energie': clonePart('pwr009', 'p-overdrive'), // max 80, start 120
+            };
+            const opponentRobot = {
+                'L-Arm': clonePart('wpn001', 'o-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'o-rumpf'),
+                'Beine': null,
+                'Energie': clonePart('pwr009', 'o-overdrive'), // max 80, start 120
+            };
+
+            const bs = setupBattleState(playerRobot, opponentRobot);
+            bs.playerCurrentEnergy = 95;
+            bs.opponentCurrentEnergy = 95;
+
+            // Core still intact -> surplus stays
+            updateCombatTick(bs, 0.5);
+            expect(bs.playerCurrentEnergy).toBe(95);
+            expect(bs.opponentCurrentEnergy).toBe(95);
+
+            // Both cores destroyed in combat -> energy drops to BASE_ENERGY_MAX (20)
+            bs.playerBattleParts['Energie'].currentHP = 0;
+            bs.opponentBattleParts['Energie'].currentHP = 0;
+            updateCombatTick(bs, 0.5);
+
+            expect(bs.playerMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.playerCurrentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentMaxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(bs.opponentCurrentEnergy).toBe(BASE_ENERGY_MAX);
+        });
     });
 
     describe('Bug 5: energyGen on torso (arm010) and legs (leg009)', () => {
