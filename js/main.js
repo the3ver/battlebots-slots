@@ -286,6 +286,22 @@ export function startBattle() {
     });
 }
 
+function applyBattleEventsToUI(events) {
+    if (!events || events.length === 0) return;
+    events.forEach(evt => {
+        if (evt.type === 'damage') {
+            showDamagePopup(evt.targetInstanceId, evt.damage);
+        } else if (evt.type === 'reflect') {
+            showDamagePopup(evt.targetInstanceId, evt.damage);
+        } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand' || evt.type === 'dash') {
+            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+        } else if (evt.type === 'revive') {
+            showDamagePopup(evt.targetInstanceId, 0, evt.text);
+            showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
+        }
+    });
+}
+
 function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyState, defenderEnergyState, combatContext = {}) {
     const result = handleAttack(
         attackerParts,
@@ -298,18 +314,7 @@ function executeAttack(attackerParts, defenderParts, weaponSlot, attackerEnergyS
         combatContext
     );
     if (result.success && result.events) {
-        result.events.forEach(evt => {
-            if (evt.type === 'damage') {
-                showDamagePopup(evt.targetInstanceId, evt.damage);
-            } else if (evt.type === 'reflect') {
-                showDamagePopup(evt.targetInstanceId, evt.damage);
-            } else if (evt.type === 'heal' || evt.type === 'dodge' || evt.type === 'last_stand') {
-                showDamagePopup(evt.targetInstanceId, 0, evt.text);
-            } else if (evt.type === 'revive') {
-                showDamagePopup(evt.targetInstanceId, 0, evt.text);
-                showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
-            }
-        });
+        applyBattleEventsToUI(result.events);
     }
     return result;
 }
