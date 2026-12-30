@@ -375,6 +375,41 @@ function findPartEntry(parts, predicate) {
     return Object.entries(parts || {}).find(([, p]) => p && predicate(p)) || null;
 }
 
+function resolveAttackTarget(state, defender) {
+    const targetableEntries = Object.entries(defender.parts).filter(
+        ([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0
+    );
+    if (targetableEntries.length === 0) {
+        return null;
+    }
+
+    const targetIndex = Math.floor(nextRandom(state) * targetableEntries.length);
+    return targetableEntries[targetIndex];
+}
+
+function calculateAttackDamage(state, weapon, attacker, target) {
+    // Basisschaden berechnen (80% - 120%)
+    let damage = Math.round(weapon.stats.damage * (0.8 + nextRandom(state) * 0.4));
+
+    // Rüstungsdurchdringung (armor_pierce)
+    if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
+        damage = Math.round(damage * weapon.special.value);
+    }
+
+    // Rampage: Schaden skaliert mit fehlenden HP des Angreifers
+    if (weapon.special?.effect === 'rampage') {
+        const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
+        const attackerTorso = attackerTorsoEntry?.[1];
+        if (attackerTorso && attackerTorso.stats?.hp) {
+            const missingHpPercent = 1 - (attackerTorso.currentHP / attackerTorso.stats.hp);
+            const damageMultiplier = 1 + (missingHpPercent * (weapon.special.value - 1));
+            damage = Math.round(damage * damageMultiplier);
+        }
+    }
+
+    return damage;
+}
+
 function processAttack(state, attackerSide, weaponSlot, events) {
     if (typeof weaponSlot !== 'string') return;
     const defenderSide = attackerSide === 'a' ? 'b' : 'a';
@@ -426,34 +461,14 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     }
 
     // 2. Ziel ermitteln
-    const targetableEntries = Object.entries(defender.parts).filter(
-        ([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0
-    );
-    if (targetableEntries.length === 0) {
+    const targetEntry = resolveAttackTarget(state, defender);
+    if (!targetEntry) {
         return;
     }
+    const [targetSlot, target] = targetEntry;
 
-    const targetIndex = Math.floor(nextRandom(state) * targetableEntries.length);
-    const [targetSlot, target] = targetableEntries[targetIndex];
-
-    // 3. Basisschaden berechnen (80% - 120%)
-    let damage = Math.round(weapon.stats.damage * (0.8 + nextRandom(state) * 0.4));
-
-    // Rüstungsdurchdringung (armor_pierce)
-    if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
-        damage = Math.round(damage * weapon.special.value);
-    }
-
-    // Rampage: Schaden skaliert mit fehlenden HP des Angreifers
-    if (weapon.special?.effect === 'rampage') {
-        const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
-        const attackerTorso = attackerTorsoEntry?.[1];
-        if (attackerTorso && attackerTorso.stats?.hp) {
-            const missingHpPercent = 1 - (attackerTorso.currentHP / attackerTorso.stats.hp);
-            const damageMultiplier = 1 + (missingHpPercent * (weapon.special.value - 1));
-            damage = Math.round(damage * damageMultiplier);
-        }
-    }
+    // 3. Schaden berechnen
+    const damage = calculateAttackDamage(state, weapon, attacker, target);
 
     // 4. Schadensreflexion (damage_reflect)
     const reflectEntry = findPartEntry(defender.parts, p => p.special?.effect === 'damage_reflect');
