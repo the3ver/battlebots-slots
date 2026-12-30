@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
-import { BASE_ENERGY_REGEN } from '../js/config/constants.js';
+import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../js/config/constants.js';
 import { TICK_MS, createBattle, step } from '../js/services/battleSim.js';
 import { renderArena } from '../js/ui/renderArena.js';
 import { gameState } from '../js/state/gameState.js';
@@ -256,6 +256,76 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1, migrated to battleSim)',
 
             expect(sim.sides.a.currentEnergy).toBe(100);
             expect(sim.sides.b.currentEnergy).toBe(45);
+        });
+
+        it('ignores destroyed energy core maxEnergy and initial_boost at battle start for both sides', () => {
+            const destroyedPlayerCore = clonePart('pwr009', 'p-overdrive-dead');
+            destroyedPlayerCore.currentHP = 0;
+            const destroyedOpponentCore = clonePart('pwr009', 'o-overdrive-dead');
+            destroyedOpponentCore.currentHP = 0;
+
+            const playerRobot = {
+                'L-Arm': clonePart('wpn001', 'p-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'p-rumpf'),
+                'Beine': null,
+                'Energie': destroyedPlayerCore,
+            };
+            const opponentRobot = {
+                'L-Arm': clonePart('wpn001', 'o-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'o-rumpf'),
+                'Beine': null,
+                'Energie': destroyedOpponentCore,
+            };
+
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
+
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
+        });
+
+        it('clamps currentEnergy down to new maxEnergy when energy core is destroyed during combat for both sides', () => {
+            const playerRobot = {
+                'L-Arm': clonePart('wpn001', 'p-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'p-rumpf'),
+                'Beine': null,
+                'Energie': clonePart('pwr009', 'p-overdrive'), // max 80, start 120
+            };
+            const opponentRobot = {
+                'L-Arm': clonePart('wpn001', 'o-wpn'),
+                'R-Arm': null,
+                'Rumpf': clonePart('arm001', 'o-rumpf'),
+                'Beine': null,
+                'Energie': clonePart('pwr009', 'o-overdrive'), // max 80, start 120
+            };
+
+            const sim = createBattle({ robotA: playerRobot, robotB: opponentRobot, seed: 1 });
+            sim.sides.a.currentEnergy = 95;
+            sim.sides.b.currentEnergy = 95;
+
+            // Core still intact -> surplus stays
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.currentEnergy).toBe(95);
+            expect(sim.sides.b.currentEnergy).toBe(95);
+
+            // Both cores destroyed in combat -> energy drops to BASE_ENERGY_MAX (20)
+            sim.sides.a.parts['Energie'].currentHP = 0;
+            sim.sides.b.parts['Energie'].currentHP = 0;
+            for (let i = 0; i < 500 / TICK_MS; i++) step(sim, {});
+
+            expect(sim.sides.a.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.a.currentEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.maxEnergy).toBe(BASE_ENERGY_MAX);
+            expect(sim.sides.b.currentEnergy).toBe(BASE_ENERGY_MAX);
         });
     });
 
