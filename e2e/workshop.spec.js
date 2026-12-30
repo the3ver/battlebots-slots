@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { CURRENT_VERSION } from '../js/config/constants.js';
 
 test.describe('Workshop & Inventory Flow', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
         await page.evaluate(() => {
             localStorage.clear();
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
         });
+        await page.evaluate(version => localStorage.setItem('roboArena_lastSeenVersion', version), CURRENT_VERSION);
 
         await page.reload();
     });
@@ -128,10 +129,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     test(`robot slots do not overlap at ${viewport.width}x${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.goto('/');
-        await page.evaluate((robot) => {
-            localStorage.setItem('roboArena_lastSeenVersion', '1.3.2');
+        await page.evaluate(({ robot, version }) => {
+            localStorage.setItem('roboArena_lastSeenVersion', version);
             localStorage.setItem('roboArenaSave_v1', JSON.stringify({ credits: 9999, inventory: [], tools: [], robot }));
-        }, damagedSetRobot());
+        }, { robot: damagedSetRobot(), version: CURRENT_VERSION });
         page.on('dialog', dialog => dialog.accept()); // Start fragt, ob der Spielstand geladen werden soll
         await page.reload();
         await page.click('#nav-workshop');
