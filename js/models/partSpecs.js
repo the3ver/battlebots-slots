@@ -150,15 +150,38 @@ export const PART_SPECS = Object.freeze({
     ],
 
     // Splittergranate: Trommelwerfer + 6 Granaten in Trommel + weiter Lauf
+    // Splittergranate: gerippter Ananas-Granatkörper + Zünderkopf + Sicherungslöffel + Splintring
     wpn011: [
         ARM_MOUNT,
-        { t: 'box', args: [0.24, 0.24, 0.26], pos: [0, 0, 0.22], mat: 'secondary' },
-        { t: 'cyl', args: [0.23, 0.23, 0.28, 14], pos: [0, 0, 0.50], rot: [H, 0, 0], mat: 'primary' },
-        { t: 'radial', count: 6, radius: 0.16, axis: 'z', pos: [0, 0, 0.50], items: [
-            { t: 'sphere', args: [0.068, 10, 8], mat: 'hazard' },
+        { t: 'box', args: [0.16, 0.14, 0.18], pos: [0, -0.02, 0.22], mat: 'dark' },
+        { t: 'group', pos: [0, -0.04, 0.54], items: [
+            // Ovoid-Grundkörper
+            { t: 'sphere', args: [0.27, 16, 12], scale: [0.92, 1.18, 0.92], mat: 'primary' },
+            // Splitter-Segmente in drei Ringen (Ananas-Muster)
+            { t: 'radial', count: 8, radius: 0.23, axis: 'y', pos: [0, 0.13, 0], items: [
+                { t: 'box', args: [0.095, 0.095, 0.06], mat: 'secondary' },
+            ] },
+            { t: 'radial', count: 8, radius: 0.255, axis: 'y', pos: [0, 0, 0], startAngle: Math.PI / 8, items: [
+                { t: 'box', args: [0.105, 0.105, 0.065], mat: 'secondary' },
+            ] },
+            { t: 'radial', count: 8, radius: 0.23, axis: 'y', pos: [0, -0.13, 0], items: [
+                { t: 'box', args: [0.095, 0.095, 0.06], mat: 'secondary' },
+            ] },
+            // Dunkle Rillenringe + Leuchtband
+            { t: 'torus', args: [0.25, 0.016, 8, 18], pos: [0, 0.065, 0], rot: [H, 0, 0], mat: 'dark' },
+            { t: 'torus', args: [0.25, 0.016, 8, 18], pos: [0, -0.065, 0], rot: [H, 0, 0], mat: 'dark' },
+            { t: 'torus', args: [0.185, 0.02, 8, 18], pos: [0, 0.22, 0], rot: [H, 0, 0], mat: 'glow' },
+            // Bodenkappe + Zünderhals + Zünderkopf
+            { t: 'cyl', args: [0.13, 0.09, 0.07, 12], pos: [0, -0.32, 0], mat: 'dark' },
+            { t: 'cyl', args: [0.095, 0.12, 0.12, 12], pos: [0, 0.34, 0], mat: 'dark' },
+            { t: 'box', args: [0.16, 0.095, 0.13], pos: [0, 0.43, 0], mat: 'accent' },
+            // Sicherungslöffel (Bügel über Zünder und rechts am Körper herunter)
+            { t: 'box', args: [0.17, 0.032, 0.07], pos: [0.08, 0.46, 0], rot: [0, 0, -0.22], mat: 'blade' },
+            { t: 'box', args: [0.036, 0.36, 0.07], pos: [0.24, 0.24, 0], rot: [0, 0, 0.36], mat: 'blade' },
+            // Sicherungssplint + gelber Zugring links
+            { t: 'cyl', args: [0.014, 0.014, 0.14, 8], pos: [-0.10, 0.42, 0], rot: [0, 0, H], mat: 'hazard' },
+            { t: 'torus', args: [0.095, 0.018, 8, 18], pos: [-0.21, 0.41, 0], rot: [0.18, 0.22, 0], mat: 'hazard' },
         ] },
-        { t: 'cyl', args: [0.14, 0.13, 0.46, 14], pos: [0, 0.06, 0.86], rot: [H, 0, 0], mat: 'dark' },
-        { t: 'torus', args: [0.145, 0.025, 8, 16], pos: [0, 0.06, 1.09], mat: 'accent' },
     ],
 
     // Schock-Hammer: langer Schaft + massiver Doppelkopf + leuchtende Schockspulen

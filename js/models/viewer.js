@@ -3,6 +3,9 @@ import { createPartModel, hasPartModel } from './factory.js';
 const MAX_PIXEL_RATIO = 2;
 const INITIAL_ANGLE_Y = 0.55;
 const ROTATION_SPEED = 0.85; // rad/s
+const CAMERA_FOV = 34;
+const CAMERA_ELEVATION_Y = 0.22;
+const FRAME_MARGIN = 1.12;
 
 let threePromise = null;
 let sharedRenderer = null;
@@ -141,6 +144,39 @@ function createLights(THREE, scene) {
     scene.add(fill);
 }
 
+function computeBoundingRadius(THREE, object) {
+    object.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    let maxDistSq = 0;
+    object.traverse((child) => {
+        if (!child.isMesh || !child.geometry?.attributes?.position) return;
+        const pos = child.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
+            const distSq = v.lengthSq();
+            if (distSq > maxDistSq) maxDistSq = distSq;
+        }
+    });
+    return Math.max(Math.sqrt(maxDistSq), 0.1);
+}
+
+function positionCameraForSphere(camera, radius, aspect) {
+    const safeAspect = Math.max(aspect || 1, 0.1);
+    const halfV = ((CAMERA_FOV * Math.PI) / 180) / 2;
+    const halfH = Math.atan(Math.tan(halfV) * safeAspect);
+    const halfMin = Math.min(halfV, halfH);
+    const distance = (radius / Math.sin(halfMin)) * FRAME_MARGIN;
+    const dirLen = Math.hypot(CAMERA_ELEVATION_Y, 1);
+
+    camera.aspect = safeAspect;
+    camera.near = Math.max(0.05, (distance - radius) * 0.25);
+    camera.far = distance + radius * 4 + 10;
+    camera.position.set(0, (CAMERA_ELEVATION_Y / dirLen) * distance, (1 / dirLen) * distance);
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+}
+
 function syncCanvasSize(inst) {
     const rect = inst.element.getBoundingClientRect();
     const cssW = Math.max(64, Math.round(rect.width || inst.element.clientWidth || 160));
@@ -152,8 +188,7 @@ function syncCanvasSize(inst) {
     if (inst.canvas.width !== pxW || inst.canvas.height !== pxH) {
         inst.canvas.width = pxW;
         inst.canvas.height = pxH;
-        inst.camera.aspect = cssW / cssH;
-        inst.camera.updateProjectionMatrix();
+        positionCameraForSphere(inst.camera, inst.boundingRadius, cssW / cssH);
     }
     return { pxW, pxH };
 }
@@ -213,6 +248,28 @@ function stopLoop() {
 }
 
 /**
+ * Erzeugt Pivot und Kamera für die Kartenvorschau eines Modells.
+ * Der Kameraabstand wird aus der Hüllkugel des zentrierten Modells berechnet,
+ * sodass Modellgrößen und SLOT_ANCHORS unverändert bleiben.
+ */
+export function createViewerRig(THREE, modelGroup, aspect = 1) {
+    const pivot = new THREE.Group();
+    const box = new THREE.Box3().setFromObject(modelGroup);
+    const center = box.getCenter(new THREE.Vector3());
+
+    modelGroup.position.copy(center).negate();
+    pivot.add(modelGroup);
+
+    const boundingRadius = computeBoundingRadius(THREE, pivot);
+    pivot.rotation.y = INITIAL_ANGLE_Y;
+
+    const camera = new THREE.PerspectiveCamera(CAMERA_FOV, aspect, 0.1, 20);
+    positionCameraForSphere(camera, boundingRadius, aspect);
+
+    return { pivot, camera, boundingRadius };
+}
+
+/**
  * Montiert ein rotierendes 3D-Bauteilmodell in ein DOM-Element.
  *
  * @param {HTMLElement} element Ziel-Container
@@ -245,22 +302,8 @@ export async function mountPart(element, partId, options = {}) {
     const scene = new THREE.Scene();
     createLights(THREE, scene);
 
-    const pivot = new THREE.Group();
-    const box = new THREE.Box3().setFromObject(model.group);
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z, 0.5);
-    const fitScale = 1.48 / maxDim;
-
-    model.group.position.copy(center).negate();
-    pivot.add(model.group);
-    pivot.scale.setScalar(fitScale);
-    pivot.rotation.y = INITIAL_ANGLE_Y;
+    const { pivot, camera, boundingRadius } = createViewerRig(THREE, model.group, 1);
     scene.add(pivot);
-
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-    camera.position.set(0, 0.62, 2.75);
-    camera.lookAt(0, 0, 0);
 
     const canvas = document.createElement('canvas');
     canvas.className = 'part-3d-canvas';
@@ -283,6 +326,7 @@ export async function mountPart(element, partId, options = {}) {
         ctx,
         scene,
         camera,
+        boundingRadius,
         pivot,
         model,
         visible: true,
