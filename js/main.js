@@ -402,6 +402,10 @@ export function gameLoop(timestamp) {
         applyBattleEventsToUI(events, bs.sim);
 
         if (bs.sim.ended) {
+            updateEnergyBars(bs.sim);
+            Object.values(bs.sim.sides.a.parts || {}).forEach(updatePartUI);
+            Object.values(bs.sim.sides.b.parts || {}).forEach(updatePartUI);
+            updateCooldownsAndButtons(bs.sim);
             endBattle(mapSimResultForSide(bs.sim.result, 'a'));
             return;
         }
