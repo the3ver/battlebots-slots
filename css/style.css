@@ -584,3 +584,820 @@ header.hud-header::before {
 .online-slot-row:hover {
     border-color: rgba(6, 182, 212, 0.35);
 }
+
+
+/* --- Neue 3D/2D Arena-Ansicht (Aufgabe 5) --- */
+body.arena-mode .game-container {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+}
+
+body.arena-mode header.hud-header {
+    margin-bottom: 0.5rem;
+    padding: 0.45rem 0.75rem;
+    gap: 0.4rem;
+}
+
+body.arena-mode .cyber-nav {
+    padding: 0.25rem;
+    gap: 0.35rem;
+}
+
+.arena-surrender-btn {
+    min-height: 44px;
+    padding: 0.4rem 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.arena-surrender-btn.is-armed {
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.92), rgba(185, 28, 28, 0.95));
+    border-color: #fca5a5 !important;
+    color: #fff !important;
+    box-shadow: 0 0 14px rgba(239, 68, 68, 0.55);
+}
+
+.arena-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+        "stage stage"
+        "player opponent"
+        "controls controls";
+    gap: 0.5rem;
+    align-items: stretch;
+}
+
+.arena-stage-wrap {
+    grid-area: stage;
+    padding: 0;
+    border-color: rgba(56, 189, 248, 0.3);
+    background: radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14), rgba(7, 11, 22, 0.94) 72%);
+    overflow: hidden;
+}
+
+.arena-stage-wrap:hover {
+    transform: none;
+}
+
+.arena-stage {
+    position: relative;
+    width: 100%;
+    height: 220px;
+    overflow: hidden;
+}
+
+.arena-3d-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.arena-stage-nameplates {
+    position: absolute;
+    top: 0.4rem;
+    left: 0.6rem;
+    right: 0.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 6;
+}
+
+.arena-nameplate {
+    font-family: var(--font-heading);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.15rem 0.45rem;
+    border-radius: 9999px;
+    background: rgba(2, 6, 23, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.arena-nameplate--own {
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.45);
+}
+
+.arena-nameplate--enemy {
+    color: #f87171;
+    border-color: rgba(239, 68, 68, 0.45);
+}
+
+.arena-nameplate--vs {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.35);
+    font-size: 0.6rem;
+}
+
+.arena-stage-callouts {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 8;
+    overflow: hidden;
+}
+
+.arena-callout {
+    position: absolute;
+    top: 28px;
+    font-family: var(--font-heading);
+    font-size: 0.95rem;
+    font-weight: 900;
+    line-height: 1.15;
+    letter-spacing: 0.04em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+    animation: arenaCalloutFloat 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    white-space: nowrap;
+}
+
+.arena-callout.is-left {
+    left: 27%;
+    transform: translateX(-50%);
+}
+
+.arena-callout.is-right {
+    left: 73%;
+    transform: translateX(-50%);
+}
+
+.arena-callout.is-reduced {
+    animation: none;
+    opacity: 1;
+}
+
+.arena-callout--damage { color: #f87171; }
+.arena-callout--cyan { color: #22d3ee; }
+.arena-callout--heal { color: #34d399; }
+.arena-callout--revive { color: #fb7185; }
+.arena-callout--purple { color: #c084fc; }
+.arena-callout--destroyed { color: #fbbf24; font-size: 0.92rem; }
+
+@keyframes arenaCalloutFloat {
+    0% { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
+    100% { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
+}
+
+/* --- Bot HP & Energy Panels --- */
+.arena-bot-panel {
+    padding: 0.45rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+}
+
+.arena-bot-panel:hover {
+    transform: none;
+}
+
+.arena-bot-panel--player { grid-area: player; }
+.arena-bot-panel--opponent { grid-area: opponent; }
+
+.arena-bot-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    margin-bottom: 0.25rem;
+}
+
+.arena-bot-title {
+    font-family: var(--font-heading);
+    font-size: 0.72rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.arena-energy-value {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.arena-set-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    margin-bottom: 0.25rem;
+}
+
+.arena-set-badges:empty {
+    display: none;
+}
+
+.arena-parts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.24rem;
+}
+
+.arena-part-row {
+    padding: 0.22rem 0.35rem;
+    border-radius: 0.45rem;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(75, 85, 99, 0.38);
+    box-shadow: none;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.arena-part-row.is-hit-flash {
+    border-color: rgba(248, 113, 113, 0.95);
+    background: rgba(153, 27, 27, 0.45);
+    box-shadow: 0 0 10px rgba(239, 68, 68, 0.45);
+}
+
+.arena-part-row.is-heal-flash {
+    border-color: rgba(52, 211, 153, 0.95);
+    background: rgba(6, 95, 70, 0.42);
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.45);
+}
+
+.arena-part-row.is-dodge-flash {
+    border-color: rgba(34, 211, 238, 0.95);
+    background: rgba(14, 116, 144, 0.38);
+    box-shadow: 0 0 10px rgba(6, 182, 212, 0.45);
+}
+
+.arena-part-row:hover {
+    transform: none;
+}
+
+.arena-part-row--empty {
+    border-style: dashed;
+    opacity: 0.62;
+}
+
+.arena-part-row.is-destroyed {
+    border-color: rgba(239, 68, 68, 0.55);
+    background: rgba(69, 10, 10, 0.35);
+}
+
+.arena-part-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+    font-size: 0.64rem;
+    line-height: 1.1;
+}
+
+.arena-part-slot {
+    font-family: var(--font-mono);
+    font-size: 0.58rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: #94a3b8;
+    flex-shrink: 0;
+}
+
+.arena-part-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.15;
+    margin-top: 0.08rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.arena-part-empty-label {
+    font-size: 0.62rem;
+    color: #6b7280;
+    font-style: italic;
+}
+
+.arena-part-hp {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: #e2e8f0;
+    flex-shrink: 0;
+}
+
+.arena-part-bar-bg {
+    width: 100%;
+    height: 4px;
+    border-radius: 9999px;
+    margin-top: 0.2rem;
+}
+
+.arena-part-bar-fill {
+    height: 100%;
+    border-radius: 9999px;
+}
+
+.arena-part-destroyed {
+    font-size: 0.62rem;
+    border-radius: 0.45rem;
+    background-color: rgba(153, 27, 27, 0.8);
+}
+
+/* --- Combat Controls Bar --- */
+.arena-controls {
+    grid-area: controls;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.arena-weapons-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+}
+
+.arena-weapons-group[data-weapon-count="1"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.arena-dash-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.arena-action-btn {
+    min-height: 48px;
+    width: 100%;
+    padding: 0.4rem 0.65rem;
+    text-transform: none;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.65rem;
+    position: relative;
+    overflow: hidden;
+}
+
+.arena-weapon-btn {
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.92), rgba(185, 28, 28, 0.92));
+    border: 1px solid rgba(248, 113, 113, 0.6);
+    color: #fff;
+    box-shadow: 0 3px 12px rgba(239, 68, 68, 0.3);
+}
+
+.arena-weapon-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.98), rgba(220, 38, 38, 0.98));
+    border-color: #fca5a5;
+}
+
+.arena-dash-btn {
+    min-height: 44px;
+    background: linear-gradient(135deg, rgba(8, 145, 178, 0.85), rgba(14, 116, 144, 0.9));
+    border: 1px solid rgba(34, 211, 238, 0.55);
+    color: #ecfeff;
+    box-shadow: 0 3px 12px rgba(6, 182, 212, 0.25);
+}
+
+.arena-dash-btn:hover:not(:disabled) {
+    border-color: #67e8f9;
+}
+
+.arena-action-btn.is-locked {
+    background: rgba(30, 41, 59, 0.85);
+    border-color: rgba(100, 116, 139, 0.45);
+    color: #cbd5e1;
+    opacity: 0.88;
+}
+
+.arena-action-btn.is-locked--destroyed {
+    background: rgba(69, 10, 10, 0.65);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fca5a5;
+}
+
+.arena-action-btn.is-locked--energy {
+    border-color: rgba(59, 130, 246, 0.5);
+    color: #93c5fd;
+}
+
+.arena-btn-cooldown {
+    background: rgba(15, 23, 42, 0.52);
+    z-index: 1;
+}
+
+.arena-btn-content {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.arena-btn-top,
+.arena-btn-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    width: 100%;
+}
+
+.arena-btn-name {
+    font-family: var(--font-heading);
+    font-size: 0.74rem;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.arena-btn-cost {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 0.05rem 0.35rem;
+    border-radius: 0.35rem;
+    background: rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+}
+
+.arena-btn-slot {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    opacity: 0.8;
+}
+
+.arena-btn-status {
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    font-weight: 700;
+}
+
+/* --- 2D Arena Fallback --- */
+.arena-2d-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        radial-gradient(circle at 26% 65%, rgba(16, 185, 129, 0.14), transparent 45%),
+        radial-gradient(circle at 74% 65%, rgba(239, 68, 68, 0.14), transparent 45%),
+        linear-gradient(180deg, rgba(15, 23, 42, 0.5) 0%, rgba(2, 6, 23, 0.9) 100%);
+}
+
+.arena-2d-fx {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 4;
+}
+
+.arena-2d-beam {
+    stroke: #34d399;
+    stroke-width: 5;
+    stroke-linecap: round;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.arena-2d-beam.is-enemy {
+    stroke: #f87171;
+}
+
+.arena-2d-beam.is-active {
+    opacity: 0.95;
+}
+
+.arena-2d-bots {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 1.8rem 0.75rem 0.6rem;
+}
+
+.arena-2d-bot {
+    position: relative;
+    width: 132px;
+    height: 150px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.2s ease, opacity 0.25s ease;
+}
+
+.arena-2d-aura {
+    position: absolute;
+    inset: 6px;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    pointer-events: none;
+}
+
+.arena-2d-bot.is-dashing .arena-2d-aura,
+.arena-2d-bot.is-dash-static .arena-2d-aura {
+    border-color: #22d3ee;
+    box-shadow: 0 0 18px rgba(34, 211, 238, 0.7);
+}
+
+.arena-2d-bot.is-dodging {
+    transform: translateY(-10px) scale(0.96);
+}
+
+.arena-2d-bot.is-dodge-static .arena-2d-aura {
+    border-color: #38bdf8;
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+}
+
+.arena-2d-bot--own.is-recoil {
+    transform: translateX(-12px);
+}
+
+.arena-2d-bot--enemy.is-recoil {
+    transform: translateX(12px);
+}
+
+.arena-2d-bot--own.is-ko {
+    transform: rotate(-72deg) translateY(18px);
+    opacity: 0.45;
+}
+
+.arena-2d-bot--enemy.is-ko {
+    transform: rotate(72deg) translateY(18px);
+    opacity: 0.45;
+}
+
+.arena-2d-bot.is-ko-static {
+    opacity: 0.4;
+    filter: grayscale(0.8);
+}
+
+.arena-2d-mech {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    grid-template-areas:
+        "l-arm rumpf r-arm"
+        "l-arm energie r-arm"
+        ". beine .";
+    gap: 4px;
+    width: 124px;
+    height: 132px;
+}
+
+.arena-2d-part {
+    border-radius: 0.4rem;
+    border: 1.5px solid rgba(148, 163, 184, 0.45);
+    background: rgba(30, 41, 59, 0.85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 0.56rem;
+    font-weight: 700;
+    color: #e2e8f0;
+    transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.arena-2d-bot--own .arena-2d-part.is-intact {
+    border-color: rgba(16, 185, 129, 0.75);
+    background: rgba(6, 78, 59, 0.55);
+}
+
+.arena-2d-bot--enemy .arena-2d-part.is-intact {
+    border-color: rgba(239, 68, 68, 0.75);
+    background: rgba(127, 29, 29, 0.5);
+}
+
+.arena-2d-part.is-empty {
+    border-style: dashed;
+    border-color: rgba(100, 116, 139, 0.3);
+    background: transparent;
+    color: rgba(148, 163, 184, 0.35);
+}
+
+.arena-2d-part.is-destroyed {
+    border-color: rgba(239, 68, 68, 0.65);
+    background: rgba(24, 24, 27, 0.88);
+    color: #f87171;
+    text-decoration: line-through;
+    opacity: 0.6;
+}
+
+.arena-2d-part.is-hit {
+    background: #fef3c7 !important;
+    border-color: #f59e0b !important;
+    color: #111827 !important;
+}
+
+.arena-2d-part.is-attacking {
+    transform: scale(1.14);
+    border-color: #38bdf8;
+}
+
+.arena-2d-part.is-attack-static {
+    border-color: #38bdf8;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+}
+
+.arena-2d-part.is-burst {
+    box-shadow: 0 0 18px rgba(239, 68, 68, 0.9);
+}
+
+.arena-2d-part--l-arm { grid-area: l-arm; }
+.arena-2d-part--r-arm { grid-area: r-arm; }
+.arena-2d-part--rumpf { grid-area: rumpf; }
+.arena-2d-part--energie { grid-area: energie; }
+.arena-2d-part--beine { grid-area: beine; }
+
+/* --- Desktop Layout (>= 1024px, e.g. 1280x800 ohne Scrollen) --- */
+@media (min-width: 1024px) {
+    .arena-layout {
+        grid-template-columns: 270px minmax(0, 1fr) 270px;
+        grid-template-areas:
+            "player stage opponent"
+            "controls controls controls";
+        gap: 0.75rem;
+    }
+
+    .arena-stage {
+        height: 410px;
+    }
+
+    .arena-bot-panel {
+        padding: 0.7rem 0.75rem;
+    }
+
+    .arena-bot-title {
+        font-size: 0.85rem;
+    }
+
+    .arena-energy-value {
+        font-size: 0.76rem;
+    }
+
+    .arena-parts-list {
+        gap: 0.45rem;
+    }
+
+    .arena-part-row {
+        padding: 0.45rem 0.55rem;
+    }
+
+    .arena-part-top {
+        font-size: 0.75rem;
+    }
+
+    .arena-part-hp {
+        font-size: 0.72rem;
+    }
+
+    .arena-part-bar-bg {
+        height: 6px;
+        margin-top: 0.3rem;
+    }
+
+    .arena-controls {
+        flex-direction: row;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+
+    .arena-weapons-group {
+        flex: 2;
+        gap: 0.75rem;
+    }
+
+    .arena-dash-group {
+        flex: 1;
+    }
+
+    .arena-action-btn {
+        min-height: 58px;
+        padding: 0.55rem 0.9rem;
+    }
+
+    .arena-btn-name {
+        font-size: 0.85rem;
+    }
+
+    .arena-2d-bot {
+        width: 170px;
+        height: 200px;
+    }
+
+    .arena-2d-mech {
+        width: 162px;
+        height: 180px;
+    }
+}
+
+/* --- Compact Mobile Header during Arena (390x844 ohne Scrollen) --- */
+@media (max-width: 639px) {
+    body.arena-mode header.hud-header {
+        padding: 0.32rem 0.5rem;
+        margin-bottom: 0.3rem;
+        gap: 0.25rem;
+    }
+
+    body.arena-mode header.hud-header h1 {
+        font-size: 0.8rem;
+    }
+
+    body.arena-mode header.hud-header .cyber-nav .btn {
+        padding: 0.22rem 0.5rem;
+        font-size: 0.66rem;
+    }
+
+    .arena-stage {
+        height: 205px;
+    }
+
+    .arena-bot-panel {
+        padding: 0.38rem 0.38rem;
+    }
+
+    .arena-part-row {
+        padding: 0.2rem 0.28rem;
+    }
+
+    .arena-part-title {
+        font-size: 0.62rem;
+        letter-spacing: -0.01em;
+    }
+}
+
+/* --- Extra-Compact Small Phone (360x640 ohne Scrollen, Kopfbereich im Kampf eingeklappt) --- */
+@media (max-width: 639px) and (max-height: 700px) {
+    body.arena-mode .game-container {
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    body.arena-mode header.hud-header {
+        display: none;
+    }
+
+    body.arena-mode .arena-topbar {
+        margin-bottom: 0.25rem;
+        padding-bottom: 0.25rem;
+    }
+
+    .arena-layout {
+        gap: 0.3rem;
+    }
+
+    .arena-stage {
+        height: 162px;
+    }
+
+    .arena-bot-panel {
+        padding: 0.3rem 0.35rem;
+    }
+
+    .arena-bot-header {
+        margin-bottom: 0.15rem;
+    }
+
+    .arena-parts-list {
+        gap: 0.16rem;
+    }
+
+    .arena-part-row {
+        padding: 0.14rem 0.28rem;
+    }
+
+    .arena-part-title {
+        font-size: 0.65rem;
+        line-height: 1.1;
+        margin-top: 0.04rem;
+    }
+
+    .arena-part-bar-bg {
+        height: 3px;
+        margin-top: 0.12rem;
+    }
+
+    .arena-controls {
+        gap: 0.25rem;
+    }
+
+    .arena-action-btn {
+        min-height: 44px;
+        padding: 0.25rem 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .arena-callout,
+    .arena-2d-bot,
+    .arena-2d-part,
+    .arena-part-row {
+        animation: none !important;
+        transition: none !important;
+    }
+}

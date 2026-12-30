@@ -90,8 +90,10 @@ test.describe('Arena & Combat Flow', () => {
         await page.clock.runFor(100);
         await expect(attackButton).toBeDisabled();
 
-        // 10. Surrender
+        // 10. Surrender (2-tap confirmation without browser dialog)
         const battleResultModal = page.locator('#battle-result-modal');
+        await expect(battleResultModal).toBeHidden();
+        await page.click('#arena-surrender-btn');
         await expect(battleResultModal).toBeHidden();
         await page.click('#arena-surrender-btn');
         await expect(battleResultModal).toBeVisible();
