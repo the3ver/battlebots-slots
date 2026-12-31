@@ -213,6 +213,12 @@ const checks = [
     { name: 'Enden Rumpf & TKO je >= 30% (Mensch vs KI)', ok: humanVsAi.torsoPct >= 30 && humanVsAi.tkoPct >= 30, value: `Rumpf ${humanVsAi.torsoPct.toFixed(0)}% / TKO ${humanVsAi.tkoPct.toFixed(0)}%` },
     { name: 'Seite A/B 50% ±3% (Spiegel Kategorie)', ok: Math.abs(mirrorCat.sideAPct - 50) <= 3, value: `A ${mirrorCat.sideAPct.toFixed(1)}% / B ${mirrorCat.sideBPct.toFixed(1)}%` },
     { name: 'Seite A/B 50% ±3% (Spiegel KI)', ok: Math.abs(mirrorAi.sideAPct - 50) <= 3, value: `A ${mirrorAi.sideAPct.toFixed(1)}% / B ${mirrorAi.sideBPct.toFixed(1)}%` },
+    ...tierResults.flatMap((t) => [
+        { name: `${t.tier}: Kat vs Waffen >= 50%`, ok: t.catVsWpn.strat1Pct >= 50, value: `${t.catVsWpn.strat1Pct.toFixed(1)}%` },
+        { name: `${t.tier}: Kat vs Rumpf >= 50%`, ok: t.catVsTorso.strat1Pct >= 50, value: `${t.catVsTorso.strat1Pct.toFixed(1)}%` },
+        { name: `${t.tier}: Kat vs Schwach >= 50%`, ok: t.catVsWeak.strat1Pct >= 50, value: `${t.catVsWeak.strat1Pct.toFixed(1)}%` },
+        { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: `${t.humanVsAi.strat1Pct.toFixed(1)}%` },
+    ]),
     { name: 'Laufzeit < 60s', ok: Number(elapsedSec) < 60, value: `${elapsedSec}s` },
 ];
 

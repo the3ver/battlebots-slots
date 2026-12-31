@@ -2,57 +2,6 @@
  * Storage Service for Battlebots-Slots
  */
 import { SAVE_GAME_KEY, LAST_SEEN_VERSION_KEY, CURRENT_VERSION } from '../config/constants.js';
-import { ALL_PARTS } from '../data/parts.js';
-
-const PARTS_BY_ID = new Map(ALL_PARTS.map((p) => [p.id, p]));
-
-/**
- * Keeps saved item HP values aligned with current ALL_PARTS max HP scaling
- * while preserving the exact damage ratio (0 stays 0, full stays full).
- */
-function syncSavedItemHp(item) {
-    if (!item || typeof item !== 'object' || !item.id || !item.stats || typeof item.stats.hp !== 'number') {
-        return item;
-    }
-    const def = PARTS_BY_ID.get(item.id);
-    if (!def?.stats || typeof def.stats.hp !== 'number') {
-        return item;
-    }
-    const newMax = def.stats.hp;
-    const oldMax = item.stats.hp;
-    if (oldMax === newMax) {
-        return item;
-    }
-    item.stats.hp = newMax;
-    if (typeof item.currentHP === 'number') {
-        if (item.currentHP <= 0) {
-            item.currentHP = 0;
-        } else if (oldMax > 0 && item.currentHP >= oldMax) {
-            item.currentHP = newMax;
-        } else if (oldMax > 0) {
-            item.currentHP = Math.max(1, Math.min(newMax, Math.round((item.currentHP / oldMax) * newMax)));
-        } else {
-            item.currentHP = newMax;
-        }
-    }
-    return item;
-}
-
-function migrateSavedPlayer(player) {
-    if (player.robot && typeof player.robot === 'object') {
-        for (const slot of Object.keys(player.robot)) {
-            if (player.robot[slot]) {
-                syncSavedItemHp(player.robot[slot]);
-            }
-        }
-    }
-    if (Array.isArray(player.inventory)) {
-        for (const item of player.inventory) {
-            syncSavedItemHp(item);
-        }
-    }
-    return player;
-}
 
 export function savePlayerData(player, storage = (typeof localStorage !== 'undefined' ? localStorage : null)) {
     if (!storage) return false;
@@ -76,7 +25,7 @@ export function loadPlayerData(storage = (typeof localStorage !== 'undefined' ? 
         if (typeof parsed.credits !== 'number' || !parsed.robot || !Array.isArray(parsed.inventory)) {
             return null;
         }
-        return migrateSavedPlayer(parsed);
+        return parsed;
     } catch (e) {
         console.error("Fehler beim Laden des Spiels:", e);
         return null;
