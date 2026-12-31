@@ -222,72 +222,6 @@
             padding: 1px 5px;
             align-self: flex-start;
         }
-
-        .diagnose-info {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            padding: 10px 12px;
-            margin-bottom: 12px;
-            font-size: 0.78rem;
-            line-height: 1.5;
-            display: grid;
-            gap: 4px;
-        }
-
-        .diagnose-info code {
-            color: var(--cyan);
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.76rem;
-            word-break: break-all;
-        }
-
-        .diagnose-controls {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 12px;
-            font-size: 0.8rem;
-        }
-
-        .diagnose-controls select {
-            background: var(--surface);
-            color: var(--text);
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            padding: 5px 8px;
-            font-size: 0.8rem;
-        }
-
-        .diagnose-grid {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 8px;
-        }
-
-        .diagnose-card {
-            background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
-            border: 1px solid var(--border);
-            border-top: 3px solid var(--cyan);
-            border-radius: 10px;
-            padding: 8px;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .diagnose-card h2 {
-            margin: 0;
-            font-size: 0.78rem;
-            color: #f8fafc;
-        }
-
-        .diagnose-card p {
-            margin: 0;
-            font-size: 0.68rem;
-            color: var(--muted);
-            line-height: 1.3;
-        }
     </style>
 </head>
 <body data-mode="fest">
@@ -309,7 +243,7 @@
     <script type="module">
         import { ALL_PARTS } from './js/data/parts.js';
         import { RARITY_CONFIG, TYPE_ICONS } from './js/config/rarity.js';
-        import { mountPart, createPartModel, createViewerRig } from './js/models/index.js';
+        import { mountPart } from './js/models/index.js';
 
         const GROUPS = [
             { type: 'Waffe',     title: 'Waffen (Arm)' },
@@ -320,7 +254,6 @@
         ];
 
         const params = new URLSearchParams(window.location.search);
-        const isDiagnose = params.get('diagnose') === '1';
         let currentMode = params.get('mode') === 'hologramm' ? 'hologramm' : 'fest';
 
         const root = document.getElementById('catalog-root');
@@ -329,7 +262,6 @@
         const btnHolo = document.getElementById('btn-mode-hologramm');
 
         const handles = [];
-        const modeListeners = [];
 
         function updateModeUI() {
             document.body.dataset.mode = currentMode;
@@ -343,332 +275,97 @@
             for (const h of handles) {
                 if (h.ok && h.setMode) h.setMode(currentMode);
             }
-            for (const fn of modeListeners) fn(currentMode);
         }
 
         btnFest.addEventListener('click', () => setMode('fest'));
         btnHolo.addEventListener('click', () => setMode('hologramm'));
         updateModeUI();
 
-        async function runDiagnoseMode() {
-            const THREE = await import('./js/vendor/three.module.min.js');
-            const defaultPartId = ALL_PARTS.some((p) => p.id === params.get('part'))
-                ? params.get('part')
-                : 'arm008';
-            const part = ALL_PARTS.find((p) => p.id === defaultPartId) || ALL_PARTS[0];
+        const viewports = [];
 
-            function readGpuInfo() {
-                const c = document.createElement('canvas');
-                const gl = c.getContext('webgl2') || c.getContext('webgl');
-                if (!gl) {
-                    return { gpu: 'WebGL nicht verfügbar', depthBits: '—', maxTex: '—' };
-                }
-                const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-                const gpu = dbg
-                    ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)
-                    : gl.getParameter(gl.RENDERER);
-                const depthBits = gl.getParameter(gl.DEPTH_BITS);
-                const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-                const lose = gl.getExtension('WEBGL_lose_context');
-                if (lose) lose.loseContext();
-                return { gpu: String(gpu || 'unbekannt'), depthBits: String(depthBits), maxTex: String(maxTex) };
-            }
+        for (const group of GROUPS) {
+            const parts = ALL_PARTS.filter((p) => p.type === group.type);
+            if (parts.length === 0) continue;
 
-            const gpuInfo = readGpuInfo();
+            const section = document.createElement('section');
+            section.className = 'group-section';
 
-            const infoEl = document.createElement('section');
-            infoEl.className = 'diagnose-info';
-            infoEl.id = 'diagnose-info';
-            infoEl.innerHTML = [
-                `<div><strong>GPU:</strong> <code id="diag-gpu"></code></div>`,
-                `<div><strong>Tiefenbits:</strong> <code id="diag-depth"></code> · <strong>devicePixelRatio:</strong> <code id="diag-dpr"></code> · <strong>MAX_TEXTURE_SIZE:</strong> <code id="diag-maxtex"></code></div>`,
-            ].join('');
-            infoEl.querySelector('#diag-gpu').textContent = gpuInfo.gpu;
-            infoEl.querySelector('#diag-depth').textContent = gpuInfo.depthBits;
-            infoEl.querySelector('#diag-dpr').textContent = String(window.devicePixelRatio || 1);
-            infoEl.querySelector('#diag-maxtex').textContent = gpuInfo.maxTex;
+            const heading = document.createElement('h2');
+            heading.className = 'group-title';
+            heading.textContent = `${group.title} (${parts.length})`;
+            section.appendChild(heading);
 
-            const controls = document.createElement('div');
-            controls.className = 'diagnose-controls';
-            const label = document.createElement('label');
-            label.htmlFor = 'diag-part-select';
-            label.textContent = 'Bauteil:';
-            const select = document.createElement('select');
-            select.id = 'diag-part-select';
-            for (const p of ALL_PARTS) {
-                const opt = document.createElement('option');
-                opt.value = p.id;
-                opt.textContent = `${p.name} (${p.id})`;
-                if (p.id === part.id) opt.selected = true;
-                select.appendChild(opt);
-            }
-            select.addEventListener('change', () => {
-                const next = new URLSearchParams(window.location.search);
-                next.set('diagnose', '1');
-                next.set('part', select.value);
-                next.set('mode', currentMode);
-                window.location.search = next.toString();
-            });
-            controls.appendChild(label);
-            controls.appendChild(select);
+            const grid = document.createElement('div');
+            grid.className = 'parts-grid';
 
-            const grid = document.createElement('section');
-            grid.className = 'diagnose-grid';
-
-            function makeCard(key, title, desc) {
+            for (const part of parts) {
+                const rarity = RARITY_CONFIG[part.rarity] || RARITY_CONFIG.gewöhnlich;
                 const card = document.createElement('article');
-                card.className = 'diagnose-card';
-                card.dataset.diagnosePath = key;
-                const vp = document.createElement('div');
-                vp.className = 'part-viewport';
-                const h2 = document.createElement('h2');
-                h2.textContent = title;
-                const p = document.createElement('p');
-                p.textContent = desc;
-                card.appendChild(vp);
-                card.appendChild(h2);
-                card.appendChild(p);
+                card.className = 'part-card';
+                card.dataset.partId = part.id;
+                card.style.setProperty('--rarity-color', rarity.hex);
+
+                const viewport = document.createElement('div');
+                viewport.className = 'part-viewport';
+                viewport.dataset.mountState = 'loading';
+
+                const fallback = document.createElement('div');
+                fallback.className = 'part-fallback';
+                fallback.innerHTML = `${TYPE_ICONS[part.type] || ''}<span>2D-Symbol</span>`;
+                viewport.appendChild(fallback);
+
+                const nameEl = document.createElement('div');
+                nameEl.className = 'part-name';
+                nameEl.textContent = part.name;
+
+                const metaEl = document.createElement('div');
+                metaEl.className = 'part-meta';
+                metaEl.innerHTML = `<span class="part-rarity">${rarity.name}</span><span>${part.id}</span>`;
+
+                card.appendChild(viewport);
+                card.appendChild(nameEl);
+                card.appendChild(metaEl);
+
+                if (part.setName) {
+                    const setEl = document.createElement('div');
+                    setEl.className = 'part-set';
+                    setEl.textContent = part.setName;
+                    card.appendChild(setEl);
+                }
+
                 grid.appendChild(card);
-                return vp;
+                viewports.push({ viewport, part });
             }
 
-            const vpOld = makeCard('alt', 'Alter Weg', 'render + drawImage je Karte (mit Nachbarn)');
-            const vpNew = makeCard('neu', 'Neuer Weg (Atlas)', '1 Atlas-Pass, dann alle Kopien');
-            const vpDirect = makeCard('direkt', 'Direkt', 'Eigener WebGL-Kontext ohne Kopie');
-
-            root.appendChild(infoEl);
-            root.appendChild(controls);
-            root.appendChild(grid);
-
-            function addLights(scene) {
-                scene.add(new THREE.AmbientLight(0xcbd5e1, 0.7));
-                scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x334155, 1.5));
-                const key = new THREE.DirectionalLight(0xffffff, 2.3);
-                key.position.set(2.4, 3.4, 3.4);
-                scene.add(key);
-                const rim = new THREE.DirectionalLight(0x38bdf8, 1.35);
-                rim.position.set(-2.8, 1.6, -2.4);
-                scene.add(rim);
-                const fill = new THREE.DirectionalLight(0xfde68a, 0.8);
-                fill.position.set(-2.2, -1.2, 2.2);
-                scene.add(fill);
-            }
-
-            const cleanups = [];
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-            // 1) Alter Weg (nur hier für Handy-Diagnose): gemeinsamer WebGL-Puffer, je Karte render + drawImage
-            {
-                const offscreen = document.createElement('canvas');
-                const oldRenderer = new THREE.WebGLRenderer({ canvas: offscreen, alpha: true, antialias: true, preserveDrawingBuffer: false });
-                oldRenderer.setClearColor(0x000000, 0);
-                oldRenderer.outputColorSpace = THREE.SRGBColorSpace;
-                oldRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-                oldRenderer.toneMappingExposure = 1.15;
-
-                const outCanvas = document.createElement('canvas');
-                outCanvas.style.cssText = 'width:100%;height:100%;display:block';
-                vpOld.appendChild(outCanvas);
-                const outCtx = outCanvas.getContext('2d');
-
-                const neighborIds = ['wpn001', 'leg001', 'pwr004'];
-                const oldEntries = [part.id, ...neighborIds].map((id, idx) => {
-                    const pData = ALL_PARTS.find((x) => x.id === id) || part;
-                    const model = createPartModel(THREE, id, { mode: currentMode, partData: pData });
-                    const rig = createViewerRig(THREE, model.group, 1);
-                    const scene = new THREE.Scene();
-                    addLights(scene);
-                    scene.add(rig.pivot);
-                    const dummy = idx === 0 ? outCanvas : document.createElement('canvas');
-                    return { model, rig, scene, canvas: dummy, ctx: dummy.getContext('2d'), isTarget: idx === 0 };
-                });
-
-                modeListeners.push((m) => oldEntries.forEach((e) => e.model.setMode(m)));
-
-                let oldRaf = null;
-                let t0 = 0;
-                const drawOld = (now) => {
-                    if (!t0) t0 = now;
-                    const elapsed = (now - t0) * 0.001;
-                    const rect = vpOld.getBoundingClientRect();
-                    const css = Math.max(64, Math.round(rect.width || 110));
-                    const px = Math.round(css * dpr);
-                    for (let i = 0; i < oldEntries.length; i++) {
-                        const e = oldEntries[i];
-                        const sz = e.isTarget ? px : Math.max(64, px - (i * 12));
-                        if (e.canvas.width !== sz || e.canvas.height !== sz) {
-                            e.canvas.width = sz;
-                            e.canvas.height = sz;
-                        }
-                        if (offscreen.width !== sz || offscreen.height !== sz) {
-                            oldRenderer.setPixelRatio(1);
-                            oldRenderer.setSize(sz, sz, false);
-                        }
-                        e.rig.pivot.rotation.y = 0.55 + elapsed * 0.85;
-                        e.model.update(elapsed, true, css);
-                        oldRenderer.render(e.scene, e.rig.camera);
-                        e.ctx.clearRect(0, 0, sz, sz);
-                        e.ctx.drawImage(offscreen, 0, 0, sz, sz);
-                    }
-                    oldRaf = requestAnimationFrame(drawOld);
-                };
-                oldRaf = requestAnimationFrame(drawOld);
-                cleanups.push(() => {
-                    if (oldRaf) cancelAnimationFrame(oldRaf);
-                    oldEntries.forEach((e) => e.model.dispose());
-                    oldRenderer.dispose();
-                });
-            }
-
-            // 2) Neuer Weg (Atlas über reguläres mountPart)
-            const newHandle = await mountPart(vpNew, part.id, { mode: currentMode, partData: part });
-            handles.push(newHandle);
-            vpNew.dataset.mountState = newHandle.ok ? 'ok' : 'fallback';
-
-            // 3) Direkt gezeichnet (eigener WebGL-Kontext ohne 2D-Kopie)
-            {
-                const directCanvas = document.createElement('canvas');
-                directCanvas.style.cssText = 'width:100%;height:100%;display:block';
-                vpDirect.appendChild(directCanvas);
-
-                const directRenderer = new THREE.WebGLRenderer({ canvas: directCanvas, alpha: true, antialias: true, preserveDrawingBuffer: false });
-                directRenderer.setClearColor(0x000000, 0);
-                directRenderer.outputColorSpace = THREE.SRGBColorSpace;
-                directRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-                directRenderer.toneMappingExposure = 1.15;
-
-                const model = createPartModel(THREE, part.id, { mode: currentMode, partData: part });
-                const rig = createViewerRig(THREE, model.group, 1);
-                const scene = new THREE.Scene();
-                addLights(scene);
-                scene.add(rig.pivot);
-
-                modeListeners.push((m) => model.setMode(m));
-
-                let directRaf = null;
-                let t0 = 0;
-                const drawDirect = (now) => {
-                    if (!t0) t0 = now;
-                    const elapsed = (now - t0) * 0.001;
-                    const rect = vpDirect.getBoundingClientRect();
-                    const css = Math.max(64, Math.round(rect.width || 110));
-                    const px = Math.round(css * dpr);
-                    if (directCanvas.width !== px || directCanvas.height !== px) {
-                        directRenderer.setPixelRatio(1);
-                        directRenderer.setSize(px, px, false);
-                    }
-                    rig.pivot.rotation.y = 0.55 + elapsed * 0.85;
-                    model.update(elapsed, true, css);
-                    directRenderer.render(scene, rig.camera);
-                    directRaf = requestAnimationFrame(drawDirect);
-                };
-                directRaf = requestAnimationFrame(drawDirect);
-                cleanups.push(() => {
-                    if (directRaf) cancelAnimationFrame(directRaf);
-                    model.dispose();
-                    directRenderer.dispose();
-                });
-            }
-
-            statusLine.textContent = `Diagnose-Modus: ${part.name} (${part.id})`;
-            document.body.dataset.diagnoseReady = 'true';
-            document.body.dataset.catalogReady = 'true';
-
-            window.addEventListener('pagehide', () => {
-                for (const fn of cleanups) fn();
-                for (const h of handles) h.unmount();
-            });
+            section.appendChild(grid);
+            root.appendChild(section);
         }
 
-        if (isDiagnose) {
-            await runDiagnoseMode();
-        } else {
-            const viewports = [];
+        let mountedOk = 0;
+        let fallbackCount = 0;
 
-            for (const group of GROUPS) {
-                const parts = ALL_PARTS.filter((p) => p.type === group.type);
-                if (parts.length === 0) continue;
-
-                const section = document.createElement('section');
-                section.className = 'group-section';
-
-                const heading = document.createElement('h2');
-                heading.className = 'group-title';
-                heading.textContent = `${group.title} (${parts.length})`;
-                section.appendChild(heading);
-
-                const grid = document.createElement('div');
-                grid.className = 'parts-grid';
-
-                for (const part of parts) {
-                    const rarity = RARITY_CONFIG[part.rarity] || RARITY_CONFIG.gewöhnlich;
-                    const card = document.createElement('article');
-                    card.className = 'part-card';
-                    card.dataset.partId = part.id;
-                    card.style.setProperty('--rarity-color', rarity.hex);
-
-                    const viewport = document.createElement('div');
-                    viewport.className = 'part-viewport';
-                    viewport.dataset.mountState = 'loading';
-
-                    const fallback = document.createElement('div');
-                    fallback.className = 'part-fallback';
-                    fallback.innerHTML = `${TYPE_ICONS[part.type] || ''}<span>2D-Symbol</span>`;
-                    viewport.appendChild(fallback);
-
-                    const nameEl = document.createElement('div');
-                    nameEl.className = 'part-name';
-                    nameEl.textContent = part.name;
-
-                    const metaEl = document.createElement('div');
-                    metaEl.className = 'part-meta';
-                    metaEl.innerHTML = `<span class="part-rarity">${rarity.name}</span><span>${part.id}</span>`;
-
-                    card.appendChild(viewport);
-                    card.appendChild(nameEl);
-                    card.appendChild(metaEl);
-
-                    if (part.setName) {
-                        const setEl = document.createElement('div');
-                        setEl.className = 'part-set';
-                        setEl.textContent = part.setName;
-                        card.appendChild(setEl);
-                    }
-
-                    grid.appendChild(card);
-                    viewports.push({ viewport, part });
-                }
-
-                section.appendChild(grid);
-                root.appendChild(section);
+        for (const { viewport, part } of viewports) {
+            const handle = await mountPart(viewport, part.id, { mode: currentMode, partData: part });
+            handles.push(handle);
+            if (handle.ok) {
+                viewport.dataset.mountState = 'ok';
+                mountedOk += 1;
+            } else {
+                viewport.dataset.mountState = 'fallback';
+                viewport.dataset.fallbackReason = handle.reason || 'error';
+                fallbackCount += 1;
             }
-
-            let mountedOk = 0;
-            let fallbackCount = 0;
-
-            for (const { viewport, part } of viewports) {
-                const handle = await mountPart(viewport, part.id, { mode: currentMode, partData: part });
-                handles.push(handle);
-                if (handle.ok) {
-                    viewport.dataset.mountState = 'ok';
-                    mountedOk += 1;
-                } else {
-                    viewport.dataset.mountState = 'fallback';
-                    viewport.dataset.fallbackReason = handle.reason || 'error';
-                    fallbackCount += 1;
-                }
-            }
-
-            statusLine.textContent = fallbackCount > 0
-                ? `${ALL_PARTS.length} Bauteile (${fallbackCount} im 2D-Rückfall)`
-                : `${mountedOk} / ${ALL_PARTS.length} 3D-Modelle aktiv`;
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-            document.body.dataset.catalogReady = 'true';
-
-            window.addEventListener('pagehide', () => {
-                for (const h of handles) h.unmount();
-            });
         }
+
+        statusLine.textContent = fallbackCount > 0
+            ? `${ALL_PARTS.length} Bauteile (${fallbackCount} im 2D-Rückfall)`
+            : `${mountedOk} / ${ALL_PARTS.length} 3D-Modelle aktiv`;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        document.body.dataset.catalogReady = 'true';
+
+        window.addEventListener('pagehide', () => {
+            for (const h of handles) h.unmount();
+        });
     </script>
 </body>
 </html>
