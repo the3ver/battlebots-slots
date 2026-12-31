@@ -89,4 +89,17 @@ test.describe('3D-Modelle Übersichtsseite (modelle.html)', () => {
         expect(fallbackCount).toBe(61);
         expect(firstFallbackVisible).toBe(true);
     });
+
+    test('?diagnose=1 zeigt die reguläre Übersicht ohne JS-Fehler', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto('/modelle.html?diagnose=1');
+        await page.waitForSelector('body[data-catalog-ready="true"]');
+
+        expect(errors).toEqual([]);
+        expect(await page.locator('.part-card').count()).toBe(61);
+        expect(await page.locator('.diagnose-card').count()).toBe(0);
+    });
 });
