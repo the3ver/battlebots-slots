@@ -106,10 +106,13 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         expect(diffStats.maxChannelDiff).toBeLessThanOrEqual(2);
     });
 
-    test('6 Karten liefern über mehrere Frames je Karte das Einzelbild ohne veraltete oder leere Frames', async ({ page }) => {
+    test('6 Karten liefern über mehrere Frames je Karte das Einzelbild ohne veraltete oder leere Frames', async ({ page, browserName }) => {
         await openSandbox(page);
 
-        const stats = await page.evaluate(async () => {
+        // Kantenpixel hängen beim Software-Rendering des CI-Runners von Lage und Größe des Atlas ab.
+        // Referenz sind deshalb dieselben 6 Karten in gleicher Lage, frisch montiert mit genau einem Frame.
+        // Chromium vergleicht zusätzlich mit der einzeln gezeichneten Karte.
+        const stats = await page.evaluate(async (compareSolo) => {
             const { mountPart } = await import('./js/models/index.js');
             const specs = [
                 { id: 'wpn001', w: 96, h: 96, mode: 'fest' },
@@ -125,70 +128,113 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
             );
 
-            const soloFrames = [];
-            for (const spec of specs) {
+            // Atlas-Größe und Zelle jeder Kopie mitschreiben, um die gleiche Lage zu belegen.
+            let layout = [];
+            const origDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+            CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+                if (args.length === 8) layout.push([source.width, source.height, ...args.slice(0, 4)].join(','));
+                return origDrawImage.call(this, source, ...args);
+            };
+            const takeLayout = () => {
+                const taken = layout.join(';');
+                layout = [];
+                return taken;
+            };
+
+            const mount = async (spec, left, top) => {
                 const el = document.createElement('div');
-                el.style.cssText = `width:${spec.w}px;height:${spec.h}px;position:fixed;left:0;top:0;z-index:9999`;
+                el.style.cssText = `width:${spec.w}px;height:${spec.h}px;position:fixed;left:${left}px;top:${top}px;z-index:9999`;
                 document.body.appendChild(el);
-                const h = await mountPart(el, spec.id, { mode: spec.mode });
-                const canvas = el.querySelector('canvas');
-                const frames = [];
-                for (const ts of timestamps) {
-                    await window.__stepFrame(ts);
-                    frames.push(snap(canvas));
+                const handle = await mountPart(el, spec.id, { mode: spec.mode });
+                return { el, handle, canvas: el.querySelector('canvas') };
+            };
+            const drop = (card) => {
+                card.handle.unmount();
+                card.el.remove();
+            };
+            // Eine Hilfskarte setzt die Startzeit auf den ersten Zeitpunkt und geht vor dem nächsten Frame,
+            // so bekommen die 6 Karten auch bei späteren Zeitpunkten nur die angeforderten Frames.
+            const mountGrid = async () => {
+                const primer = await mount({ id: 'wpn001', w: 64, h: 64, mode: 'fest' }, 400, 400);
+                await window.__stepFrame(timestamps[0]);
+                const cards = [];
+                for (let i = 0; i < specs.length; i++) {
+                    cards.push(await mount(specs[i], (i % 3) * 130, Math.floor(i / 3) * 130));
                 }
-                h.unmount();
-                el.remove();
-                soloFrames.push(frames);
+                drop(primer);
+                takeLayout();
+                return cards;
+            };
+
+            const gridRefs = [];
+            for (const ts of timestamps) {
+                const cards = await mountGrid();
+                await window.__stepFrame(ts);
+                gridRefs.push({ layout: takeLayout(), images: cards.map((card) => snap(card.canvas)) });
+                cards.forEach(drop);
             }
 
-            const hosts = [];
-            const handles = [];
-            const canvases = [];
-            for (let i = 0; i < specs.length; i++) {
-                const spec = specs[i];
-                const el = document.createElement('div');
-                el.style.cssText = `width:${spec.w}px;height:${spec.h}px;position:fixed;left:${(i % 3) * 130}px;top:${Math.floor(i / 3) * 130}px;z-index:9999`;
-                document.body.appendChild(el);
-                hosts.push(el);
-                handles.push(await mountPart(el, spec.id, { mode: spec.mode }));
-                canvases.push(el.querySelector('canvas'));
+            const soloRefs = [];
+            if (compareSolo) {
+                for (const spec of specs) {
+                    const card = await mount(spec, 0, 0);
+                    const frames = [];
+                    for (const ts of timestamps) {
+                        await window.__stepFrame(ts);
+                        frames.push(snap(card.canvas));
+                    }
+                    drop(card);
+                    soloRefs.push(frames);
+                }
             }
 
+            let comparisons = 0;
+            let emptyReferences = 0;
             let blankFrames = 0;
+            let layoutMismatches = 0;
             let maxLargeDiffRatio = 0;
+            const compare = (a, b) => {
+                let nonEmptyA = 0;
+                let nonEmptyB = 0;
+                let largeDiff = 0;
+                for (let i = 0; i < a.length; i += 4) {
+                    if (a[i + 3] > 0) nonEmptyA++;
+                    if (b[i + 3] > 0) nonEmptyB++;
+                    const d = Math.max(
+                        Math.abs(a[i] - b[i]),
+                        Math.abs(a[i + 1] - b[i + 1]),
+                        Math.abs(a[i + 2] - b[i + 2]),
+                        Math.abs(a[i + 3] - b[i + 3])
+                    );
+                    if (d > 20) largeDiff++;
+                }
+                comparisons++;
+                if (nonEmptyA === 0) emptyReferences++;
+                if (nonEmptyB === 0) blankFrames++;
+                const ratio = nonEmptyA > 0 ? largeDiff / nonEmptyA : 0;
+                if (ratio > maxLargeDiffRatio) maxLargeDiffRatio = ratio;
+            };
+
+            const cards = await mountGrid();
             for (let f = 0; f < timestamps.length; f++) {
                 await window.__stepFrame(timestamps[f]);
+                if (takeLayout() !== gridRefs[f].layout) layoutMismatches++;
                 for (let c = 0; c < specs.length; c++) {
-                    const a = soloFrames[c][f];
-                    const b = snap(canvases[c]);
-                    let nonEmptyA = 0;
-                    let nonEmptyB = 0;
-                    let largeDiff = 0;
-                    for (let i = 0; i < a.length; i += 4) {
-                        if (a[i + 3] > 0) nonEmptyA++;
-                        if (b[i + 3] > 0) nonEmptyB++;
-                        const d = Math.max(
-                            Math.abs(a[i] - b[i]),
-                            Math.abs(a[i + 1] - b[i + 1]),
-                            Math.abs(a[i + 2] - b[i + 2]),
-                            Math.abs(a[i + 3] - b[i + 3])
-                        );
-                        if (d > 20) largeDiff++;
-                    }
-                    if (nonEmptyB === 0 && nonEmptyA > 0) blankFrames++;
-                    const ratio = nonEmptyA > 0 ? largeDiff / nonEmptyA : 0;
-                    if (ratio > maxLargeDiffRatio) maxLargeDiffRatio = ratio;
+                    const current = snap(cards[c].canvas);
+                    compare(gridRefs[f].images[c], current);
+                    if (compareSolo) compare(soloRefs[c][f], current);
                 }
             }
+            cards.forEach(drop);
+            CanvasRenderingContext2D.prototype.drawImage = origDrawImage;
+            return { comparisons, emptyReferences, blankFrames, layoutMismatches, maxLargeDiffRatio };
+        }, browserName === 'chromium');
 
-            for (const h of handles) h.unmount();
-            for (const el of hosts) el.remove();
-            return { blankFrames, maxLargeDiffRatio };
-        });
-
+        expect(stats.comparisons).toBe(browserName === 'chromium' ? 144 : 72);
+        expect(stats.emptyReferences).toBe(0);
         expect(stats.blankFrames).toBe(0);
         expect(stats.maxLargeDiffRatio).toBeLessThanOrEqual(0.005);
+        expect(stats.layoutMismatches).toBe(0);
     });
 
     test('Helligkeit eines Hologramms schwankt zwischen aufeinanderfolgenden Frames nur gering', async ({ page }) => {
