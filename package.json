@@ -1,6 +1,6 @@
 {
   "name": "battlebots-slots",
-  "version": "1.4.0",
+  "version": "1.4.2",
   "description": "Ein taktisches Mech-Baukasten- und Arena-Battler-Browserspiel",
   "type": "module",
   "scripts": {

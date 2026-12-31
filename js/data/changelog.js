@@ -3,10 +3,23 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.4.2',
+        title: "Klarer Text bei der Notfall-Hilfe",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🛠️',
+                title: "Notfall-Hilfe nennt den richtigen Grund",
+                description: "Ist nur das aktuelle Marktangebot zu teuer, sagt der Hinweis das jetzt so, statt zu behaupten, dein Geld reiche für gar keine Waffe."
+            }
+        ]
+    },
+    {
         version: '1.4.0',
         title: "Arenen-Leiter & fünf Bosse",
         date: 'Dezember 2026',
-        badge: 'NEU',
+        badge: 'UPDATE',
         highlights: [
             {
                 icon: '🏟️',

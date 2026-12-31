@@ -5,7 +5,7 @@ export function emergencyBannerHtml(status, { bannerId, buttonId }) {
     if (!status.isDeadEnd) return '';
     const cause = status.marketLacksWeapon
         ? 'Der Schwarzmarkt führt gerade keine Waffe, die du bezahlen kannst. Nach dem nächsten Kampf gibt es neue Ware.'
-        : 'Dein Bot ist nicht kampfbereit und auch durch Verkaufen reichen deine Credits nicht für eine Waffe.';
+        : 'Dein Bot ist nicht kampfbereit, und auch durch Verkaufen reicht dein Geld für keine Waffe aus dem aktuellen Angebot.';
     return `
         <div id="${bannerId}" class="card p-3 border-amber-400/60 bg-amber-950/35 mb-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
