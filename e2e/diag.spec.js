@@ -50,7 +50,17 @@ test('Messung: Abweichung Einzelbild gegen 6 Karten', async ({ page }) => {
             return { el, h, canvas: el.querySelector('canvas') };
         };
         const drop = (c) => { c.h.unmount(); c.el.remove(); };
-        const grab = (c) => ({ data: c.canvas.getContext('2d').getImageData(0, 0, c.canvas.width, c.canvas.height).data, url: c.canvas.toDataURL(), w: c.canvas.width });
+        const sichtbar = (c) => {
+            const o = document.createElement('canvas');
+            o.width = c.width;
+            o.height = c.height;
+            const x = o.getContext('2d');
+            x.fillStyle = '#0f172a';
+            x.fillRect(0, 0, o.width, o.height);
+            x.drawImage(c, 0, 0);
+            return x.getImageData(0, 0, o.width, o.height).data;
+        };
+        const grab = (c) => ({ sicht: sichtbar(c.canvas), data: c.canvas.getContext('2d').getImageData(0, 0, c.canvas.width, c.canvas.height).data, url: c.canvas.toDataURL(), w: c.canvas.width });
         // Aufnahme der Karte i in vier Anordnungen, je 12 Frames mit denselben Zeitstempeln
         const record = async (i, setup) => {
             const all = [];
@@ -75,6 +85,7 @@ test('Messung: Abweichung Einzelbild gegen 6 Karten', async ({ page }) => {
             for (const setup of ['allein', 'nach-vorgaengern', 'grosser-atlas', 'alle-6']) {
                 const other = await record(i, setup);
                 let worst = null;
+                let sichtMax = 0, sichtRatio = 0;
                 for (let f = setup === 'grosser-atlas' ? 1 : 0; f < times.length; f++) {
                     const a = base[f].data;
                     const b = other[f].data;
@@ -95,6 +106,15 @@ test('Messung: Abweichung Einzelbild gegen 6 Karten', async ({ page }) => {
                             pixels.push({ x: (p / 4) % base[f].w, y: Math.floor(p / 4 / base[f].w), allein: [...a.slice(p, p + 4)], andere: [...b.slice(p, p + 4)] });
                         }
                     }
+                    let sichtLarge = 0;
+                    const sa = base[f].sicht;
+                    const sb = other[f].sicht;
+                    for (let p = 0; p < sa.length; p += 4) {
+                        const d = Math.max(Math.abs(sa[p] - sb[p]), Math.abs(sa[p + 1] - sb[p + 1]), Math.abs(sa[p + 2] - sb[p + 2]));
+                        sichtMax = Math.max(sichtMax, d);
+                        if (d > 20) sichtLarge++;
+                    }
+                    sichtRatio = Math.max(sichtRatio, sichtLarge / filled);
                     const row = { karte: specs[i][0], setup, frame: f, filled, any, large, ratio: large / filled, maxRGBA: max, pixels: pixels.slice(0, 8) };
                     if (!worst || row.ratio > worst.ratio || (row.ratio === worst.ratio && row.any > worst.any)) {
                         worst = row;
@@ -102,7 +122,7 @@ test('Messung: Abweichung Einzelbild gegen 6 Karten', async ({ page }) => {
                         images[`${specs[i][0]}-${setup}-andere`] = other[f].url;
                     }
                 }
-                rows.push(worst);
+                rows.push({ ...worst, pixels: worst.pixels.slice(0, 2), sichtRatio, sichtMax });
             }
         }
         return { rows, images };

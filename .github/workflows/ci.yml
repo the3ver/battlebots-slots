@@ -44,6 +44,8 @@ jobs:
         with:
           name: diag
           path: diag/
+      - name: 0 eingeplante Tests muss rot werden
+        run: xvfb-run -a npx playwright test --project=firefox-3d --grep gibt-es-nicht
 
   test:
     runs-on: ubuntu-latest
