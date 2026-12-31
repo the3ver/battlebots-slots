@@ -108,7 +108,19 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
             await page.waitForTimeout(30);
         }
 
+        try {
         await expect(page.locator('#market-items .part-preview[data-mount-state="ok"]')).toHaveCount(6);
+        } catch (err) {
+            console.log('DIAG', JSON.stringify(await page.evaluate(() => ({
+                states: [...document.querySelectorAll('#market-items .part-preview')].map((e) => e.dataset.mountState),
+                canvases: document.querySelectorAll('#market-items canvas').length,
+                gl: window.__webglStats,
+                marketHidden: document.querySelector('#market-items').offsetParent === null,
+                modal: [...document.querySelectorAll('[id*=modal]')].filter((e) => e.offsetParent !== null).map((e) => e.id),
+            }))), errors.join('|'));
+            throw err;
+        }
+
 
         const state = await page.evaluate(() => ({
             webgl: window.__webglStats,

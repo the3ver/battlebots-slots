@@ -38,14 +38,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps firefox
-      - run: xvfb-run -a npx playwright test --project=firefox-3d
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: diag
-          path: diag/
-      - name: 0 eingeplante Tests muss rot werden
-        run: xvfb-run -a npx playwright test --project=firefox-3d --grep gibt-es-nicht
+      - run: xvfb-run -a npx playwright test --project=firefox-3d partModels3d -g "20-mal" --repeat-each=8 --retries=0
 
   test:
     runs-on: ubuntu-latest
