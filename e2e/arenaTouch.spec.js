@@ -15,6 +15,22 @@ function equippedSave() {
     };
 }
 
+// startBattle() würfelt den Gegner beim Bestätigen. Danach einen neuen Kampf mit festen Teilen aufbauen.
+async function setOpponent(page, ids) {
+    await page.evaluate(async (ids) => {
+        const { gameState } = await import('/js/state/gameState.js');
+        const { ALL_PARTS } = await import('/js/data/parts.js');
+        const { createBattle } = await import('/js/services/battleSim.js');
+        const { renderArena } = await import('/js/ui/renderArena.js');
+        gameState.opponent = Object.fromEntries(Object.entries(ids).map(([slot, id]) => {
+            const base = ALL_PARTS.find((part) => part.id === id);
+            return [slot, { ...base, instanceId: `o-${slot}`, currentHP: base.stats.hp }];
+        }));
+        gameState.battleState.sim = createBattle({ robotA: gameState.player.robot, robotB: gameState.opponent, seed: 1 });
+        renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
+    }, ids);
+}
+
 async function openArena(page, { opponent } = {}) {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto('/');
@@ -25,17 +41,8 @@ async function openArena(page, { opponent } = {}) {
     }, { version: CURRENT_VERSION, save: equippedSave() });
     await page.reload();
     await page.click('#nav-arena');
-    if (opponent) {
-        await page.evaluate(async ({ ids }) => {
-            const { gameState } = await import('/js/state/gameState.js');
-            const { ALL_PARTS } = await import('/js/data/parts.js');
-            gameState.opponent = Object.fromEntries(Object.entries(ids).map(([slot, id]) => {
-                const base = ALL_PARTS.find((part) => part.id === id);
-                return [slot, { ...base, instanceId: `o-${slot}`, currentHP: base.stats.hp }];
-            }));
-        }, { ids: opponent });
-    }
     await page.click('[data-dialog-action="confirm"]');
+    if (opponent) await setOpponent(page, opponent);
     for (const stepMs of [1000, 1000, 1000, 750, 350]) await page.clock.fastForward(stepMs);
     await expect(page.locator('#arena-countdown-overlay')).toBeHidden();
 }
@@ -153,9 +160,13 @@ test.describe('Antippen in der Arena-Szene (390x844, Touch)', () => {
     });
 
     test('neben einem Wrack wählt jeder Tipp ein intaktes Teil in Reichweite', async ({ page }) => {
-        await openArena(page, {
-            opponent: { 'L-Arm': 'wpn005', 'R-Arm': 'wpn006', Rumpf: 'arm004', Beine: 'leg005', Energie: 'pwr003' },
+        const opponent = { 'L-Arm': 'wpn005', 'R-Arm': 'wpn006', Rumpf: 'arm004', Beine: 'leg005', Energie: 'pwr003' };
+        await openArena(page, { opponent });
+        const mounted = await page.evaluate(async () => {
+            const { gameState } = await import('/js/state/gameState.js');
+            return Object.fromEntries(Object.entries(gameState.battleState.sim.sides.b.parts).map(([slot, part]) => [slot, part?.id]));
         });
+        expect(mounted).toEqual(opponent);
         await page.evaluate(async () => {
             const { gameState } = await import('/js/state/gameState.js');
             gameState.battleState.sim.sides.b.parts['R-Arm'].currentHP = 0;
@@ -185,10 +196,28 @@ test.describe('Antippen in der Arena-Szene (390x844, Touch)', () => {
                 }
             }
             const near = wreck.filter((w) => visible.some((v) => Math.hypot(v.x - w.x, v.y - w.y) <= 20));
-            return { tapped: near.length, missed: near.filter((w) => !intact(at(w.x, w.y))) };
+
+            const THREE = await import('/js/vendor/three.module.min.js');
+            const orig = THREE.Raycaster.prototype.intersectObjects;
+            let raycasts = 0;
+            THREE.Raycaster.prototype.intersectObjects = function (...args) {
+                raycasts += 1;
+                return orig.apply(this, args);
+            };
+            const missed = [];
+            let maxRaycasts = 0;
+            for (const w of near) {
+                raycasts = 0;
+                if (!intact(at(w.x, w.y))) missed.push(w);
+                maxRaycasts = Math.max(maxRaycasts, raycasts);
+            }
+            THREE.Raycaster.prototype.intersectObjects = orig;
+            return { tapped: near.length, missed, maxRaycasts };
         });
         expect(result.tapped).toBeGreaterThan(50);
         expect(result.missed).toEqual([]);
+        // Wrack und Linien sind nicht im Raycast: ein direkter Schuss, dann trifft fast der erste Kandidat.
+        expect(result.maxRaycasts).toBeLessThanOrEqual(5);
     });
 
     for (const kind of ['kein Kontext', 'Renderer-Aufbau scheitert']) {
