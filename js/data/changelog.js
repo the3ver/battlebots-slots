@@ -31,6 +31,19 @@ export const CHANGELOG_HISTORY = [
         ]
     },
     {
+        version: '1.3.10',
+        title: "3D-Vorschau erholt sich",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🔧',
+                title: "3D-Vorschau kommt zurück",
+                description: "Konnte dein Browser die 3D-Ansicht einmal nicht starten, blieben die Teile bisher bis zum Neuladen flache Symbole. Jetzt versucht es das Spiel beim nächsten Wechsel zwischen Markt und Werkstatt erneut."
+            }
+        ]
+    },
+    {
         version: '1.3.9',
         title: "Automatisches Speichern & Eigene Dialoge",
         date: 'Dezember 2026',
@@ -186,7 +199,7 @@ export const CHANGELOG_HISTORY = [
         version: '1.3.0',
         title: "Interaktiver 'Was gibt's Neues' Screen & Archiv",
         date: 'Februar 2026',
-        badge: 'NEU',
+        badge: 'UPDATE',
         highlights: [
             {
                 icon: '📋',
