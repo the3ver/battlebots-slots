@@ -8,11 +8,13 @@ const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
 const ATLAS_CELL_PAD = 2;
 const ATLAS_DEFAULT_MAX_DIM = 4096;
+const MAX_RENDERER_FAILURES = 5; // in Folge; danach bleibt es bis zum Neuladen beim 2D-Symbol
 
 let threePromise = null;
 let threeLoadAttempt = 0;
 let sharedRenderer = null;
-let rendererFailed = false;
+let rendererFailures = 0;
+let rendererRetryBlocked = false;
 let sharedCanvas = null;
 let contextLost = false;
 let atlasWidth = 0;
@@ -216,10 +218,27 @@ function unmountInstance(inst, { skipTeardown = false } = {}) {
     }
 }
 
+/**
+ * Räumt nach einem fehlgeschlagenen Aufbau auf. Ein späterer Ansichtswechsel darf es erneut versuchen,
+ * die übrigen Karten desselben Durchgangs nicht: die Sperre fällt erst im nächsten Task.
+ */
+function abortRendererSetup(gl) {
+    gl?.getExtension?.('WEBGL_lose_context')?.loseContext();
+    sharedRenderer = null;
+    sharedCanvas = null;
+    rendererFailures += 1;
+    rendererRetryBlocked = true;
+    setTimeout(() => {
+        rendererRetryBlocked = false;
+    }, 0);
+    return null;
+}
+
 function ensureRenderer(THREE) {
     if (sharedRenderer) return sharedRenderer;
-    if (rendererFailed) return null;
+    if (rendererRetryBlocked || rendererFailures >= MAX_RENDERER_FAILURES) return null;
 
+    let gl = null;
     try {
         sharedCanvas = document.createElement('canvas');
         const ctxAttrs = {
@@ -228,14 +247,9 @@ function ensureRenderer(THREE) {
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false,
         };
-        const gl =
-            sharedCanvas.getContext('webgl2', ctxAttrs) ||
-            sharedCanvas.getContext('webgl', ctxAttrs);
-        if (!gl) {
-            rendererFailed = true;
-            sharedCanvas = null;
-            return null;
-        }
+        // Nur WebGL 2: Das eingebundene Three.js kann kein WebGL 1.
+        gl = sharedCanvas.getContext('webgl2', ctxAttrs);
+        if (!gl) return abortRendererSetup(null);
         const maxTex = (typeof gl.getParameter === 'function' && gl.getParameter(gl.MAX_TEXTURE_SIZE)) || ATLAS_DEFAULT_MAX_DIM;
         const maxVp = typeof gl.getParameter === 'function' ? gl.getParameter(gl.MAX_VIEWPORT_DIMS) : null;
         const maxVpDim = maxVp && maxVp.length >= 2 ? Math.min(maxVp[0], maxVp[1]) : maxTex;
@@ -259,12 +273,10 @@ function ensureRenderer(THREE) {
             sharedCanvas.addEventListener('webglcontextlost', onContextLost, false);
             sharedCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
         }
+        rendererFailures = 0;
         return sharedRenderer;
     } catch {
-        rendererFailed = true;
-        sharedRenderer = null;
-        sharedCanvas = null;
-        return null;
+        return abortRendererSetup(gl);
     }
 }
 
