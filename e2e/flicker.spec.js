@@ -11,6 +11,19 @@ async function openSandbox(page) {
     }));
     await page.goto('/__flicker-sandbox.html');
     await page.evaluate(() => {
+        // webgl2 bleibt auf dem Runner direkt nach einem Abbau selten aus. Wie das Spiel beim nächsten
+        // Ansichtswechsel versucht der Test es einmal im nächsten Task erneut.
+        window.__mount = async (el, id, options) => {
+            const { mountPart } = await import('/js/models/index.js');
+            let handle = await mountPart(el, id, options);
+            if (!handle.ok) {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                handle = await mountPart(el, id, options);
+            }
+            if (!handle.ok) throw new Error(`3D-Karte ${id} ließ sich nicht montieren: ${handle.reason}`);
+            return handle;
+        };
+
         const origRAF = window.requestAnimationFrame.bind(window);
         let queued = [];
         let seq = 0;
@@ -39,11 +52,10 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
 
         // 1) Zielkarte allein bei festem Winkel aufnehmen
         const soloPixels = await page.evaluate(async () => {
-            const { mountPart } = await import('./js/models/index.js');
             const el = document.createElement('div');
             el.style.cssText = 'width:128px;height:128px;position:fixed;left:0;top:0;z-index:9999';
             document.body.appendChild(el);
-            const h = await mountPart(el, 'wpn001', { mode: 'fest' });
+            const h = await window.__mount(el, 'wpn001', { mode: 'fest' });
             await window.__stepFrame(1000);
             const canvas = el.querySelector('canvas');
             const data = Array.from(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data);
@@ -55,7 +67,6 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         // 2) Zielkarte zusammen mit 6 Nachbarn unterschiedlicher Größe montieren
         // Ohne Frame-Zuruf zeichnet beim Montieren nichts; danach rendert ein Atlas-Durchgang alle Karten.
         await page.evaluate(async () => {
-            const { mountPart } = await import('./js/models/index.js');
             const specs = [
                 { id: 'arm001', w: 64, h: 64, mode: 'hologramm' },
                 { id: 'leg001', w: 96, h: 96, mode: 'fest' },
@@ -73,7 +84,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 if (spec.target) el.id = 'atlas-target-host';
                 document.body.appendChild(el);
                 window.__testHosts.push(el);
-                window.__testHandles.push(await mountPart(el, spec.id, { mode: spec.mode }));
+                window.__testHandles.push(await window.__mount(el, spec.id, { mode: spec.mode }));
             }
             await window.__stepFrame(1000);
         });
@@ -111,9 +122,10 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
 
         // Kantenpixel hängen beim Software-Rendering des CI-Runners von Lage und Größe des Atlas ab.
         // Referenz sind deshalb dieselben 6 Karten in gleicher Lage, frisch montiert mit genau einem Frame.
-        // Chromium vergleicht zusätzlich mit der einzeln gezeichneten Karte.
-        const stats = await page.evaluate(async (compareSolo) => {
-            const { mountPart } = await import('./js/models/index.js');
+        // Dazu der Vergleich mit der einzeln gezeichneten Karte: Er findet eine Karte, die dauerhaft
+        // das falsche Bild zeigt. Firefox braucht dafür Spielraum für die Lage (Runner höchstens 0,0197,
+        // vertauschte Karte 1,27).
+        const stats = await page.evaluate(async () => {
             const specs = [
                 { id: 'wpn001', w: 96, h: 96, mode: 'fest' },
                 { id: 'arm001', w: 64, h: 64, mode: 'hologramm' },
@@ -145,7 +157,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 const el = document.createElement('div');
                 el.style.cssText = `width:${spec.w}px;height:${spec.h}px;position:fixed;left:${left}px;top:${top}px;z-index:9999`;
                 document.body.appendChild(el);
-                const handle = await mountPart(el, spec.id, { mode: spec.mode });
+                const handle = await window.__mount(el, spec.id, { mode: spec.mode });
                 return { el, handle, canvas: el.querySelector('canvas') };
             };
             const drop = (card) => {
@@ -175,24 +187,23 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
             }
 
             const soloRefs = [];
-            if (compareSolo) {
-                for (const spec of specs) {
-                    const card = await mount(spec, 0, 0);
-                    const frames = [];
-                    for (const ts of timestamps) {
-                        await window.__stepFrame(ts);
-                        frames.push(snap(card.canvas));
-                    }
-                    drop(card);
-                    soloRefs.push(frames);
+            for (const spec of specs) {
+                const card = await mount(spec, 0, 0);
+                const frames = [];
+                for (const ts of timestamps) {
+                    await window.__stepFrame(ts);
+                    frames.push(snap(card.canvas));
                 }
+                drop(card);
+                soloRefs.push(frames);
             }
 
             let comparisons = 0;
             let emptyReferences = 0;
             let blankFrames = 0;
             let layoutMismatches = 0;
-            let maxLargeDiffRatio = 0;
+            let maxGridRatio = 0;
+            let maxSoloRatio = 0;
             const compare = (a, b) => {
                 let nonEmptyA = 0;
                 let nonEmptyB = 0;
@@ -211,8 +222,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 comparisons++;
                 if (nonEmptyA === 0) emptyReferences++;
                 if (nonEmptyB === 0) blankFrames++;
-                const ratio = nonEmptyA > 0 ? largeDiff / nonEmptyA : 0;
-                if (ratio > maxLargeDiffRatio) maxLargeDiffRatio = ratio;
+                return nonEmptyA > 0 ? largeDiff / nonEmptyA : 0;
             };
 
             const cards = await mountGrid();
@@ -221,19 +231,20 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 if (takeLayout() !== gridRefs[f].layout) layoutMismatches++;
                 for (let c = 0; c < specs.length; c++) {
                     const current = snap(cards[c].canvas);
-                    compare(gridRefs[f].images[c], current);
-                    if (compareSolo) compare(soloRefs[c][f], current);
+                    maxGridRatio = Math.max(maxGridRatio, compare(gridRefs[f].images[c], current));
+                    maxSoloRatio = Math.max(maxSoloRatio, compare(soloRefs[c][f], current));
                 }
             }
             cards.forEach(drop);
             CanvasRenderingContext2D.prototype.drawImage = origDrawImage;
-            return { comparisons, emptyReferences, blankFrames, layoutMismatches, maxLargeDiffRatio };
-        }, browserName === 'chromium');
+            return { comparisons, emptyReferences, blankFrames, layoutMismatches, maxGridRatio, maxSoloRatio };
+        });
 
-        expect(stats.comparisons).toBe(browserName === 'chromium' ? 144 : 72);
+        expect(stats.comparisons).toBe(144);
         expect(stats.emptyReferences).toBe(0);
         expect(stats.blankFrames).toBe(0);
-        expect(stats.maxLargeDiffRatio).toBeLessThanOrEqual(0.005);
+        expect(stats.maxGridRatio).toBeLessThanOrEqual(0.005);
+        expect(stats.maxSoloRatio).toBeLessThanOrEqual(browserName === 'chromium' ? 0.005 : 0.05);
         expect(stats.layoutMismatches).toBe(0);
     });
 
@@ -241,13 +252,12 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         await openSandbox(page);
 
         const result = await page.evaluate(async () => {
-            const { mountPart } = await import('./js/models/index.js');
 
             const host = document.createElement('div');
             host.style.cssText = 'width:64px;height:64px;position:fixed;left:8px;top:8px;z-index:9999';
             document.body.appendChild(host);
 
-            const handle = await mountPart(host, 'pwr004', { mode: 'hologramm' });
+            const handle = await window.__mount(host, 'pwr004', { mode: 'hologramm' });
             const canvas = host.querySelector('canvas');
             const ctx = canvas.getContext('2d');
 

@@ -17,9 +17,6 @@ if (hasFirefox && hasDisplay) {
     projects.push({
         name: 'firefox-3d',
         testMatch: /(flicker|modelle|partModels3d)\.spec\.js$/,
-        // Software-WebGL auf dem CI-Runner: ein Elementfoto von modelle.html dauert 5 bis 7 s,
-        // modelle.spec.js:33 braucht damit 32 bis 34 s.
-        timeout: 90_000,
         use: { ...devices['Desktop Firefox'] },
     });
 }
