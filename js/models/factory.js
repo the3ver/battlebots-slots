@@ -64,9 +64,9 @@ export function createPartModel(THREE, partId, options = {}) {
         setMode(mode) {
             applyMode(mode);
         },
-        update(elapsed, animated = true) {
+        update(elapsed, animated = true, pixelSize = 160) {
             if (currentMode === 'hologramm') {
-                materials.updateHolo(elapsed, animated);
+                materials.updateHolo(elapsed, animated, pixelSize);
             }
         },
         dispose() {

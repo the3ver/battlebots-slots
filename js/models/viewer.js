@@ -6,12 +6,18 @@ const ROTATION_SPEED = 0.85; // rad/s
 const CAMERA_FOV = 34;
 const CAMERA_ELEVATION_Y = 0.22;
 const FRAME_MARGIN = 1.12;
+const ATLAS_CELL_PAD = 2;
+const ATLAS_DEFAULT_MAX_DIM = 4096;
 
 let threePromise = null;
 let threeLoadAttempt = 0;
 let sharedRenderer = null;
 let rendererFailed = false;
 let sharedCanvas = null;
+let contextLost = false;
+let atlasWidth = 0;
+let atlasHeight = 0;
+let maxAtlasDim = ATLAS_DEFAULT_MAX_DIM;
 
 const instances = new Set();
 let rafId = null;
@@ -38,12 +44,11 @@ function onMotionPreferenceChange() {
     if (isReducedMotion()) {
         stopLoop();
         for (const inst of instances) {
-            inst.pivot.rotation.y = INITIAL_ANGLE_Y;
-            inst.model.update(0, false);
-            renderInstance(inst);
+            inst.dirty = true;
         }
+        scheduleFrame();
     } else {
-        ensureLoop();
+        scheduleFrame();
     }
 }
 
@@ -51,14 +56,66 @@ function onVisibilityChange() {
     if (document.hidden) {
         stopLoop();
     } else {
-        ensureLoop();
+        scheduleFrame();
     }
+}
+
+function onResize() {
+    if (instances.size === 0) return;
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.dirty = true;
+    }
+    scheduleFrame();
+}
+
+function isGlContextLost(gl) {
+    return !gl || (typeof gl.isContextLost === 'function' && gl.isContextLost());
+}
+
+function handleContextLost() {
+    if (contextLost) return;
+    contextLost = true;
+    stopLoop();
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.rendered = false;
+        inst.dirty = true;
+        if (inst.canvas?.style) {
+            inst.canvas.style.visibility = 'hidden';
+        }
+        if (inst.element?.dataset) {
+            delete inst.element.dataset.partRendered;
+        }
+    }
+}
+
+function onContextLost(event) {
+    if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+    }
+    handleContextLost();
+}
+
+function onContextRestored() {
+    if (!sharedRenderer) return;
+    contextLost = false;
+    atlasWidth = 0;
+    atlasHeight = 0;
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.dirty = true;
+    }
+    scheduleFrame();
 }
 
 function bindGlobalListeners() {
     if (listenersBound || typeof document === 'undefined') return;
     listenersBound = true;
     document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', onResize);
+    }
 }
 
 function getIntersectionObserver() {
@@ -71,7 +128,7 @@ function getIntersectionObserver() {
                     inst.visible = entry.isIntersecting;
                 }
             }
-            ensureLoop();
+            scheduleFrame();
         },
         { rootMargin: '60px' }
     );
@@ -103,6 +160,9 @@ function teardownSharedResources() {
 
     if (listenersBound && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', onResize);
+        }
         listenersBound = false;
     }
 
@@ -112,6 +172,12 @@ function teardownSharedResources() {
         }
         reducedMotionQuery = null;
     }
+
+    if (sharedCanvas && typeof sharedCanvas.removeEventListener === 'function') {
+        sharedCanvas.removeEventListener('webglcontextlost', onContextLost, false);
+        sharedCanvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+    }
+    contextLost = false;
 
     if (sharedRenderer) {
         const gl = typeof sharedRenderer.getContext === 'function' ? sharedRenderer.getContext() : null;
@@ -125,6 +191,9 @@ function teardownSharedResources() {
         sharedRenderer = null;
     }
     sharedCanvas = null;
+    atlasWidth = 0;
+    atlasHeight = 0;
+    maxAtlasDim = ATLAS_DEFAULT_MAX_DIM;
 }
 
 function unmountInstance(inst, { skipTeardown = false } = {}) {
@@ -134,6 +203,9 @@ function unmountInstance(inst, { skipTeardown = false } = {}) {
     if (observer) observer.unobserve(inst.element);
     if (inst.element.__partViewerInstance === inst) {
         delete inst.element.__partViewerInstance;
+        if (inst.element.dataset) {
+            delete inst.element.dataset.partRendered;
+        }
     }
     if (inst.canvas.parentNode === inst.element) {
         inst.element.removeChild(inst.canvas);
@@ -164,6 +236,11 @@ function ensureRenderer(THREE) {
             sharedCanvas = null;
             return null;
         }
+        const maxTex = (typeof gl.getParameter === 'function' && gl.getParameter(gl.MAX_TEXTURE_SIZE)) || ATLAS_DEFAULT_MAX_DIM;
+        const maxVp = typeof gl.getParameter === 'function' ? gl.getParameter(gl.MAX_VIEWPORT_DIMS) : null;
+        const maxVpDim = maxVp && maxVp.length >= 2 ? Math.min(maxVp[0], maxVp[1]) : maxTex;
+        maxAtlasDim = Math.max(256, Math.min(maxTex, maxVpDim, ATLAS_DEFAULT_MAX_DIM));
+
         sharedRenderer = new THREE.WebGLRenderer({
             canvas: sharedCanvas,
             context: gl,
@@ -172,10 +249,16 @@ function ensureRenderer(THREE) {
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false,
         });
+        sharedRenderer.autoClear = false;
         sharedRenderer.setClearColor(0x000000, 0);
         sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
         sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
         sharedRenderer.toneMappingExposure = 1.15;
+        contextLost = isGlContextLost(gl);
+        if (typeof sharedCanvas.addEventListener === 'function') {
+            sharedCanvas.addEventListener('webglcontextlost', onContextLost, false);
+            sharedCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
+        }
         return sharedRenderer;
     } catch {
         rendererFailed = true;
@@ -230,8 +313,8 @@ function positionCameraForSphere(camera, radius, aspect) {
     const dirLen = Math.hypot(CAMERA_ELEVATION_Y, 1);
 
     camera.aspect = safeAspect;
-    camera.near = Math.max(0.05, (distance - radius) * 0.25);
-    camera.far = distance + radius * 4 + 10;
+    camera.near = Math.max(0.05, distance - radius * 1.15);
+    camera.far = distance + radius * 1.15;
     camera.position.set(0, (CAMERA_ELEVATION_Y / dirLen) * distance, (1 / dirLen) * distance);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
@@ -246,6 +329,9 @@ function syncCanvasSize(inst) {
     const pxW = Math.round(cssW * dpr);
     const pxH = Math.round(cssH * dpr);
 
+    inst.cssW = cssW;
+    inst.cssH = cssH;
+
     if (inst.canvas.width !== pxW || inst.canvas.height !== pxH) {
         inst.canvas.width = pxW;
         inst.canvas.height = pxH;
@@ -254,50 +340,200 @@ function syncCanvasSize(inst) {
     return { pxW, pxH };
 }
 
-function renderInstance(inst) {
-    if (!sharedRenderer || !inst.ctx) return;
-    const { pxW, pxH } = syncCanvasSize(inst);
+function packAtlasCells(entries, maxDim) {
+    const evenMaxDim = Math.max(2, maxDim & ~1);
 
-    if (sharedCanvas.width !== pxW || sharedCanvas.height !== pxH) {
-        sharedRenderer.setPixelRatio(1);
-        sharedRenderer.setSize(pxW, pxH, false);
+    function tryPack(scale) {
+        let totalArea = 0;
+        let maxW = 0;
+        const sized = entries.map((e) => {
+            const w = Math.max(16, Math.min(evenMaxDim, Math.floor(e.pxW * scale) & ~1));
+            const h = Math.max(16, Math.min(evenMaxDim, Math.floor(e.pxH * scale) & ~1));
+            totalArea += (w + ATLAS_CELL_PAD) * (h + ATLAS_CELL_PAD);
+            if (w > maxW) maxW = w;
+            return { inst: e.inst, w, h };
+        });
+
+        const targetW = Math.min(evenMaxDim, Math.max(maxW, Math.ceil(Math.sqrt(totalArea * 1.15))));
+        const cells = [];
+        let x = 0;
+        let y = 0;
+        let rowH = 0;
+        let usedW = 0;
+
+        for (const item of sized) {
+            if (x > 0 && x + item.w > targetW) {
+                x = 0;
+                y += (rowH + ATLAS_CELL_PAD + 1) & ~1;
+                rowH = 0;
+            }
+            cells.push({ inst: item.inst, x, y, w: item.w, h: item.h });
+            const cellRight = x + item.w;
+            if (cellRight > usedW) usedW = cellRight;
+            x += (item.w + ATLAS_CELL_PAD + 1) & ~1;
+            if (item.h > rowH) rowH = item.h;
+        }
+
+        const rawW = Math.max(2, (usedW + 1) & ~1);
+        const rawH = Math.max(2, (y + rowH + 1) & ~1);
+        return {
+            cells,
+            rawW,
+            rawH,
+            reqW: Math.min(evenMaxDim, rawW),
+            reqH: Math.min(evenMaxDim, rawH),
+            fits: rawW <= evenMaxDim && rawH <= evenMaxDim,
+        };
     }
 
-    sharedRenderer.render(inst.scene, inst.camera);
-    inst.ctx.clearRect(0, 0, pxW, pxH);
-    inst.ctx.drawImage(sharedCanvas, 0, 0, pxW, pxH);
+    let scale = 1;
+    let packed = tryPack(scale);
+    while (!packed.fits && scale > 0.1) {
+        const ratio = Math.min(evenMaxDim / packed.rawW, evenMaxDim / packed.rawH);
+        scale = Math.max(0.1, scale * Math.min(0.9, ratio * 0.95));
+        packed = tryPack(scale);
+    }
+    if (!packed.fits) {
+        packed.cells = packed.cells.filter(
+            (cell) => cell.x + cell.w <= packed.reqW && cell.y + cell.h <= packed.reqH
+        );
+    }
+    return packed;
 }
 
-function hasVisibleInstance() {
+function renderBatch(targetInstances) {
+    if (!sharedRenderer || contextLost || targetInstances.length === 0) return;
+
+    const gl = typeof sharedRenderer.getContext === 'function' ? sharedRenderer.getContext() : null;
+    if (isGlContextLost(gl)) {
+        handleContextLost();
+        return;
+    }
+
+    const entries = [];
+    for (const inst of targetInstances) {
+        if (!inst || inst.disposed || !inst.ctx) continue;
+        const { pxW, pxH } = syncCanvasSize(inst);
+        entries.push({ inst, pxW, pxH });
+    }
+    if (entries.length === 0) return;
+
+    const { cells, reqW, reqH } = packAtlasCells(entries, maxAtlasDim);
+
+    // Atlas-Fläche nur vergrößern, niemals innerhalb des Zeichen-Durchgangs ändern
+    const nextW = Math.max(atlasWidth, reqW);
+    const nextH = Math.max(atlasHeight, reqH);
+    if (nextW !== atlasWidth || nextH !== atlasHeight) {
+        atlasWidth = nextW;
+        atlasHeight = nextH;
+        sharedRenderer.setPixelRatio(1);
+        sharedRenderer.setSize(atlasWidth, atlasHeight, false);
+    }
+
+    // Durchgang 1: Alle sichtbaren Karten in den gemeinsamen Atlas zeichnen
+    sharedRenderer.setScissorTest(false);
+    sharedRenderer.setViewport(0, 0, atlasWidth, atlasHeight);
+    sharedRenderer.clear(true, true, true);
+    sharedRenderer.setScissorTest(true);
+
+    for (const cell of cells) {
+        if (contextLost || isGlContextLost(gl)) {
+            sharedRenderer.setScissorTest(false);
+            handleContextLost();
+            return;
+        }
+        const glY = atlasHeight - cell.y - cell.h;
+        sharedRenderer.setViewport(cell.x, glY, cell.w, cell.h);
+        sharedRenderer.setScissor(cell.x, glY, cell.w, cell.h);
+        sharedRenderer.render(cell.inst.scene, cell.inst.camera);
+    }
+
+    sharedRenderer.setScissorTest(false);
+
+    if (contextLost || isGlContextLost(gl)) {
+        handleContextLost();
+        return;
+    }
+
+    // Durchgang 2: Erst danach alle Zellen aus dem Atlas in die 2D-Karten kopieren
+    for (const cell of cells) {
+        const { inst } = cell;
+        inst.ctx.clearRect(0, 0, inst.canvas.width, inst.canvas.height);
+        inst.ctx.drawImage(
+            sharedCanvas,
+            cell.x, cell.y, cell.w, cell.h,
+            0, 0, inst.canvas.width, inst.canvas.height
+        );
+        inst.dirty = false;
+        if (inst.canvas?.style) {
+            inst.canvas.style.visibility = '';
+        }
+        if (!inst.rendered) {
+            inst.rendered = true;
+            if (inst.element.dataset) {
+                inst.element.dataset.partRendered = 'true';
+            }
+        }
+    }
+}
+
+function hasWorkToRender() {
+    const reduced = isReducedMotion();
     for (const inst of instances) {
-        if (inst.visible) return true;
+        if (!inst.visible) continue;
+        if (!reduced || inst.dirty) return true;
     }
     return false;
 }
 
 function tick(now) {
     rafId = null;
-    if (document.hidden || isReducedMotion() || instances.size === 0 || !hasVisibleInstance()) {
+    if (contextLost || document.hidden || instances.size === 0) {
         return;
     }
+
+    if (isReducedMotion()) {
+        const dirtyVisible = [];
+        for (const inst of instances) {
+            if (!inst.visible || !inst.dirty) continue;
+            inst.pivot.rotation.y = INITIAL_ANGLE_Y;
+            inst.model.update(0, false, inst.cssH || 160);
+            dirtyVisible.push(inst);
+        }
+        if (dirtyVisible.length > 0) {
+            renderBatch(dirtyVisible);
+        }
+        return;
+    }
+
+    const visible = [];
+    for (const inst of instances) {
+        if (!inst.visible) continue;
+        visible.push(inst);
+    }
+    if (visible.length === 0) {
+        return;
+    }
+
     if (!startTime) startTime = now;
     const elapsed = (now - startTime) * 0.001;
 
-    for (const inst of instances) {
-        if (!inst.visible) continue;
+    for (const inst of visible) {
         inst.pivot.rotation.y = INITIAL_ANGLE_Y + elapsed * ROTATION_SPEED;
-        inst.model.update(elapsed, true);
-        renderInstance(inst);
+        inst.model.update(elapsed, true, inst.cssH || 160);
     }
 
-    rafId = requestAnimationFrame(tick);
+    renderBatch(visible);
+    if (!contextLost) {
+        rafId = requestAnimationFrame(tick);
+    }
 }
 
-function ensureLoop() {
+function scheduleFrame() {
     if (rafId !== null) return;
+    if (contextLost) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (isReducedMotion()) return;
-    if (instances.size === 0 || !hasVisibleInstance()) return;
+    if (instances.size === 0 || !hasWorkToRender()) return;
     rafId = requestAnimationFrame(tick);
 }
 
@@ -431,6 +667,8 @@ export function mountPart(element, partId, options = {}) {
             pivot,
             model,
             visible: true,
+            dirty: true,
+            rendered: false,
             disposed: false,
         };
         mountedInst = inst;
@@ -442,18 +680,17 @@ export function mountPart(element, partId, options = {}) {
 
         instances.add(inst);
 
-        // Initiales Standbild sofort zeichnen (für reduced-motion & Offscreen-Snapshots)
-        model.update(0, false);
-        renderInstance(inst);
-        ensureLoop();
+        // Größe ohne WebGL-Aufruf vorbereiten; gezeichnet wird gesammelt im nächsten Frame
+        syncCanvasSize(inst);
+        scheduleFrame();
 
         return {
             ok: true,
             setMode(newMode) {
                 if (inst.disposed) return;
                 model.setMode(newMode);
-                model.update(0, !isReducedMotion());
-                renderInstance(inst);
+                inst.dirty = true;
+                scheduleFrame();
             },
             unmount() {
                 unmountInstance(inst);

@@ -1,4 +1,25 @@
-import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { defineConfig, devices, firefox } from '@playwright/test';
+
+const hasFirefox = existsSync(firefox.executablePath());
+const hasDisplay = process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+
+const projects = [
+    {
+        name: 'chromium',
+        use: { ...devices['Desktop Chrome'] },
+    },
+];
+
+// 3D-Specs zusätzlich in Firefox prüfen, sobald Firefox (und unter Linux ein Display/xvfb) verfügbar ist.
+// So bleibt CI ohne installiertes Firefox grün, bis .github/workflows/ci.yml erweitert wird.
+if (hasFirefox && hasDisplay) {
+    projects.push({
+        name: 'firefox-3d',
+        testMatch: /(flicker|modelle|partModels3d)\.spec\.js$/,
+        use: { ...devices['Desktop Firefox'] },
+    });
+}
 
 export default defineConfig({
     testDir: './e2e',
@@ -11,12 +32,7 @@ export default defineConfig({
         baseURL: process.env.E2E_ORIGIN,
         trace: 'on-first-retry',
     },
-    projects: [
-        {
-            name: 'chromium',
-            use: { ...devices['Desktop Chrome'] },
-        },
-    ],
+    projects,
     // Eigener Server je Lauf, aus diesem Checkout, auf freiem Port. Er meldet seine Adresse,
     // Playwright legt sie in E2E_ORIGIN ab; die Worker lesen die Config danach erneut.
     // Ohne `port`/`url` kann Playwright keinen fremden Server mitbenutzen.
