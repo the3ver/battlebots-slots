@@ -13,6 +13,13 @@ export function createInitialPlayer() {
             'Rumpf': null,
             'Beine': null,
             'Energie': null,
+        },
+        progression: {
+            highestUnlockedArena: 1,
+            selectedArenaId: 1,
+            arenaWins: {},
+            defeatedBosses: [],
+            completedLadder: false,
         }
     };
 }

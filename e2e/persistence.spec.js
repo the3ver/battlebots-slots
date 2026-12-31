@@ -215,11 +215,11 @@ for (const viewport of VIEWPORTS) {
             expect(creditsAfterSell).toBeGreaterThan(creditsBeforeSell);
             expect(creditsAfterSell).toBeLessThanOrEqual(100);
 
-            // 3. Kämpfen: Doppeltipp auf Arena-Knopf öffnet nur 1 Dialog
+            // 3. Neues Spiel: Doppeltipp öffnet nur 1 Dialog
             await page.evaluate(() => {
-                const arenaBtn = document.getElementById('nav-arena');
-                arenaBtn.click();
-                arenaBtn.click();
+                const newGameBtn = document.getElementById('new-game-btn');
+                newGameBtn.click();
+                newGameBtn.click();
             });
             await expect(page.locator('[data-app-dialog="confirm"]')).toHaveCount(1);
             await page.click('[data-dialog-action="cancel"]');
@@ -315,7 +315,7 @@ for (const viewport of VIEWPORTS) {
 
             // Kampf starten und Countdown durchlaufen + ein paar Sekunden kämpfen
             await page.click('#nav-arena');
-            await page.click('[data-dialog-action="confirm"]');
+            await page.click('#ladder-start-battle-btn');
             await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
             await page.clock.runFor(4500);
             await page.clock.runFor(2500);
@@ -438,7 +438,7 @@ test.describe('Review-Checks: Online-Reset, Arena-Toast & blockierter localStora
 
             // In die Arena wechseln
             await page.click('#nav-arena');
-            await page.click('[data-dialog-action="confirm"]');
+            await page.click('#ladder-start-battle-btn');
             await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
             await page.clock.runFor(4500);
 

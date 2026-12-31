@@ -44,7 +44,7 @@ async function openEquippedArena(page) {
     await page.reload();
     await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
     await page.click('#nav-arena');
-    await page.click('[data-dialog-action="confirm"]');
+    await page.click('#ladder-start-battle-btn');
     await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
 }
 
@@ -94,6 +94,8 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
         await expect(page.locator('.arena-target-pill')).toBeHidden();
 
         // 2. Ziel in der Szene antippen (3D-Raycasting oder 2D-Teil)
+        // Uhr anhalten: die Modelle dürfen sich zwischen Messen und Antippen nicht bewegen
+        await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
         const sceneTapPoint = await page.evaluate(async () => {
             const { getArenaScene } = await import('/js/ui/renderArena.js');
             const stage = document.getElementById('arena-stage');
@@ -123,6 +125,7 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
         expect(sceneTapPoint, 'Gegner-Teil in der Arena-Szene sollte antippbar sein').not.toBeNull();
         await page.touchscreen.tap(sceneTapPoint.x, sceneTapPoint.y);
         await expect(page.locator(`#opponent-robot-parts .arena-part-row[data-slot="${sceneTapPoint.slot}"]`)).toHaveAttribute('data-targeted', 'true');
+        await page.clock.resume();
 
         // 3. Rumpf als Ziel wählen, Gegner-Ausweichen ausschalten, angreifen -> Treffer landet NUR am Rumpf
         if (sceneTapPoint.slot !== 'Rumpf') {
