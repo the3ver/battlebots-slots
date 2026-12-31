@@ -13,7 +13,7 @@ export const DASH_COOLDOWN_MS = 5000;
 export const DASH_DURATION_MS = 1200;
 export const ROBOT_SLOTS = ['L-Arm', 'R-Arm', 'Rumpf', 'Beine', 'Energie'];
 
-const SLOT_RULES = {
+export const SLOT_RULES = {
     'L-Arm': { expectedSlot: 'Arm', expectedType: 'Waffe' },
     'R-Arm': { expectedSlot: 'Arm', expectedType: 'Waffe' },
     'Rumpf': { expectedSlot: 'Rumpf', expectedType: 'Panzerung' },

@@ -105,12 +105,13 @@ test.describe('Workshop & Inventory Flow', () => {
 
 // Fünf Teile mit Set-Namen, alle beschädigt: die höchsten Karten, die die Werkstatt zeigen kann
 const damagedSetRobot = () => {
-    const part = (slot, id) => ({
-        id, instanceId: `test-${slot}`, name: {
+    const part = (robotSlot, id) => ({
+        id, instanceId: `test-${robotSlot}`, name: {
             wpn018: 'Vampirzähne', arm014: 'Vampirumhang', leg014: 'Fledermausflügel', pwr013: 'Stählerner Blutspender'
         }[id],
         type: { wpn018: 'Waffe', arm014: 'Panzerung', leg014: 'Antrieb', pwr013: 'Energie' }[id],
-        slot, cost: 100, rarity: 'selten', stats: { hp: 500 }, currentHP: 1,
+        slot: (robotSlot === 'L-Arm' || robotSlot === 'R-Arm') ? 'Arm' : robotSlot,
+        cost: 100, rarity: 'selten', stats: { hp: 500 }, currentHP: 1,
         setName: 'Waffen des Blutsaugers',
     });
     return {

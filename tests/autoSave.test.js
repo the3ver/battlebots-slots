@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createAutoSaver, resolveStartupSave, SAVE_ERROR_MESSAGE } from '../js/services/autoSave.js';
+import {
+    createAutoSaver,
+    isValidPlayerSave,
+    resolveStartupSave,
+    SAVE_ERROR_MESSAGE,
+} from '../js/services/autoSave.js';
+import { createBattle, ROBOT_SLOTS } from '../js/services/battleSim.js';
+import { ALL_PARTS } from '../js/data/parts.js';
 
 describe('AutoSave Coordinator (js/services/autoSave.js)', () => {
     it('persists player data and reports success without triggering error callback', () => {
@@ -262,5 +269,134 @@ describe('Startup Save Resolution (resolveStartupSave)', () => {
 
         expect(confirmResetCorrupted).not.toHaveBeenCalled();
         expect(outcome).toEqual({ status: 'loaded', player: legacyAndFuturePlayer });
+    });
+
+    it('rejects parts with part.slot set to "L-Arm" or "R-Arm" as corrupted', () => {
+        const baseWeapon = {
+            id: 'wpn001',
+            name: 'Rostiger Bohrer',
+            type: 'Waffe',
+            cost: 20,
+            stats: { damage: 8, cooldown: 2000, hp: 30 },
+            currentHP: 30,
+        };
+
+        for (const [slotKey, badSlot] of [['L-Arm', 'L-Arm'], ['R-Arm', 'R-Arm'], ['L-Arm', 'R-Arm'], ['R-Arm', 'L-Arm']]) {
+            const player = {
+                credits: 100,
+                inventory: [],
+                tools: [],
+                robot: {
+                    'L-Arm': null,
+                    'R-Arm': null,
+                    'Rumpf': null,
+                    'Beine': null,
+                    'Energie': null,
+                    [slotKey]: { ...baseWeapon, slot: badSlot },
+                },
+            };
+            expect(isValidPlayerSave(player), `${slotKey} with part.slot=${badSlot}`).toBe(false);
+        }
+    });
+});
+
+describe('Save Validation & BattleSim Contract Parity (isValidPlayerSave <-> createBattle)', () => {
+    const emptyRobot = () => ({
+        'L-Arm': null,
+        'R-Arm': null,
+        'Rumpf': null,
+        'Beine': null,
+        'Energie': null,
+    });
+
+    const validDummyOpponent = {
+        ...emptyRobot(),
+        'L-Arm': {
+            ...ALL_PARTS.find((p) => p.id === 'wpn001'),
+            currentHP: 30,
+        },
+    };
+
+    function createBattleAccepts(robot) {
+        try {
+            createBattle({ robotA: robot, robotB: validDummyOpponent, seed: 1 });
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function saveAccepts(robot) {
+        return isValidPlayerSave({
+            credits: 100,
+            inventory: [],
+            tools: [],
+            robot,
+        });
+    }
+
+    it('matches createBattle acceptance for all 61 ALL_PARTS across every robot slot (full HP and 0 HP)', () => {
+        expect(ALL_PARTS).toHaveLength(61);
+
+        for (const part of ALL_PARTS) {
+            const fullHp = part.stats?.hp ?? 0;
+            for (const hp of [fullHp, 0]) {
+                for (const slotKey of ROBOT_SLOTS) {
+                    const candidatePart = part.stats
+                        ? { ...part, stats: { ...part.stats }, currentHP: hp }
+                        : { ...part };
+                    const robot = { ...emptyRobot(), [slotKey]: candidatePart };
+
+                    const validBySave = saveAccepts(robot);
+                    const validBySim = createBattleAccepts(robot);
+                    expect(
+                        validBySave,
+                        `Mismatch for part ${part.id} (slot=${part.slot}, type=${part.type}, hp=${hp}) in ${slotKey}: save=${validBySave}, sim=${validBySim}`
+                    ).toBe(validBySim);
+                }
+            }
+        }
+    });
+
+    it('matches createBattle acceptance for empty slots and defective robot variants', () => {
+        const sampleWeapon = {
+            ...ALL_PARTS.find((p) => p.id === 'wpn001'),
+            currentHP: 30,
+        };
+        const sampleArmor = {
+            ...ALL_PARTS.find((p) => p.id === 'arm001'),
+            currentHP: 120,
+        };
+
+        const cases = [
+            ['all slots null (empty robot)', emptyRobot()],
+            ['partial slots omitted', { 'L-Arm': sampleWeapon }],
+            ['partial slots with undefined', { 'L-Arm': sampleWeapon, 'R-Arm': undefined, 'Rumpf': null }],
+            ['weapon with slot L-Arm in L-Arm', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, slot: 'L-Arm' } }],
+            ['weapon with slot R-Arm in R-Arm', { ...emptyRobot(), 'R-Arm': { ...sampleWeapon, slot: 'R-Arm' } }],
+            ['armor in L-Arm slot', { ...emptyRobot(), 'L-Arm': sampleArmor }],
+            ['unknown robot slot key', { ...emptyRobot(), Kopf: sampleArmor }],
+            ['wrong type in slot', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, type: 'Panzerung' } }],
+            ['missing currentHP', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, currentHP: undefined } }],
+            ['negative currentHP', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, currentHP: -1 } }],
+            ['NaN currentHP', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, currentHP: Number.NaN } }],
+            ['missing stats object', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, stats: null } }],
+            ['negative stat value', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, stats: { damage: -5, cooldown: 2000, hp: 30 } } }],
+            ['negative cost', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, cost: -10 } }],
+            ['invalid special (non-object)', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, special: 'lifesteal' } }],
+            ['invalid special.value (negative)', { ...emptyRobot(), 'L-Arm': { ...sampleWeapon, special: { effect: 'lifesteal', value: -0.1 } } }],
+            ['non-object part in slot', { ...emptyRobot(), 'L-Arm': 'kaputt' }],
+            ['robot is array', []],
+            ['robot is null', null],
+        ];
+
+        for (const [label, robot] of cases) {
+            const validBySave = saveAccepts(robot);
+            const validBySim = createBattleAccepts(robot);
+            expect(
+                validBySave,
+                `Mismatch for case "${label}": save=${validBySave}, sim=${validBySim}`
+            ).toBe(validBySim);
+        }
     });
 });

@@ -115,6 +115,18 @@ export function updateNavState() {
     }
 }
 
+function leaveOnlineSession() {
+    if (onlineModule) {
+        onlineModule.leaveOnlineIfActive();
+    } else if (onlineModulePromise) {
+        onlineModulePromise.then((mod) => {
+            if (gameState.currentView !== 'online') {
+                mod.leaveOnlineIfActive();
+            }
+        });
+    }
+}
+
 export function navigateTo(viewName) {
     if ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena') {
         showToast("Gefecht läuft! Beende den Kampf oder nutze den Notausstieg.");
@@ -122,15 +134,7 @@ export function navigateTo(viewName) {
     }
 
     if (gameState.currentView === 'online' && viewName !== 'online') {
-        if (onlineModule) {
-            onlineModule.leaveOnlineIfActive();
-        } else if (onlineModulePromise) {
-            onlineModulePromise.then((mod) => {
-                if (gameState.currentView !== 'online') {
-                    mod.leaveOnlineIfActive();
-                }
-            });
-        }
+        leaveOnlineSession();
     }
 
     gameState.currentView = viewName;
@@ -657,11 +661,11 @@ export function loadGame() {
 }
 
 export function startNewGame() {
-    if (gameState.currentView !== 'market') {
-        navigateTo('market');
+    if (gameState.currentView === 'online') {
+        leaveOnlineSession();
     }
     gameState.reset();
-    refreshMarket();
+    gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
     navigateTo('market');
 }
 

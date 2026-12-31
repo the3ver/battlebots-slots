@@ -4,6 +4,7 @@
  * modifying storage.js or the save format.
  */
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame } from './storage.js';
+import { SLOT_RULES } from './battleSim.js';
 
 export const SAVE_ERROR_MESSAGE =
     'Speichern fehlgeschlagen (Speicher voll oder gesperrt). Du kannst weiterspielen, dein Fortschritt wird aber nicht gesichert.';
@@ -11,15 +12,7 @@ export const SAVE_ERROR_MESSAGE =
 export const SAVE_PAUSED_MESSAGE =
     'Defekter Spielstand behalten – Es wird nicht gespeichert.';
 
-const ROBOT_SLOT_RULES = {
-    'L-Arm': { expectedSlots: ['Arm', 'L-Arm'], expectedType: 'Waffe' },
-    'R-Arm': { expectedSlots: ['Arm', 'R-Arm'], expectedType: 'Waffe' },
-    'Rumpf': { expectedSlots: ['Rumpf'], expectedType: 'Panzerung' },
-    'Beine': { expectedSlots: ['Beine'], expectedType: 'Antrieb' },
-    'Energie': { expectedSlots: ['Energie'], expectedType: 'Energie' },
-};
-
-const VALID_ITEM_SLOTS = new Set(['Arm', 'Rumpf', 'Beine', 'Energie']);
+const VALID_ITEM_SLOTS = new Set(Object.values(SLOT_RULES).map((rule) => rule.expectedSlot));
 
 function isPlainObject(value) {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -39,7 +32,7 @@ function isValidSpecial(special) {
 function isValidPart(part, slotRule = null) {
     if (!isPlainObject(part)) return false;
     if (slotRule) {
-        if (part.slot !== undefined && !slotRule.expectedSlots.includes(part.slot)) return false;
+        if (part.slot !== undefined && part.slot !== slotRule.expectedSlot) return false;
         if (part.type !== undefined && part.type !== slotRule.expectedType) return false;
     } else if (part.slot !== undefined && !VALID_ITEM_SLOTS.has(part.slot)) {
         return false;
@@ -76,9 +69,9 @@ export function isValidPlayerSave(player) {
     }
     if (!isPlainObject(player.robot)) return false;
     for (const [slotKey, part] of Object.entries(player.robot)) {
-        if (!Object.prototype.hasOwnProperty.call(ROBOT_SLOT_RULES, slotKey)) return false;
+        if (!Object.prototype.hasOwnProperty.call(SLOT_RULES, slotKey)) return false;
         if (part === null || part === undefined) continue;
-        if (!isValidPart(part, ROBOT_SLOT_RULES[slotKey])) return false;
+        if (!isValidPart(part, SLOT_RULES[slotKey])) return false;
     }
     return true;
 }
