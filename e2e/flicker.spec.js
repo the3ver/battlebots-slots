@@ -12,15 +12,17 @@ async function openSandbox(page) {
     await page.goto('/__flicker-sandbox.html');
     await page.evaluate(() => {
         // webgl2 bleibt auf dem Runner direkt nach einem Abbau selten aus. Wie das Spiel beim nächsten
-        // Ansichtswechsel versucht der Test es einmal im nächsten Task erneut.
+        // Ansichtswechsel versucht der Test es dann im nächsten Task erneut, höchstens einmal je Test.
+        let remounts = 0;
         window.__mount = async (el, id, options) => {
             const { mountPart } = await import('/js/models/index.js');
             let handle = await mountPart(el, id, options);
-            if (!handle.ok) {
+            if (handle.reason === 'webgl-unavailable' && remounts < 1) {
+                remounts += 1;
                 await new Promise((resolve) => setTimeout(resolve, 0));
                 handle = await mountPart(el, id, options);
             }
-            if (!handle.ok) throw new Error(`3D-Karte ${id} ließ sich nicht montieren: ${handle.reason}`);
+            if (!handle.ok) throw new Error(`3D-Karte ${id} ließ sich nicht montieren: ${handle.reason} (Wiederholungen: ${remounts})`);
             return handle;
         };
 

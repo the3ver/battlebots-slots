@@ -15,7 +15,7 @@ function equippedSave() {
     };
 }
 
-// startBattle() würfelt den Gegner beim Bestätigen. Danach einen neuen Kampf mit festen Teilen aufbauen.
+// startBattle() würfelt den Gegner beim Kampfstart. Danach einen neuen Kampf mit festen Teilen aufbauen.
 async function setOpponent(page, ids) {
     await page.evaluate(async (ids) => {
         const { gameState } = await import('/js/state/gameState.js');
@@ -41,7 +41,7 @@ async function openArena(page, { opponent } = {}) {
     }, { version: CURRENT_VERSION, save: equippedSave() });
     await page.reload();
     await page.click('#nav-arena');
-    await page.click('[data-dialog-action="confirm"]');
+    await page.click('#ladder-start-battle-btn');
     if (opponent) await setOpponent(page, opponent);
     for (const stepMs of [1000, 1000, 1000, 750, 350]) await page.clock.fastForward(stepMs);
     await expect(page.locator('#arena-countdown-overlay')).toBeHidden();
