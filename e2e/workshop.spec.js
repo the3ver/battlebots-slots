@@ -70,14 +70,11 @@ test.describe('Workshop & Inventory Flow', () => {
         // Go to workshop
         await page.click('#nav-workshop');
 
-        // Accept confirm dialog when selling
-        page.on('dialog', async dialog => {
-            await dialog.accept();
-        });
-
-        // Sell the item
+        // Sell the item via custom confirmation dialog
         const sellBtn = page.locator('#inventory-items .card button.btn-sell').first();
         await sellBtn.click();
+        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
+        await page.click('[data-dialog-action="confirm"]');
 
         // Credits should increase and inventory empty
         const creditsAfterSell = parseInt(await page.locator('#player-credits').innerText(), 10);
@@ -133,7 +130,6 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
             localStorage.setItem('roboArena_lastSeenVersion', version);
             localStorage.setItem('roboArenaSave_v1', JSON.stringify({ credits: 9999, inventory: [], tools: [], robot }));
         }, { robot: damagedSetRobot(), version: CURRENT_VERSION });
-        page.on('dialog', dialog => dialog.accept()); // Start fragt, ob der Spielstand geladen werden soll
         await page.reload();
         await page.click('#nav-workshop');
         await expect(page.locator('#robot-slots-visual .btn-repair')).toHaveCount(5);

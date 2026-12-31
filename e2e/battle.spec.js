@@ -14,16 +14,13 @@ test.describe('Arena & Combat Flow', () => {
 
 
     test('should prevent starting battle when robot has no parts', async ({ page }) => {
-        let alertMessage = '';
-        page.on('dialog', async dialog => {
-            alertMessage = dialog.message();
-            await dialog.accept();
-        });
-
         await page.click('#nav-arena');
+        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
+        await page.click('[data-dialog-action="confirm"]');
 
-        // Should alert and redirect to workshop
-        expect(alertMessage).toContain('Du kannst nicht ohne Teile kämpfen');
+        // Should show toast warning and redirect to workshop
+        await expect(page.locator('#toast')).toBeVisible();
+        await expect(page.locator('#toast')).toContainText('Du kannst nicht ohne Teile kämpfen');
         const workshopView = page.locator('#workshop-view');
         await expect(workshopView).toHaveClass(/active-view/);
     });
@@ -52,13 +49,10 @@ test.describe('Arena & Combat Flow', () => {
         await page.click('#nav-workshop');
         await page.click('#inventory-items .card button.btn-equip');
 
-        // 3. Accept confirmation dialog when entering arena
-        page.on('dialog', async dialog => {
-            await dialog.accept();
-        });
-
-        // 4. Enter arena
+        // 3. Enter arena via custom confirmation dialog
         await page.click('#nav-arena');
+        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
+        await page.click('[data-dialog-action="confirm"]');
 
         const arenaView = page.locator('#arena-view');
         await expect(arenaView).toHaveClass(/active-view/);

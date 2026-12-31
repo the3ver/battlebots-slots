@@ -6,7 +6,8 @@
 import { ALL_PARTS } from './data/parts.js';
 import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
-import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew, setLastSeenVersion } from './services/storage.js';
+import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew } from './services/storage.js';
+import { createAutoSaver, resolveStartupSave } from './services/autoSave.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
@@ -22,6 +23,7 @@ import {
 } from './services/battleSim.js';
 
 import { showToast } from './ui/toast.js';
+import { showConfirm, openModalDialog, closeModalDialog, isDialogOpen } from './ui/dialog.js';
 import { renderMarket, renderBuyPreview, clearBuyPreview, unmountMarketPreviews } from './ui/renderMarket.js';
 import { renderWorkshop, unmountWorkshopPreviews } from './ui/renderWorkshop.js';
 import { openWhatsNewModal, closeWhatsNewModal } from './ui/renderWhatsNew.js';
@@ -81,7 +83,12 @@ const battleResultBonus = document.getElementById('battle-result-bonus');
 const battleResultTotal = document.getElementById('battle-result-total');
 const battleResultCloseBtn = document.getElementById('battle-result-close-btn');
 
-const saveGameBtn = document.getElementById('save-game-btn');
+const newGameBtn = document.getElementById('new-game-btn');
+
+const autoSaver = createAutoSaver({
+    save: savePlayerData,
+    onSaveError: (message) => showToast(message, { tone: 'error', duration: 5000 }),
+});
 
 // --- NAVIGATION & ROUTING ---
 export function updateNavState() {
@@ -101,10 +108,10 @@ export function updateNavState() {
         navButtons.online.classList.toggle('opacity-40', battleActive);
         navButtons.online.classList.toggle('cursor-not-allowed', battleActive);
     }
-    if (saveGameBtn) {
-        saveGameBtn.disabled = battleActive;
-        saveGameBtn.classList.toggle('opacity-40', battleActive);
-        saveGameBtn.classList.toggle('cursor-not-allowed', battleActive);
+    if (newGameBtn) {
+        newGameBtn.disabled = battleActive;
+        newGameBtn.classList.toggle('opacity-40', battleActive);
+        newGameBtn.classList.toggle('cursor-not-allowed', battleActive);
     }
 }
 
@@ -185,12 +192,13 @@ export function renderAll() {
     }
 }
 
-// --- SPIELER-ÄNDERUNGEN (ZENTRALE STELLE) ---
+// --- SPIELER-ÄNDERUNGEN (ZENTRALE STELLE FÜR AUTO-SAVE) ---
 function commitPlayerChange(mutateFn, { render = true } = {}) {
     const result = mutateFn(gameState.player);
     if (result && result.success === false) {
         return result;
     }
+    autoSaver.persist(gameState.player);
     if (render) {
         renderAll();
     }
@@ -203,17 +211,45 @@ export function refreshMarket() {
     renderAll();
 }
 
+function closeBuyConfirmationModal() {
+    clearBuyPreview();
+    if (confirmBuyBtn) {
+        confirmBuyBtn.onclick = null;
+    }
+    closeModalDialog(confirmBuyModal);
+}
+
 function requestBuyConfirmation(item) {
-    if (!item || (gameState.player.credits || 0) < item.cost) return;
+    if (isDialogOpen()) return;
+    if (!item || (gameState.player.credits || 0) < item.cost) {
+        if (item) {
+            showToast('Nicht genügend Credits.', { tone: 'warning' });
+        }
+        return;
+    }
 
     if (confirmBuyText) {
-        confirmBuyText.innerText = `Möchtest du "${item.name}" für ${item.cost} Credits kaufen?`;
+        confirmBuyText.textContent = `Möchtest du "${item.name}" für ${item.cost} Credits kaufen?`;
     }
+
+    let handled = false;
+    const handleConfirm = () => {
+        if (handled) return;
+        handled = true;
+        executeBuyItem(item.id);
+    };
+
     if (confirmBuyBtn) {
-        confirmBuyBtn.onclick = () => executeBuyItem(item.id);
+        confirmBuyBtn.onclick = handleConfirm;
     }
     if (confirmBuyModal) {
-        confirmBuyModal.classList.remove('hidden');
+        openModalDialog(confirmBuyModal, {
+            initialFocus: confirmBuyBtn,
+            labelledBy: 'confirm-buy-title',
+            describedBy: 'confirm-buy-text',
+            onConfirm: handleConfirm,
+            onCancel: closeBuyConfirmationModal,
+        });
         renderBuyPreview(item);
     }
 }
@@ -222,30 +258,33 @@ function executeBuyItem(itemId) {
     const result = commitPlayerChange((player) => {
         const buyResult = buyMarketItem(player, ALL_PARTS, itemId);
         if (buyResult.success) {
+            closeBuyConfirmationModal();
             showToast(`"${buyResult.item.name}" gekauft!`);
-            clearBuyPreview();
-            if (confirmBuyModal) confirmBuyModal.classList.add('hidden');
         }
         return buyResult;
     });
     if (!result.success) {
-        alert(result.error || "Kauf fehlgeschlagen.");
+        closeBuyConfirmationModal();
+        showToast(result.error || "Kauf fehlgeschlagen.", { tone: 'error' });
     }
 }
 
 // --- WERKSTATT LOGIK ---
 function handleEquipItem(instanceId) {
+    if (isDialogOpen()) return;
     const result = commitPlayerChange((player) => equipItem(player, instanceId));
     if (!result.success) {
-        alert(result.error);
+        showToast(result.error || "Ausrüsten fehlgeschlagen.", { tone: 'error' });
     }
 }
 
 function handleUnequipItem(slotName) {
+    if (isDialogOpen()) return;
     commitPlayerChange((player) => unequipItem(player, slotName));
 }
 
 function handleRepairItem(instanceId) {
+    if (isDialogOpen()) return;
     const result = commitPlayerChange((player) => {
         const repairResult = repairItem(player, instanceId);
         if (repairResult.success) {
@@ -254,20 +293,28 @@ function handleRepairItem(instanceId) {
         return repairResult;
     });
     if (!result.success) {
-        alert(result.error);
+        showToast(result.error || "Reparatur fehlgeschlagen.", { tone: 'error' });
     }
 }
 
-function handleSellItem(instanceId, price) {
-    if (confirm(`Wirklich verkaufen für ${price} Credits?`)) {
-        commitPlayerChange((player) => {
-            const sellResult = sellItem(player, instanceId);
-            if (sellResult.success) {
-                showToast(`Gegenstand für ${sellResult.price} Credits verkauft!`);
-            }
-            return sellResult;
-        });
-    }
+async function handleSellItem(instanceId, price) {
+    if (isDialogOpen()) return;
+    const confirmed = await showConfirm({
+        title: 'Teil verkaufen?',
+        message: `Wirklich verkaufen für ${price} Credits?`,
+        confirmText: 'Verkaufen',
+        cancelText: 'Abbrechen',
+        tone: 'warning',
+    });
+    if (!confirmed) return;
+
+    commitPlayerChange((player) => {
+        const sellResult = sellItem(player, instanceId);
+        if (sellResult.success) {
+            showToast(`Gegenstand für ${sellResult.price} Credits verkauft!`);
+        }
+        return sellResult;
+    });
 }
 
 // --- ARENA & KAMPF LOGIK ---
@@ -365,7 +412,7 @@ function initAiStartDelays(sim, rng = Math.random) {
 export function startBattle() {
     const hasParts = Object.values(gameState.player.robot).some(p => p !== null);
     if (!hasParts) {
-        alert("Du kannst nicht ohne Teile kämpfen!");
+        showToast("Du kannst nicht ohne Teile kämpfen!", { tone: 'warning' });
         navigateTo('workshop');
         return;
     }
@@ -570,17 +617,25 @@ export function endBattle(result) {
     updateNavState();
 
     if (battleResultModal) {
-        battleResultModal.classList.remove('hidden');
+        const closeBattleResult = () => {
+            closeModalDialog(battleResultModal);
+            navigateTo('workshop');
+        };
+        openModalDialog(battleResultModal, {
+            initialFocus: battleResultCloseBtn,
+            labelledBy: 'battle-result-title',
+            describedBy: 'battle-result-total',
+            onCancel: closeBattleResult,
+            onConfirm: closeBattleResult,
+        });
     }
 }
 
 // --- PERSISTENZ & INITIALISIERUNG ---
 export function saveGame() {
-    const success = savePlayerData(gameState.player);
-    if (success) {
+    const { saved } = autoSaver.persist(gameState.player);
+    if (saved) {
         showToast("Spiel gespeichert!");
-    } else {
-        alert("Spiel konnte nicht gespeichert werden.");
     }
 }
 
@@ -591,11 +646,9 @@ export function loadGame() {
         showToast("Spielstand geladen!");
         navigateTo('workshop');
         renderAll();
-    } else {
-        alert("Der gespeicherte Spielstand ist fehlerhaft und konnte nicht geladen werden.");
-        clearSavedGame();
-        startNewGame();
+        return true;
     }
+    return false;
 }
 
 export function startNewGame() {
@@ -605,19 +658,40 @@ export function startNewGame() {
     renderAll();
 }
 
-export function restoreOrStartGame() {
-    if (hasSavedGame()) {
-        if (confirm("Ein gespeicherter Spielstand wurde gefunden. Möchtest du ihn laden?")) {
-            loadGame();
-        } else {
-            startNewGame();
-        }
-    } else {
-        startNewGame();
+export async function restoreOrStartGame() {
+    const outcome = await resolveStartupSave({
+        hasSave: hasSavedGame,
+        load: loadPlayerData,
+        clear: clearSavedGame,
+        confirmResetCorrupted: () => showConfirm({
+            title: 'Spielstand beschädigt',
+            message: 'Der gespeicherte Spielstand ist beschädigt und kann nicht geladen werden. Möchtest du ihn löschen und ein neues Spiel starten?',
+            confirmText: 'Neues Spiel starten',
+            cancelText: 'Behalten',
+            tone: 'danger',
+            defaultFocus: 'cancel',
+        }),
+    });
+
+    if (outcome.status === 'loaded') {
+        gameState.player = outcome.player;
+        showToast("Spielstand geladen!");
+        navigateTo('workshop');
+        return;
     }
+
+    if (outcome.status === 'corrupted-reset') {
+        autoSaver.resetErrorState();
+        startNewGame();
+        showToast("Neues Spiel gestartet!");
+        return;
+    }
+
+    // 'fresh' oder 'corrupted-kept': im Speicher neu starten, ohne den defekten Stand zu löschen
+    startNewGame();
 }
 
-export function initializeGame() {
+export async function initializeGame() {
     // Event Delegation für Spieler-Aktionen (Angriff & Ausweich-Dash)
     document.addEventListener('click', (event) => {
         if (gameState.currentView !== 'arena') return;
@@ -650,15 +724,33 @@ export function initializeGame() {
     });
 
     // Navigation & Arena Action Buttons
-    if (navButtons.market) navButtons.market.addEventListener('click', () => navigateTo('market'));
-    if (navButtons.workshop) navButtons.workshop.addEventListener('click', () => navigateTo('workshop'));
+    if (navButtons.market) navButtons.market.addEventListener('click', () => {
+        if (isDialogOpen()) return;
+        navigateTo('market');
+    });
+    if (navButtons.workshop) navButtons.workshop.addEventListener('click', () => {
+        if (isDialogOpen()) return;
+        navigateTo('workshop');
+    });
     if (navButtons.online && isOnlineFeatureEnabled()) {
         navButtons.online.classList.remove('hidden');
-        navButtons.online.addEventListener('click', () => navigateTo('online'));
+        navButtons.online.addEventListener('click', () => {
+            if (isDialogOpen()) return;
+            navigateTo('online');
+        });
     }
     if (navButtons.arena) {
-        navButtons.arena.addEventListener('click', () => {
-            if (confirm("Bist du bereit zu kämpfen? Du kannst die Werkstatt danach nicht mehr betreten.")) {
+        navButtons.arena.addEventListener('click', async () => {
+            if (isDialogOpen()) return;
+            if (gameState.battleState?.active || gameState.battleState?.inCountdown) return;
+            const confirmed = await showConfirm({
+                title: 'In die Arena?',
+                message: 'Bist du bereit zu kämpfen? Du kannst die Werkstatt danach nicht mehr betreten.',
+                confirmText: 'Kämpfen',
+                cancelText: 'Abbrechen',
+                tone: 'danger',
+            });
+            if (confirmed) {
                 navigateTo('arena');
             }
         });
@@ -691,13 +783,14 @@ export function initializeGame() {
     const equipAllBtn = document.getElementById('equip-all-btn');
     if (equipAllBtn) {
         equipAllBtn.addEventListener('click', () => {
+            if (isDialogOpen()) return;
             commitPlayerChange((player) => {
                 const res = equipAll(player);
                 if (res.equippedCount > 0) {
                     showToast(`${res.equippedCount} Modul(e) ausgerüstet!`);
                     return { success: true, ...res };
                 }
-                showToast("Keine passenden Module im Inventar.");
+                showToast("Keine passenden Module im Inventar.", { tone: 'info' });
                 return { success: false, ...res };
             });
         });
@@ -706,13 +799,14 @@ export function initializeGame() {
     const unequipAllBtn = document.getElementById('unequip-all-btn');
     if (unequipAllBtn) {
         unequipAllBtn.addEventListener('click', () => {
+            if (isDialogOpen()) return;
             commitPlayerChange((player) => {
                 const res = unequipAll(player);
                 if (res.unequippedCount > 0) {
                     showToast(`${res.unequippedCount} Modul(e) abgelegt.`);
                     return { success: true, ...res };
                 }
-                showToast("Keine Module ausgerüstet.");
+                showToast("Keine Module ausgerüstet.", { tone: 'info' });
                 return { success: false, ...res };
             });
         });
@@ -721,14 +815,13 @@ export function initializeGame() {
     // Modal Events
     if (cancelBuyBtn && confirmBuyModal) {
         cancelBuyBtn.addEventListener('click', () => {
-            clearBuyPreview();
-            confirmBuyModal.classList.add('hidden');
+            closeBuyConfirmationModal();
         });
     }
 
     if (battleResultCloseBtn && battleResultModal) {
         battleResultCloseBtn.addEventListener('click', () => {
-            battleResultModal.classList.add('hidden');
+            closeModalDialog(battleResultModal);
             navigateTo('workshop');
         });
     }
@@ -738,25 +831,35 @@ export function initializeGame() {
 
     const whatsNewBtn = document.getElementById('whats-new-btn');
     if (whatsNewBtn) {
-        whatsNewBtn.addEventListener('click', () => openWhatsNewModal());
+        whatsNewBtn.addEventListener('click', () => {
+            if (isDialogOpen()) return;
+            openWhatsNewModal();
+        });
     }
 
-    const whatsNewModal = document.getElementById('whats-new-modal');
-    if (whatsNewModal) {
-        whatsNewModal.addEventListener('click', (e) => {
-            if (e.target === whatsNewModal) {
-                closeWhatsNewModal();
-                setLastSeenVersion(CURRENT_VERSION);
+    if (newGameBtn) {
+        newGameBtn.addEventListener('click', async () => {
+            if (isDialogOpen()) return;
+            if (gameState.battleState?.active || gameState.battleState?.inCountdown) return;
+            const confirmed = await showConfirm({
+                title: 'Neues Spiel starten?',
+                message: 'Dein aktueller Spielstand wird gelöscht und du beginnst von vorn. Möchtest du wirklich ein neues Spiel starten?',
+                confirmText: 'Neues Spiel',
+                cancelText: 'Abbrechen',
+                tone: 'danger',
+                defaultFocus: 'cancel',
+            });
+            if (confirmed) {
+                clearSavedGame();
+                autoSaver.resetErrorState();
+                startNewGame();
+                showToast('Neues Spiel gestartet!');
             }
         });
     }
 
-    if (saveGameBtn) {
-        saveGameBtn.addEventListener('click', saveGame);
-    }
-
-    // Spielstand-Abfrage
-    restoreOrStartGame();
+    // Spielstand automatisch laden (oder bei defektem Stand fragen)
+    await restoreOrStartGame();
 
     // "Was gibt's Neues" prüfen und bei neuer Version anzeigen
     if (shouldShowWhatsNew(CURRENT_VERSION)) {

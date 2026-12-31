@@ -146,7 +146,6 @@ function createPlaywrightTransportHub() {
 }
 
 async function seedSaveAndOpenOnline(page, robot) {
-    page.on('dialog', d => d.accept());
     await page.goto('/?online=1');
     await page.evaluate(({ version, robotData }) => {
         localStorage.clear();
