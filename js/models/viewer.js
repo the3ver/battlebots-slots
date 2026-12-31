@@ -232,6 +232,7 @@ function ensureRenderer(THREE) {
             sharedCanvas.getContext('webgl2', ctxAttrs) ||
             sharedCanvas.getContext('webgl', ctxAttrs);
         if (!gl) {
+            console.log('DIAGGL kein Kontext');
             rendererFailed = true;
             sharedCanvas = null;
             return null;
@@ -260,7 +261,9 @@ function ensureRenderer(THREE) {
             sharedCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
         }
         return sharedRenderer;
-    } catch {
+    } catch (err) {
+        const g = sharedCanvas && (sharedCanvas.getContext('webgl2') || sharedCanvas.getContext('webgl'));
+        console.log('DIAGGL Renderer-Fehler:', String(err), 'isContextLost', g && g.isContextLost());
         rendererFailed = true;
         sharedRenderer = null;
         sharedCanvas = null;

@@ -93,6 +93,7 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         const errors = [];
         page.on('pageerror', (err) => errors.push(err.message));
 
+        page.on('console', (m) => { if (m.text().startsWith('DIAGGL')) console.log(m.text()); });
         await instrumentWebGLTracking(page);
         await page.reload();
         await expect(page.locator('#market-items .part-preview[data-mount-state="ok"]')).toHaveCount(6);
