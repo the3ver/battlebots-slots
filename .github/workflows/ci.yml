@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  chromium:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -23,4 +23,32 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npx playwright test --project=chromium
+
+  firefox-3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox
+      - run: xvfb-run -a npx playwright test --project=firefox-3d
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [chromium, firefox-3d]
+    if: always()
+    steps:
+      - name: Verify all test jobs succeeded
+        run: |
+          if [ "${{ needs.chromium.result }}" != "success" ] || [ "${{ needs.firefox-3d.result }}" != "success" ]; then
+            echo "Required job failed: chromium=${{ needs.chromium.result }}, firefox-3d=${{ needs.firefox-3d.result }}"
+            exit 1
+          fi

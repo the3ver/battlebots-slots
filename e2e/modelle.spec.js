@@ -31,6 +31,8 @@ test.describe('3D-Modelle Übersichtsseite (modelle.html)', () => {
     });
 
     test('Animation verändert Darstellung nach 1 s und Modus-Umschalter wirkt', async ({ page }) => {
+        // Software-WebGL auf dem CI-Runner: ein Elementfoto dauert dort 5 bis 7 s, der Test 32 bis 34 s.
+        test.setTimeout(90_000);
         const errors = [];
         page.on('pageerror', (err) => errors.push(err.message));
 
