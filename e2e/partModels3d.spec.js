@@ -40,6 +40,28 @@ function instrumentWebGLTracking(page) {
     });
 }
 
+// Zählt die Kontext-Anfragen und lässt die ersten `failures` webgl2-Anfragen scheitern.
+// 'null': kein Kontext. 'renderer': Kontext kommt, aber Three.js scheitert am Aufbau.
+function failWebGL2(page, failures, kind = 'null') {
+    return page.addInitScript(({ failures, kind }) => {
+        window.__webgl = { webgl2: 0, webgl1: 0, broken: [] };
+        const origGetContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            if (type === 'webgl') window.__webgl.webgl1 += 1;
+            if (type !== 'webgl2') return origGetContext.call(this, type, ...args);
+            window.__webgl.webgl2 += 1;
+            const fail = window.__webgl.webgl2 <= failures;
+            if (fail && kind === 'null') return null;
+            const gl = origGetContext.call(this, type, ...args);
+            if (fail) {
+                gl.getShaderPrecisionFormat = () => null;
+                window.__webgl.broken.push(gl);
+            }
+            return gl;
+        };
+    }, { failures, kind });
+}
+
 test.describe('3D-Modelle in Markt und Werkstatt', () => {
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
@@ -150,12 +172,13 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         await expect(page.locator('canvas.part-3d-canvas')).toHaveCount(0);
 
         const attemptsAfterFirstLoad = await page.evaluate(() => window.__webglAttempts);
+        expect(attemptsAfterFirstLoad).toBe(1);
 
         // Neuzeichnen im Markt -> keine Dauerversuche
         await page.locator('#market-filter-chips .filter-chip').first().click();
         await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
 
-        // Kaufen & in Werkstatt wechseln -> ebenfalls Fallback-Symbol ohne Fehler und ohne neue WebGL-Versuche
+        // Kaufen & in Werkstatt wechseln -> ebenfalls Fallback-Symbol ohne Fehler
         await page.locator('#market-items .card button:not([disabled])').first().click();
         await expect(page.locator('#confirm-buy-preview .part-preview[data-mount-state="fallback"]')).toBeVisible();
         await expect(page.locator('#confirm-buy-preview .part-preview-fallback svg')).toBeVisible();
@@ -168,7 +191,50 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         }
         await expect(page.locator('canvas.part-3d-canvas')).toHaveCount(0);
         const attemptsAfterSwitch = await page.evaluate(() => window.__webglAttempts);
-        expect(attemptsAfterSwitch).toBe(attemptsAfterFirstLoad);
+        expect(attemptsAfterSwitch).toBeLessThanOrEqual(5);
+        expect(errors).toEqual([]);
+    });
+
+    for (const [kind, name] of [['null', 'webgl2 liefert einmal keinen Kontext'], ['renderer', 'der Renderer-Aufbau scheitert einmal']]) {
+        test(`${name}: beim nächsten Ansichtswechsel erscheinen wieder 6 3D-Karten`, async ({ page }) => {
+            const errors = [];
+            page.on('pageerror', (err) => errors.push(err.message));
+            await failWebGL2(page, 1, kind);
+            await page.reload();
+
+            // Alle 6 Karten teilen sich den einen fehlgeschlagenen Versuch
+            await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+            expect(await page.evaluate(() => window.__webgl.webgl2)).toBe(1);
+
+            await page.click('#nav-workshop');
+            await page.click('#nav-market');
+            await expect(page.locator('#market-items .part-preview[data-mount-state="ok"]')).toHaveCount(6);
+            await expect(page.locator('#market-items canvas.part-3d-canvas')).toHaveCount(6);
+
+            const state = await page.evaluate(() => ({
+                webgl1: window.__webgl.webgl1,
+                openBroken: window.__webgl.broken.filter((gl) => !gl.isContextLost()).length,
+            }));
+            expect(state).toEqual({ webgl1: 0, openBroken: 0 });
+            expect(errors).toEqual([]);
+        });
+    }
+
+    test('dauerhaft kein WebGL: höchstens 5 Versuche, 2D-Symbol, kein JS-Fehler', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+        await failWebGL2(page, 1000); // Infinity übersteht addInitScript nicht
+        await page.reload();
+        await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+
+        for (let i = 0; i < 10; i++) {
+            await page.click('#nav-workshop');
+            await page.click('#nav-market');
+            await expect(page.locator('#market-items .part-preview[data-mount-state="fallback"]')).toHaveCount(6);
+        }
+
+        await expect(page.locator('#market-items .part-preview-fallback svg').first()).toBeVisible();
+        expect(await page.evaluate(() => [window.__webgl.webgl2, window.__webgl.webgl1])).toEqual([5, 0]);
         expect(errors).toEqual([]);
     });
 
