@@ -15,6 +15,7 @@ import {
     mapSimResultForSide,
 } from '../js/services/battleSim.js';
 import { calculateBattleRewards } from '../js/services/battleEngine.js';
+import { chooseStrategyInputs } from '../scripts/balanceStrategies.mjs';
 
 function clonePart(id, instanceId = `inst-${id}`) {
     const part = ALL_PARTS.find((p) => p.id === id);
@@ -212,6 +213,90 @@ describe('Kampfende durch zerstörten Rumpf', () => {
         expect(sim.result).toEqual({ winner: null, reason: 'draw' });
         expect(events).toContainEqual({ type: 'end', winner: null, reason: 'draw' });
     });
+
+    it('lässt last_stand (arm013) gegen tödlichen damage_reflect greifen', () => {
+        const attacker = {
+            'L-Arm': clonePart('wpn007', 'a-w'),
+            'Rumpf': clonePart('arm013', 'a-rumpf'), // last_stand
+        };
+        attacker['Rumpf'].currentHP = 5;
+        const defender = {
+            'L-Arm': clonePart('wpn001', 'b-w'),
+            'Rumpf': clonePart('arm012', 'b-rumpf'), // damage_reflect
+        };
+
+        const sim = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
+        const events = step(sim, { a: [{ type: 'attack', slot: 'L-Arm', targetSlot: 'Rumpf' }] });
+
+        expect(events.some((e) => e.type === 'last_stand' && e.targetSide === 'a' && e.targetSlot === 'Rumpf')).toBe(true);
+        expect(sim.sides.a.lastStandUsed).toBe(true);
+        expect(sim.sides.a.parts['Rumpf'].currentHP).toBe(1);
+        expect(sim.ended).toBe(false);
+    });
+
+    it('lässt 4er-Blutsauger-Wiederbelebung gegen tödlichen damage_reflect greifen', () => {
+        const attacker = {
+            'L-Arm': clonePart('wpn018', 'a-larm'),
+            'Rumpf': clonePart('arm014', 'a-rumpf'),
+            'Beine': clonePart('leg014', 'a-beine'),
+            'Energie': clonePart('pwr013', 'a-energie'),
+        };
+        attacker['Rumpf'].currentHP = 5;
+        const defender = {
+            'L-Arm': clonePart('wpn001', 'b-w'),
+            'Rumpf': clonePart('arm012', 'b-rumpf'), // damage_reflect
+        };
+
+        const sim = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
+        const events = step(sim, { a: [{ type: 'attack', slot: 'L-Arm', targetSlot: 'Rumpf' }] });
+
+        expect(events.some((e) => e.type === 'revive' && e.targetSide === 'a' && e.targetSlot === 'Rumpf')).toBe(true);
+        expect(sim.sides.a.setReviveUsed).toBe(true);
+        expect(sim.sides.a.parts['Rumpf'].currentHP).toBeGreaterThan(0);
+        expect(sim.ended).toBe(false);
+    });
+
+    it('heilt keinen bereits auf 0 HP gefallenen Rumpf per lifesteal nach damage_reflect', () => {
+        const attacker = {
+            'L-Arm': clonePart('wpn016', 'a-larm'), // lifesteal
+            'Rumpf': clonePart('arm004', 'a-rumpf'), // kein last_stand, kein 4er-Set
+        };
+        attacker['Rumpf'].currentHP = 5;
+        const defender = {
+            'L-Arm': clonePart('wpn001', 'b-w'),
+            'Rumpf': clonePart('arm012', 'b-rumpf'), // damage_reflect
+        };
+
+        const sim = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
+        const events = step(sim, { a: [{ type: 'attack', slot: 'L-Arm', targetSlot: 'Rumpf' }] });
+
+        expect(sim.sides.a.parts['Rumpf'].currentHP).toBe(0);
+        expect(events.some((e) => e.type === 'heal' && e.targetSide === 'a')).toBe(false);
+        expect(sim.ended).toBe(true);
+        expect(sim.result).toEqual({ winner: 'b', reason: 'torso' });
+    });
+
+    it('wertet gleichzeitigen Tod beider Rümpfe durch Angriff + damage_reflect als Unentschieden', () => {
+        const attacker = {
+            'L-Arm': clonePart('wpn007', 'a-w'),
+            'Rumpf': clonePart('arm004', 'a-rumpf'),
+        };
+        attacker['Rumpf'].currentHP = 5;
+        const defender = {
+            'L-Arm': clonePart('wpn001', 'b-w'),
+            'Rumpf': clonePart('arm012', 'b-rumpf'), // damage_reflect
+        };
+        defender['Rumpf'].currentHP = 5;
+
+        const sim = createBattle({ robotA: attacker, robotB: defender, seed: 42 });
+        const events = step(sim, { a: [{ type: 'attack', slot: 'L-Arm', targetSlot: 'Rumpf' }] });
+
+        expect(sim.sides.a.parts['Rumpf'].currentHP).toBe(0);
+        expect(sim.sides.b.parts['Rumpf'].currentHP).toBe(0);
+        expect(sim.ended).toBe(true);
+        expect(sim.result).toEqual({ winner: null, reason: 'draw' });
+        expect(events).toContainEqual({ type: 'end', winner: null, reason: 'draw' });
+    });
 });
 
 describe('Gegner-KI in chooseInputs (Ziele, Dash, Determinismus)', () => {
@@ -259,7 +344,7 @@ describe('Gegner-KI in chooseInputs (Ziele, Dash, Determinismus)', () => {
         expect(sawNonStrongTarget).toBe(true);
     });
 
-    it('unterstützt Strategien always_weapons, weakest_first und category_human deterministisch', () => {
+    it('unterstützt Mess-Strategien always_weapons, weakest_first und category_human deterministisch', () => {
         const botA = makeFullBot('a', { lArm: 'wpn007', rArm: 'wpn005' });
         const botB = makeFullBot('b', { lArm: 'wpn007', rArm: 'wpn005' });
         const sim = createBattle({ robotA: botA, robotB: botB, seed: 77 });
@@ -267,14 +352,14 @@ describe('Gegner-KI in chooseInputs (Ziele, Dash, Determinismus)', () => {
         sim.sides.b.parts['R-Arm'].currentHP = 80;
         sim.sides.b.parts['Energie'].currentHP = 30;
 
-        const wpnActions = chooseInputs(sim, 'a', { strategy: 'always_weapons' });
+        const wpnActions = chooseStrategyInputs(sim, 'a', 'always_weapons');
         expect(wpnActions.filter((a) => a.type === 'attack').every((a) => a.targetSlot === 'R-Arm')).toBe(true);
 
-        const weakActions = chooseInputs(sim, 'a', { strategy: 'weakest_first' });
+        const weakActions = chooseStrategyInputs(sim, 'a', 'weakest_first');
         expect(weakActions.filter((a) => a.type === 'attack').every((a) => a.targetSlot === 'Energie')).toBe(true);
 
-        const humanActions1 = chooseInputs(sim, 'a', { strategy: 'category_human' });
-        const humanActions2 = chooseInputs(sim, 'a', { strategy: 'category_human' });
+        const humanActions1 = chooseStrategyInputs(sim, 'a', 'category_human');
+        const humanActions2 = chooseStrategyInputs(sim, 'a', 'category_human');
         expect(humanActions1).toEqual(humanActions2);
         expect(humanActions1.some((a) => a.type === 'attack' && a.targetSlot)).toBe(true);
     });

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { CURRENT_VERSION } from '../js/config/constants.js';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { PROTOCOL_VERSION } from '../js/net/botPayload.js';
 
 /**
  * Node-seitiger Test-Transport-Hub, der zwei getrennte Playwright Browser-Kontexte
@@ -274,10 +275,10 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             // 2. Manipulierte Bot-Daten (falsches Teil / HTML-Injection-Versuch)
             await hostPage.click('#online-create-btn');
             await expect(hostPage.locator('#online-room-code')).not.toHaveText('------');
-            await hub.injectPacket('host', { type: 'hello', v: 1 });
+            await hub.injectPacket('host', { type: 'hello', v: PROTOCOL_VERSION });
             await hub.injectPacket('host', {
                 type: 'bot',
-                v: 1,
+                v: PROTOCOL_VERSION,
                 slots: {
                     'L-Arm': 'arm001', // Panzerung im Waffen-Slot
                     'Rumpf': '<img src=x onerror=window.__xss=1>',

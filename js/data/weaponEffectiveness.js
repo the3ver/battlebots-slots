@@ -26,12 +26,9 @@ export function getSlotHpMultiplier(slot) {
 }
 
 export const AI_TUNING = Object.freeze({
-    dashChancePerTick: 0.15,       // ~56% over a 250ms (5-tick) threat window
-    maxDelayTicks: 10,             // 0..500ms reaction delay (mean 250ms)
-    mistakeRate: 0.12,             // 12% targeting mistake rate
-    humanDashChancePerTick: 0.18,  // ~63% over a 250ms threat window (occasional missed dash)
-    humanMinDelayTicks: 5,         // 250ms
-    humanMaxDelayTicks: 11,        // 550ms (mean 400ms)
+    dashChancePerTick: 0.16,       // ~58% over a 250ms (5-tick) threat window
+    maxDelayTicks: 7,              // 0..350ms reaction delay (mean 175ms)
+    mistakeRate: 0.10,             // 10% targeting mistake rate
 });
 
 export const WEAPON_EFFECTIVENESS = Object.freeze({

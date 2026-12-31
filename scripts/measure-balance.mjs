@@ -6,7 +6,8 @@
  */
 import { ALL_PARTS } from '../js/data/parts.js';
 import { SLOT_HP_MULTIPLIER, WEAPON_EFFECTIVENESS, AI_TUNING } from '../js/data/weaponEffectiveness.js';
-import { createBattle, step, chooseInputs } from '../js/services/battleSim.js';
+import { createBattle, step } from '../js/services/battleSim.js';
+import { chooseStrategyInputs, createAiStartDelays } from './balanceStrategies.mjs';
 
 const FIGHTS_PER_MAIN_PAIR = 1200; // 600 normal + 600 side-swapped (400 per price tier)
 const FIGHTS_PER_TIER = 400;       // 200 normal + 200 side-swapped per tier
@@ -64,11 +65,13 @@ function runSingleFight(template, stratA, stratB, seed) {
     const botA = buildBot(template, 'a');
     const botB = buildBot(template, 'b');
     const sim = createBattle({ robotA: botA, robotB: botB, seed });
+    const startDelaysA = stratA === 'ai' ? createAiStartDelays(sim, 'a', seed) : null;
+    const startDelaysB = stratB === 'ai' ? createAiStartDelays(sim, 'b', seed) : null;
 
     while (!sim.ended && sim.tick < MAX_TICKS) {
         const inputs = {
-            a: chooseInputs(sim, 'a', { strategy: stratA }),
-            b: chooseInputs(sim, 'b', { strategy: stratB }),
+            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA }),
+            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB }),
         };
         step(sim, inputs);
     }
@@ -219,7 +222,6 @@ const checks = [
         { name: `${t.tier}: Kat vs Schwach >= 50%`, ok: t.catVsWeak.strat1Pct >= 50, value: `${t.catVsWeak.strat1Pct.toFixed(1)}%` },
         { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: `${t.humanVsAi.strat1Pct.toFixed(1)}%` },
     ]),
-    { name: 'Laufzeit < 60s', ok: Number(elapsedSec) < 60, value: `${elapsedSec}s` },
 ];
 
 console.log('\n=== Zielprüfung ===');

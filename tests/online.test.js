@@ -154,7 +154,12 @@ describe('botPayload validation & serialization', () => {
     });
 
     it('validates incoming packet version and size', () => {
+        expect(PROTOCOL_VERSION).toBe(2);
         expect(validateIncomingPacket({ type: 'hello', v: PROTOCOL_VERSION }).ok).toBe(true);
+        expect(validateIncomingPacket({ type: 'hello', v: 1 })).toMatchObject({
+            ok: false,
+            versionMismatch: true,
+        });
         expect(validateIncomingPacket({ type: 'hello', v: PROTOCOL_VERSION + 1 })).toMatchObject({
             ok: false,
             versionMismatch: true,

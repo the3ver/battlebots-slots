@@ -428,6 +428,80 @@ function calculateAttackDamage(state, weapon, attacker, target, targetSlot) {
     return { damage, strong };
 }
 
+function applyDamageToPart(events, {
+    sourceSide,
+    sourceSlot,
+    targetSide,
+    targetState,
+    targetSlot,
+    target,
+    damage,
+    eventType = 'damage',
+    strong = undefined,
+}) {
+    if (!target || typeof target.currentHP !== 'number' || target.currentHP <= 0) return;
+
+    target.currentHP -= damage;
+
+    // Letztes Gefecht (last_stand)
+    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !targetState.lastStandUsed) {
+        target.currentHP = 1;
+        targetState.lastStandUsed = true;
+        const evt = {
+            type: 'last_stand',
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            damage,
+            text: 'Überlebt!',
+        };
+        if (strong !== undefined) evt.strong = strong;
+        events.push(evt);
+    } else if (
+        target.currentHP <= 0 &&
+        target.slot === 'Rumpf' &&
+        getBloodsuckerSetCount(targetState) >= 4 &&
+        !targetState.setReviveUsed
+    ) {
+        // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
+        targetState.setReviveUsed = true;
+        const maxTorsoHP = target.stats?.hp || 100;
+        const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
+        target.currentHP = reviveAmount;
+        events.push({
+            type: 'revive',
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            healAmount: reviveAmount,
+            text: '🩸 WIEDERBELEBT!',
+        });
+    } else {
+        const evt = {
+            type: eventType,
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            damage,
+        };
+        if (strong !== undefined) evt.strong = strong;
+        events.push(evt);
+    }
+
+    if (target.currentHP <= 0) {
+        target.currentHP = 0;
+        if (target.slot === 'Energie') {
+            syncEnergyCaps(targetState);
+        }
+    }
+}
+
 function processAttack(state, attackerSide, weaponSlot, events, requestedTargetSlot = null) {
     if (typeof weaponSlot !== 'string') return;
     const defenderSide = attackerSide === 'a' ? 'b' : 'a';
@@ -488,84 +562,38 @@ function processAttack(state, attackerSide, weaponSlot, events, requestedTargetS
     // 3. Schaden berechnen
     const { damage, strong } = calculateAttackDamage(state, weapon, attacker, target, targetSlot);
 
-    // 4. Schadensreflexion (damage_reflect)
+    // 4. Schadensreflexion (damage_reflect) — über denselben Schadensweg wie reguläre Treffer
     const reflectEntry = findPartEntry(defender.parts, p => p.special?.effect === 'damage_reflect');
     if (reflectEntry && reflectEntry[1].currentHP > 0) {
         const reflectDamage = Math.round(damage * reflectEntry[1].special.value);
         const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
         if (attackerTorsoEntry && reflectDamage > 0) {
             const [attackerTorsoSlot, attackerTorso] = attackerTorsoEntry;
-            attackerTorso.currentHP = Math.max(0, attackerTorso.currentHP - reflectDamage);
-            events.push({
-                type: 'reflect',
-                side: defenderSide,
-                slot: reflectEntry[0],
+            applyDamageToPart(events, {
+                sourceSide: defenderSide,
+                sourceSlot: reflectEntry[0],
                 targetSide: attackerSide,
+                targetState: attacker,
                 targetSlot: attackerTorsoSlot,
-                targetInstanceId: attackerTorso.instanceId,
+                target: attackerTorso,
                 damage: reflectDamage,
+                eventType: 'reflect',
             });
         }
     }
 
     // 5. Schaden zufügen
-    target.currentHP -= damage;
-
-    // Letztes Gefecht (last_stand)
-    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !defender.lastStandUsed) {
-        target.currentHP = 1;
-        defender.lastStandUsed = true;
-        events.push({
-            type: 'last_stand',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            damage,
-            strong,
-            text: 'Überlebt!',
-        });
-    } else if (
-        target.currentHP <= 0 &&
-        target.slot === 'Rumpf' &&
-        getBloodsuckerSetCount(defender) >= 4 &&
-        !defender.setReviveUsed
-    ) {
-        // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
-        defender.setReviveUsed = true;
-        const maxTorsoHP = target.stats?.hp || 100;
-        const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
-        target.currentHP = reviveAmount;
-        events.push({
-            type: 'revive',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            healAmount: reviveAmount,
-            text: '🩸 WIEDERBELEBT!',
-        });
-    } else {
-        events.push({
-            type: 'damage',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            damage,
-            strong,
-        });
-    }
-
-    if (target.currentHP <= 0) {
-        target.currentHP = 0;
-        if (target.slot === 'Energie') {
-            syncEnergyCaps(defender);
-        }
-    }
+    applyDamageToPart(events, {
+        sourceSide: attackerSide,
+        sourceSlot: weaponSlot,
+        targetSide: defenderSide,
+        targetState: defender,
+        targetSlot,
+        target,
+        damage,
+        eventType: 'damage',
+        strong,
+    });
 
     // 6. Lebensraub (lifesteal) & Durst (2 Teile Waffen des Blutsaugers: +10% Lebensraub)
     let lifestealRate = (weapon.special?.effect === 'lifesteal') ? (weapon.special.value || 0) : 0;
@@ -576,7 +604,7 @@ function processAttack(state, attackerSide, weaponSlot, events, requestedTargetS
     if (lifestealRate > 0 && damage > 0) {
         const healAmount = Math.round(damage * lifestealRate);
         const torsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
-        if (torsoEntry && torsoEntry[1].stats?.hp && healAmount > 0) {
+        if (torsoEntry && torsoEntry[1].stats?.hp && torsoEntry[1].currentHP > 0 && healAmount > 0) {
             const [torsoSlot, torso] = torsoEntry;
             torso.currentHP = Math.min(torso.stats.hp, torso.currentHP + healAmount);
             events.push({
@@ -815,7 +843,7 @@ function getIntactEntries(parts) {
         .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
 }
 
-function pickFocusedCategoryTarget(attackerParts, defenderParts) {
+export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
     const intact = getIntactEntries(defenderParts);
     if (intact.length === 0) return null;
 
@@ -890,15 +918,9 @@ function hasIncomingThreat(state, attackerSide, defenderSide) {
 }
 
 /**
- * Pure deterministic AI policy for `side`.
- * Supports strategies:
- * - 'ai' (default): focused category targeting and reactive dash with realistic imperfection (error rate & reaction delay).
- * - 'category_smart': focused category targeting (best win-condition / utility counter for bot's loadout), no error rate.
- * - 'category_human': focused category targeting with human reaction delay (~400ms) and occasional missed dash.
- * - 'always_torso': always targets 'Rumpf' (fallback: random when absent).
- * - 'always_weapons': always targets lowest-HP intact enemy weapon (fallback: Rumpf).
- * - 'weakest_first': always targets intact enemy part with lowest currentHP.
- * - 'random': no targetSlot (random target), no dash.
+ * Pure deterministic opponent AI policy for `side`.
+ * Uses focused category targeting and reactive dash with realistic imperfection
+ * (error rate & reaction delay).
  *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
  * waits its initial start offset after countdown.
@@ -910,36 +932,27 @@ export function chooseInputs(state, side, options = {}) {
     const defender = state.sides?.[defenderSide];
     if (!attacker || !defender) return [];
 
-    const strategy = options?.strategy || 'ai';
     const startDelays = options?.startDelays || null;
     const actions = [];
     let availableEnergy = attacker.currentEnergy;
 
-    // 1. Reactive Dash for 'ai', 'category_human', and opt-in options.useDash
-    const shouldConsiderDash = strategy === 'ai' || strategy === 'category_human' || Boolean(options?.useDash);
-    if (shouldConsiderDash) {
-        const legs = attacker.parts?.['Beine'];
-        const legsIntact = Boolean(legs && typeof legs.currentHP === 'number' && legs.currentHP > 0);
-        const dashReady = attacker.lastDashMs === null || (state.timeMs - attacker.lastDashMs) >= DASH_COOLDOWN_MS;
-        const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
-        if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
-            if (hasIncomingThreat(state, side, defenderSide)) {
-                const dashChance = strategy === 'ai'
-                    ? AI_TUNING.dashChancePerTick
-                    : (strategy === 'category_human' ? AI_TUNING.humanDashChancePerTick : 0.25);
-                if (aiRoll(state.seed, state.tick, side, 101) < dashChance) {
-                    actions.push({ type: 'dash' });
-                    availableEnergy -= DASH_ENERGY_COST;
-                }
+    // 1. Reactive Dash
+    const legs = attacker.parts?.['Beine'];
+    const legsIntact = Boolean(legs && typeof legs.currentHP === 'number' && legs.currentHP > 0);
+    const dashReady = attacker.lastDashMs === null || (state.timeMs - attacker.lastDashMs) >= DASH_COOLDOWN_MS;
+    const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
+    if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
+        if (hasIncomingThreat(state, side, defenderSide)) {
+            if (aiRoll(state.seed, state.tick, side, 101) < AI_TUNING.dashChancePerTick) {
+                actions.push({ type: 'dash' });
+                availableEnergy -= DASH_ENERGY_COST;
             }
         }
     }
 
     // 2. Attacks
     const intactDefender = getIntactEntries(defender.parts);
-    const focusedTarget = (strategy === 'category_smart' || strategy === 'category_human' || strategy === 'ai')
-        ? pickFocusedCategoryTarget(attacker.parts, defender.parts)
-        : null;
+    const focusedTarget = pickFocusedCategoryTarget(attacker.parts, defender.parts);
 
     let slotIdx = 0;
     for (const [slot, item] of Object.entries(attacker.parts || {})) {
@@ -955,13 +968,9 @@ export function chooseInputs(state, side, options = {}) {
         const lastAttack = attacker.lastAttackMs[slot];
         const energyCost = item.stats.energyCost || 0;
 
-        // Deterministic reaction delay for 'ai' and 'category_human'
         let extraDelayMs = 0;
-        if (strategy === 'ai' && lastAttack !== null && lastAttack !== undefined) {
+        if (lastAttack !== null && lastAttack !== undefined) {
             extraDelayMs = Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * (AI_TUNING.maxDelayTicks + 1)) * state.tickMs;
-        } else if (strategy === 'category_human' && lastAttack !== null && lastAttack !== undefined) {
-            const span = AI_TUNING.humanMaxDelayTicks - AI_TUNING.humanMinDelayTicks + 1;
-            extraDelayMs = (AI_TUNING.humanMinDelayTicks + Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * span)) * state.tickMs;
         }
 
         const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= (cooldown + extraDelayMs);
@@ -970,38 +979,14 @@ export function chooseInputs(state, side, options = {}) {
         }
 
         const action = { type: 'attack', slot };
-
-        if (strategy === 'always_torso') {
-            if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
-                action.targetSlot = 'Rumpf';
-            }
-        } else if (strategy === 'always_weapons') {
-            const weapons = intactDefender
-                .filter(([s]) => s === 'L-Arm' || s === 'R-Arm')
-                .sort((a, b) => a[1].currentHP - b[1].currentHP);
-            if (weapons.length > 0) {
-                action.targetSlot = weapons[0][0];
-            } else if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
-                action.targetSlot = 'Rumpf';
-            }
-        } else if (strategy === 'weakest_first') {
-            if (intactDefender.length > 0) {
-                const weakest = [...intactDefender].sort((a, b) => a[1].currentHP - b[1].currentHP)[0];
-                action.targetSlot = weakest[0];
-            }
-        } else if (strategy === 'category_smart' || strategy === 'category_human') {
-            if (focusedTarget) action.targetSlot = focusedTarget;
-        } else if (strategy === 'ai') {
-            const mistakeRoll = aiRoll(state.seed, state.tick, side, 300 + slotIdx);
-            if (mistakeRoll < AI_TUNING.mistakeRate && intactDefender.length > 1) {
-                const others = intactDefender.filter(([s]) => s !== focusedTarget);
-                const pick = Math.floor(aiRoll(state.seed, state.tick, side, 400 + slotIdx) * others.length);
-                action.targetSlot = others[pick][0];
-            } else if (focusedTarget) {
-                action.targetSlot = focusedTarget;
-            }
+        const mistakeRoll = aiRoll(state.seed, state.tick, side, 300 + slotIdx);
+        if (mistakeRoll < AI_TUNING.mistakeRate && intactDefender.length > 1) {
+            const others = intactDefender.filter(([s]) => s !== focusedTarget);
+            const pick = Math.floor(aiRoll(state.seed, state.tick, side, 400 + slotIdx) * others.length);
+            action.targetSlot = others[pick][0];
+        } else if (focusedTarget) {
+            action.targetSlot = focusedTarget;
         }
-        // strategy === 'random': leave action.targetSlot undefined
 
         actions.push(action);
         availableEnergy -= energyCost;
