@@ -7,9 +7,9 @@ import { Worker } from 'node:worker_threads';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById } from '../js/data/arenas.js';
 import { createBattle, step, mapSimResultForSide } from '../js/services/battleSim.js';
-import { generateOpponent, calculateBattleRewards, getRobotPower } from '../js/services/battleEngine.js';
+import { generateOpponent, calculateBattleRewards, getRobotPower, isWinResult } from '../js/services/battleEngine.js';
 import { generateMarketItems, buyMarketItem } from '../js/services/market.js';
-import { equipItem, repairItem, sellItem, calculateRepairCost } from '../js/services/workshop.js';
+import { equipItem, unequipItem, repairItem, sellItem, calculateRepairCost, calculateSellPrice } from '../js/services/workshop.js';
 import {
     createInitialProgression,
     buildBossRobot,
@@ -17,7 +17,6 @@ import {
     isBossUnlocked,
     isBossDefeated,
     recordArenaBattleOutcome,
-    checkDeadEndStatus,
     applyEmergencyRecovery,
     isRobotBattleReady,
 } from '../js/services/progression.js';
@@ -52,7 +51,7 @@ function buildRobotFromIds(ids, prefix) {
 // Matching-strength player builds per arena: one with recommended weapon category, one with unsuitable category.
 export const BOSS_MATCHUP_BUILDS = {
     1: {
-        // Recommended power ~120 C (Boss Eisenschädel = 127 C, strong Rumpf, no Energie)
+        // Recommended power ~120 C (Boss Eisenschädel: strong Rumpf, no Energie)
         matching: {
             label: 'Schlag',
             parts: { 'L-Arm': 'wpn002', 'R-Arm': 'wpn002', 'Rumpf': 'arm002', 'Beine': 'leg001', 'Energie': 'pwr001' }, // 30+30+40+15+10 = 125
@@ -63,7 +62,7 @@ export const BOSS_MATCHUP_BUILDS = {
         },
     },
     2: {
-        // Recommended power ~320 C (Boss Klingen-Tänzer = 327 C, dual Klinge + Sprungfedern)
+        // Recommended power ~320 C (Boss Klingen-Tänzer: dual Klinge + Magnet-Schweber)
         matching: {
             label: 'Energie',
             parts: { 'L-Arm': 'wpn005', 'R-Arm': 'wpn005', 'Rumpf': 'arm004', 'Beine': 'leg004', 'Energie': 'pwr004' }, // 70+70+60+50+80 = 330
@@ -96,7 +95,7 @@ export const BOSS_MATCHUP_BUILDS = {
         },
     },
     5: {
-        // Recommended power ~2050 C (Boss Omega-Titan, Unzerstörbarer Kern + Phasen-Teleporter + Ionen-Disruptor)
+        // Recommended power ~2050 C (Boss Omega-Titan, Unzerstörbarer Kern + Phasen-Teleporter + Vibro-Klinge)
         matching: {
             label: 'Klinge',
             parts: { 'L-Arm': 'wpn016', 'R-Arm': 'wpn014', 'Rumpf': 'arm011', 'Beine': 'leg010', 'Energie': 'pwr010' }, // 450+350+420+400+400 = 2020
@@ -195,63 +194,144 @@ function createMulberry32(seed) {
     };
 }
 
-function simulatePlayerShopAndEquip(player, targetArena, rng) {
-    // 1. Repair damaged equipped parts if affordable
-    for (const part of Object.values(player.robot)) {
-        if (!part) continue;
-        const cost = calculateRepairCost(part, player.tools);
-        if (cost > 0 && player.credits >= cost) {
+// --- Simulated player: repairs first, keeps a repair reserve, fills all five slots,
+// upgrades the weakest slot, carries the category the next boss is weak to ---
+
+const BUILD_ORDER = ['L-Arm', 'R-Arm', 'Rumpf', 'Beine', 'Energie'];
+const REPAIR_ORDER = ['Rumpf', 'L-Arm', 'R-Arm', 'Beine', 'Energie'];
+const REPAIR_RESERVE = 0.2; // share of the bot value kept for the next repair bill
+
+const slotType = (slot) => (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
+
+// Energy a weapon needs per second compared to what the robot's core supplies
+function isStarved(weapon, robot) {
+    if (!weapon.stats.energyCost) return false;
+    const demand = weapon.stats.energyCost / (weapon.stats.cooldown / 1000);
+    return demand > (robot.Energie?.stats.energyGen ?? 0) / 2 + 1;
+}
+
+function partValue(part, arena, robot) {
+    if (!part) return 0;
+    if (part.type !== 'Waffe') return part.cost;
+    const matches = arena.boss.recommendedCategories.includes(part.category);
+    return part.cost * (matches ? 1.35 : 1) * (isStarved(part, robot) ? 0.4 : 1);
+}
+
+function repairEquipped(player) {
+    for (const slot of REPAIR_ORDER) {
+        const part = player.robot[slot];
+        if (part && calculateRepairCost(part, player.tools) <= player.credits) {
             repairItem(player, part.instanceId);
         }
     }
+}
 
-    // 2. Equip any better intact parts already in inventory (e.g. boss rewards)
-    const preferredCats = targetArena.boss.recommendedCategories || [];
-    const scorePart = (part) => {
-        if (!part) return 0;
-        let score = part.cost || 0;
-        if (part.type === 'Waffe' && preferredCats.includes(part.category)) {
-            score *= 1.35;
+function equipBestFromInventory(player, arena) {
+    for (const slot of BUILD_ORDER) {
+        const current = player.robot[slot];
+        const currentValue = current && current.currentHP > 0 ? partValue(current, arena, player.robot) : 0;
+        const [best] = player.inventory
+            .filter((p) => p.slot === slotType(slot) && p.currentHP > 0)
+            .sort((a, b) => partValue(b, arena, player.robot) - partValue(a, arena, player.robot));
+        if (best && partValue(best, arena, player.robot) > currentValue) {
+            equipItem(player, best.instanceId, slot);
         }
-        return score;
-    };
+    }
+}
 
-    const slotsOrder = ['L-Arm', 'Rumpf', 'Beine', 'Energie', 'R-Arm'];
-    const equipBestFromInventory = () => {
-        for (const slot of slotsOrder) {
-            const wantSlot = (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
-            const current = player.robot[slot];
-            const candidates = player.inventory
-                .filter((p) => p && p.slot === wantSlot && (p.currentHP ?? 0) > 0)
-                .sort((a, b) => scorePart(b) - scorePart(a));
-            if (candidates.length > 0 && (!current || (current.currentHP ?? 0) <= 0 || scorePart(candidates[0]) > scorePart(current) * 1.05)) {
-                equipItem(player, candidates[0].instanceId, slot);
-            }
-        }
-    };
+// A destroyed part that is too expensive to repair still raises the opponents' strength:
+// trade it in and put the money into parts that work
+function scrapWrecks(player) {
+    for (const [slot, part] of Object.entries(player.robot)) {
+        if (part && part.currentHP <= 0) unequipItem(player, slot);
+    }
+    sellSpares(player);
+    repairEquipped(player);
+}
 
-    equipBestFromInventory();
-
-    // 3. Sell obsolete inventory parts to fund upgrades
+function sellSpares(player) {
     for (const item of [...player.inventory]) {
-        const slot = item.slot === 'Arm' ? 'L-Arm' : item.slot;
-        const equipped = player.robot[slot];
-        if (equipped && scorePart(equipped) >= scorePart(item)) {
-            if (item.slot === 'Arm' && !player.robot['R-Arm']) continue;
-            sellItem(player, item.instanceId);
+        sellItem(player, item.instanceId);
+    }
+}
+
+function botValue(robot) {
+    return Object.values(robot).reduce((s, p) => s + (p && !p.loaner ? p.cost : 0), 0);
+}
+
+function pickPurchase(player, market, arena) {
+    const reserve = Math.round(botValue(player.robot) * REPAIR_RESERVE);
+    let best = null;
+    for (const item of market) {
+        if (item.type === 'Werkzeug') continue;
+        const rich = player.credits >= item.cost * 3;
+        for (const slot of BUILD_ORDER.filter((s) => slotType(s) === item.slot)) {
+            const current = player.robot[slot];
+            const usable = current && !current.loaner ? current : null;
+            const tradeIn = usable ? calculateSellPrice(usable, player.tools) : 0;
+            // Empty slots come first; spending the reserve is fine to fill them
+            const empty = !usable;
+            if (item.cost > player.credits + tradeIn - (empty ? 0 : reserve)) continue;
+            // No single part may eat the budget of the other four
+            if (!rich && item.cost > Math.max(60, arena.recommendedPower * 0.3)) continue;
+            const gain = partValue(item, arena, player.robot) - partValue(usable, arena, player.robot);
+            if (!empty && (gain <= 0 || (!rich && gain < partValue(usable, arena, player.robot) * 0.2))) continue;
+            const score = gain + (empty ? 1000 - BUILD_ORDER.indexOf(slot) * 100 : 0);
+            if (!best || score > best.score) best = { item, slot, score, tradeIn };
         }
     }
+    return best;
+}
 
-    // 3b. Repair again after selling obsolete inventory
-    for (const part of Object.values(player.robot)) {
-        if (!part) continue;
-        const cost = calculateRepairCost(part, player.tools);
-        if (cost > 0 && player.credits >= cost) {
-            repairItem(player, part.instanceId);
+// Money left over: repair discounts pay off for a rich player
+function buyTools(player, market) {
+    for (const item of market) {
+        const owned = player.tools.some((t) => t.id === item.id);
+        if (item.type === 'Werkzeug' && !owned && player.credits >= item.cost * 3) {
+            buyMarketItem(player, ALL_PARTS, item.id);
         }
     }
+}
 
-    // 4. Generate market items
+// Keeps losing with a single weapon: trade the most expensive other part for a second one
+function freeMoneyForWeapon(player) {
+    const weapons = ['L-Arm', 'R-Arm'].filter((s) => player.robot[s]).length;
+    if (weapons === 2) return;
+    const [slot] = ['Rumpf', 'Beine', 'Energie']
+        .filter((s) => player.robot[s] && !player.robot[s].loaner && player.robot[s].cost >= 40)
+        .sort((a, b) => player.robot[b].cost - player.robot[a].cost);
+    if (!slot) return;
+    unequipItem(player, slot);
+    sellSpares(player);
+}
+
+// Not battle ready: drop a torso that cannot be repaired, buy the cheapest weapon
+function buyBare(player, market) {
+    if (player.robot.Rumpf && player.robot.Rumpf.currentHP <= 0) {
+        unequipItem(player, 'Rumpf');
+        sellSpares(player);
+    }
+    if (isRobotBattleReady(player.robot)) return;
+    repairEquipped(player);
+    if (isRobotBattleReady(player.robot)) return;
+    const [weapon] = market
+        .filter((p) => p.type === 'Waffe' && p.cost <= player.credits)
+        .sort((a, b) => a.cost - b.cost);
+    if (!weapon) return;
+    if (player.robot['L-Arm']) {
+        unequipItem(player, 'L-Arm');
+        sellSpares(player);
+    }
+    equipItem(player, buyMarketItem(player, ALL_PARTS, weapon.id).item.instanceId, 'L-Arm');
+}
+
+function simulatePlayerShopAndEquip(player, arena, rng, lossStreak) {
+    equipBestFromInventory(player, arena);
+    sellSpares(player);
+    repairEquipped(player);
+    scrapWrecks(player);
+    if (lossStreak >= 3) freeMoneyForWeapon(player);
+
     const origRandom = Math.random;
     Math.random = rng;
     let market;
@@ -261,56 +341,55 @@ function simulatePlayerShopAndEquip(player, targetArena, rng) {
         Math.random = origRandom;
     }
 
-    // Buy best affordable upgrades (up to 2 per visit)
-    for (let buys = 0; buys < 2; buys++) {
-        let bestCandidate = null;
-        let bestGain = 0;
-
-        for (const item of market) {
-            if (item.type === 'Werkzeug') continue;
-            if (item.cost > player.credits) continue;
-            if (item.cost > targetArena.recommendedPower * 0.7 && getRobotPower(player.robot) < targetArena.recommendedPower * 0.4) {
-                continue;
-            }
-
-            let targetSlot = item.slot;
-            if (item.slot === 'Arm') {
-                if (!player.robot['L-Arm']) targetSlot = 'L-Arm';
-                else if (!player.robot['R-Arm']) targetSlot = 'R-Arm';
-                else {
-                    targetSlot = scorePart(player.robot['L-Arm']) <= scorePart(player.robot['R-Arm']) ? 'L-Arm' : 'R-Arm';
-                }
-            }
-
-            const current = player.robot[targetSlot];
-            const currentBroken = Boolean(current && (current.currentHP ?? 0) <= 0);
-            const currentScore = currentBroken ? 0 : scorePart(current);
-            const newScore = scorePart(item);
-            const emptyBonus = (!current || currentBroken) ? (targetSlot === 'L-Arm' ? 200 : targetSlot === 'Rumpf' ? 120 : 40) : 0;
-            const gain = (newScore - currentScore) + emptyBonus;
-
-            if (gain > bestGain && (newScore > currentScore * 1.15 || !current || currentBroken)) {
-                bestGain = gain;
-                bestCandidate = item;
-            }
+    buyTools(player, market);
+    let offer = [...market];
+    for (let pick = pickPurchase(player, offer, arena); pick; pick = pickPurchase(player, offer, arena)) {
+        const current = player.robot[pick.slot];
+        if (current) {
+            unequipItem(player, pick.slot);
+            if (!current.loaner) sellItem(player, current.instanceId);
         }
-
-        if (!bestCandidate) break;
-        const buyRes = buyMarketItem(player, ALL_PARTS, bestCandidate.id);
-        if (!buyRes.success) break;
-        equipBestFromInventory();
+        const bought = buyMarketItem(player, ALL_PARTS, pick.item.id);
+        if (!bought.success) break;
+        equipItem(player, bought.item.instanceId, pick.slot);
+        offer = offer.filter((p) => p !== pick.item);
     }
+    repairEquipped(player);
 
-    // 5. Final check: if dead end against current market, apply free emergency recovery
+    if (!isRobotBattleReady(player.robot)) buyBare(player, market);
+
+    // Dead end against the current market: free loaner
     let usedEmergency = false;
     if (!isRobotBattleReady(player.robot)) {
-        if (checkDeadEndStatus(player, market, ALL_PARTS).isDeadEnd) {
-            const res = applyEmergencyRecovery(player, market, ALL_PARTS);
-            if (res.success) usedEmergency = true;
-        }
+        usedEmergency = applyEmergencyRecovery(player, market, ALL_PARTS).success;
     }
 
     return { usedEmergency };
+}
+
+// Normal opponents are never weaker than the arena minimum: go back if the bot is below it.
+// After a defeat or with broken parts, earn money where the opponents are clearly weaker.
+function chooseArena(player, losses) {
+    const power = getRobotPower(player.robot);
+    const damaged = Object.values(player.robot).some((p) => p && p.currentHP <= 0);
+    const farming = damaged || losses >= 2;
+    let id = player.progression.highestUnlockedArena;
+    while (id > 1) {
+        const { min, max } = getArenaById(id).powerRange;
+        if (power >= (farming ? max : min)) break;
+        id--;
+    }
+    return getArenaById(id);
+}
+
+function isReadyForBoss(player, arena) {
+    if (!isBossUnlocked(player.progression, arena.id) || isBossDefeated(player.progression, arena.id)) return false;
+    const parts = Object.values(player.robot).filter(Boolean);
+    if (parts.some((p) => p.currentHP < p.stats.hp * 0.9)) return false;
+    const hasMatchingWeapon = parts.some(
+        (p) => p.type === 'Waffe' && arena.boss.recommendedCategories.includes(p.category)
+    );
+    return getRobotPower(player.robot) >= arena.recommendedPower * (hasMatchingWeapon ? 0.85 : 1.1);
 }
 
 export function simulateSingleProgressionRun(seed) {
@@ -328,12 +407,12 @@ export function simulateSingleProgressionRun(seed) {
     let fightsToBoss5 = null;
     let emergencyRecoveries = 0;
     let deadEnd = false;
+    let lossStreak = 0;
 
     while (fights < MAX_FIGHTS_PER_RUN && !player.progression.completedLadder) {
-        const arenaId = player.progression.highestUnlockedArena;
-        const arena = getArenaById(arenaId);
+        const goal = getArenaById(player.progression.highestUnlockedArena);
 
-        const { usedEmergency } = simulatePlayerShopAndEquip(player, arena, rng);
+        const { usedEmergency } = simulatePlayerShopAndEquip(player, goal, rng, lossStreak);
         if (usedEmergency) emergencyRecoveries++;
 
         if (!isRobotBattleReady(player.robot)) {
@@ -341,11 +420,10 @@ export function simulateSingleProgressionRun(seed) {
             break;
         }
 
+        const arena = chooseArena(player, lossStreak);
+        const fightBoss = isReadyForBoss(player, goal);
+        const arenaId = fightBoss ? goal.id : arena.id;
         const playerPower = getRobotPower(player.robot);
-        const bossReady = isBossUnlocked(player.progression, arenaId) && !isBossDefeated(player.progression, arenaId);
-        // Challenge boss once unlocked and bot is at least ~75% of recommended power (or in Arena 1 >= 65%)
-        const minBossPowerRatio = arenaId === 1 ? 0.65 : 0.78;
-        const fightBoss = bossReady && playerPower >= arena.recommendedPower * minBossPowerRatio;
 
         const opponent = fightBoss
             ? buildBossRobot(arenaId, ALL_PARTS)
@@ -364,6 +442,7 @@ export function simulateSingleProgressionRun(seed) {
         }
 
         const result = mapSimResultForSide(sim.result, 'a') || 'loss';
+        lossStreak = isWinResult(result) ? 0 : lossStreak + 1;
         const simPartsA = sim.sides.a.parts;
         for (const slot of Object.keys(player.robot)) {
             if (player.robot[slot]) {
