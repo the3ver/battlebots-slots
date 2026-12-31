@@ -185,6 +185,18 @@ export function renderAll() {
     }
 }
 
+// --- SPIELER-ÄNDERUNGEN (ZENTRALE STELLE) ---
+function commitPlayerChange(mutateFn, { render = true } = {}) {
+    const result = mutateFn(gameState.player);
+    if (result && result.success === false) {
+        return result;
+    }
+    if (render) {
+        renderAll();
+    }
+    return result;
+}
+
 // --- MARKT LOGIK ---
 export function refreshMarket() {
     gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
@@ -207,51 +219,54 @@ function requestBuyConfirmation(item) {
 }
 
 function executeBuyItem(itemId) {
-    const result = buyMarketItem(gameState.player, ALL_PARTS, itemId);
-    if (result.success) {
-        showToast(`"${result.item.name}" gekauft!`);
-        clearBuyPreview();
-        if (confirmBuyModal) confirmBuyModal.classList.add('hidden');
-        renderAll();
-    } else {
+    const result = commitPlayerChange((player) => {
+        const buyResult = buyMarketItem(player, ALL_PARTS, itemId);
+        if (buyResult.success) {
+            showToast(`"${buyResult.item.name}" gekauft!`);
+            clearBuyPreview();
+            if (confirmBuyModal) confirmBuyModal.classList.add('hidden');
+        }
+        return buyResult;
+    });
+    if (!result.success) {
         alert(result.error || "Kauf fehlgeschlagen.");
     }
 }
 
 // --- WERKSTATT LOGIK ---
 function handleEquipItem(instanceId) {
-    const result = equipItem(gameState.player, instanceId);
-    if (result.success) {
-        renderAll();
-    } else {
+    const result = commitPlayerChange((player) => equipItem(player, instanceId));
+    if (!result.success) {
         alert(result.error);
     }
 }
 
 function handleUnequipItem(slotName) {
-    const result = unequipItem(gameState.player, slotName);
-    if (result.success) {
-        renderAll();
-    }
+    commitPlayerChange((player) => unequipItem(player, slotName));
 }
 
 function handleRepairItem(instanceId) {
-    const result = repairItem(gameState.player, instanceId);
-    if (result.success) {
-        showToast("Teil erfolgreich repariert!");
-        renderAll();
-    } else {
+    const result = commitPlayerChange((player) => {
+        const repairResult = repairItem(player, instanceId);
+        if (repairResult.success) {
+            showToast("Teil erfolgreich repariert!");
+        }
+        return repairResult;
+    });
+    if (!result.success) {
         alert(result.error);
     }
 }
 
 function handleSellItem(instanceId, price) {
     if (confirm(`Wirklich verkaufen für ${price} Credits?`)) {
-        const result = sellItem(gameState.player, instanceId);
-        if (result.success) {
-            showToast(`Gegenstand für ${result.price} Credits verkauft!`);
-            renderAll();
-        }
+        commitPlayerChange((player) => {
+            const sellResult = sellItem(player, instanceId);
+            if (sellResult.success) {
+                showToast(`Gegenstand für ${sellResult.price} Credits verkauft!`);
+            }
+            return sellResult;
+        });
     }
 }
 
@@ -484,18 +499,23 @@ export function endBattle(result) {
     const overlay = document.getElementById('arena-countdown-overlay');
     if (overlay) overlay.classList.add('hidden');
 
-    // HP-Stand auf Spieler-Roboter übertragen
+    // HP-Stand auf Spieler-Roboter übertragen und Belohnung gutschreiben
     const simPartsA = bs.sim?.sides?.a?.parts || {};
-    Object.keys(gameState.player.robot).forEach(slot => {
-        if (gameState.player.robot[slot]) {
-            const finalPart = simPartsA[slot];
-            gameState.player.robot[slot].currentHP = finalPart ? finalPart.currentHP : 0;
-        }
-    });
+    let rewards = null;
+    commitPlayerChange((player) => {
+        Object.keys(player.robot).forEach(slot => {
+            if (player.robot[slot]) {
+                const finalPart = simPartsA[slot];
+                player.robot[slot].currentHP = finalPart ? finalPart.currentHP : 0;
+            }
+        });
 
-    const playerCurrentHP = Object.values(gameState.player.robot).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
-    const playerStartHP = bs.sim?.sides?.a?.startHP ?? playerCurrentHP;
-    const rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP);
+        const playerCurrentHP = Object.values(player.robot).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
+        const playerStartHP = bs.sim?.sides?.a?.startHP ?? playerCurrentHP;
+        rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP);
+        player.credits += rewards.totalReward;
+        return { success: true };
+    }, { render: false });
 
     if (battleResultTitle) {
         if (result === 'win' || result === 'win_tko' || result === 'win_torso') {
@@ -545,7 +565,6 @@ export function endBattle(result) {
         battleResultTotal.innerText = `Gesamt: ${rewards.totalReward} C`;
     }
 
-    gameState.player.credits += rewards.totalReward;
     if (creditsEl) creditsEl.innerText = gameState.player.credits;
 
     updateNavState();
@@ -584,6 +603,18 @@ export function startNewGame() {
     refreshMarket();
     navigateTo('market');
     renderAll();
+}
+
+export function restoreOrStartGame() {
+    if (hasSavedGame()) {
+        if (confirm("Ein gespeicherter Spielstand wurde gefunden. Möchtest du ihn laden?")) {
+            loadGame();
+        } else {
+            startNewGame();
+        }
+    } else {
+        startNewGame();
+    }
 }
 
 export function initializeGame() {
@@ -660,26 +691,30 @@ export function initializeGame() {
     const equipAllBtn = document.getElementById('equip-all-btn');
     if (equipAllBtn) {
         equipAllBtn.addEventListener('click', () => {
-            const res = equipAll(gameState.player);
-            if (res.equippedCount > 0) {
-                showToast(`${res.equippedCount} Modul(e) ausgerüstet!`);
-            } else {
+            commitPlayerChange((player) => {
+                const res = equipAll(player);
+                if (res.equippedCount > 0) {
+                    showToast(`${res.equippedCount} Modul(e) ausgerüstet!`);
+                    return { success: true, ...res };
+                }
                 showToast("Keine passenden Module im Inventar.");
-            }
-            renderAll();
+                return { success: false, ...res };
+            });
         });
     }
 
     const unequipAllBtn = document.getElementById('unequip-all-btn');
     if (unequipAllBtn) {
         unequipAllBtn.addEventListener('click', () => {
-            const res = unequipAll(gameState.player);
-            if (res.unequippedCount > 0) {
-                showToast(`${res.unequippedCount} Modul(e) abgelegt.`);
-            } else {
+            commitPlayerChange((player) => {
+                const res = unequipAll(player);
+                if (res.unequippedCount > 0) {
+                    showToast(`${res.unequippedCount} Modul(e) abgelegt.`);
+                    return { success: true, ...res };
+                }
                 showToast("Keine Module ausgerüstet.");
-            }
-            renderAll();
+                return { success: false, ...res };
+            });
         });
     }
 
@@ -721,15 +756,7 @@ export function initializeGame() {
     }
 
     // Spielstand-Abfrage
-    if (hasSavedGame()) {
-        if (confirm("Ein gespeicherter Spielstand wurde gefunden. Möchtest du ihn laden?")) {
-            loadGame();
-        } else {
-            startNewGame();
-        }
-    } else {
-        startNewGame();
-    }
+    restoreOrStartGame();
 
     // "Was gibt's Neues" prüfen und bei neuer Version anzeigen
     if (shouldShowWhatsNew(CURRENT_VERSION)) {
