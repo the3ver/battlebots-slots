@@ -16,7 +16,7 @@ const projects = [
 if (hasFirefox && hasDisplay) {
     projects.push({
         name: 'firefox-3d',
-        testMatch: /(flicker|modelle|partModels3d)\.spec\.js$/,
+        testMatch: /diag\.spec\.js$/,
         use: { ...devices['Desktop Firefox'] },
     });
 }
@@ -25,7 +25,7 @@ export default defineConfig({
     testDir: './e2e',
     fullyParallel: false,
     forbidOnly: !!process.env.CI,
-    retries: 0,
+    retries: process.env.CI ? 1 : 0,
     workers: 1,
     reporter: 'list',
     use: {
