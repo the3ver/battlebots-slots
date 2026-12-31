@@ -66,6 +66,65 @@ test.describe('Antippen in der Arena-Szene (390x844, Touch)', () => {
         await expect(row).toHaveAttribute('data-targeted', 'true');
     });
 
+    test('ein Tipp kostet höchstens 60 Raycasts, auch ins Leere', async ({ page }) => {
+        await openArena(page);
+        const edge = await enemyRightEdge(page);
+        await page.evaluate(async () => {
+            const THREE = await import('/js/vendor/three.module.min.js');
+            const orig = THREE.Raycaster.prototype.intersectObjects;
+            window.__raycasts = 0;
+            THREE.Raycaster.prototype.intersectObjects = function (...args) {
+                window.__raycasts += 1;
+                return orig.apply(this, args);
+            };
+        });
+        const stage = await page.locator('#arena-stage').boundingBox();
+        // ins Leere, weit daneben, knapp daneben
+        const points = [[stage.x + stage.width / 2, stage.y + stage.height - 6], [edge.x + 45, edge.y], [edge.x + 14, edge.y]];
+        for (const [x, y] of points) {
+            await page.evaluate(() => { window.__raycasts = 0; });
+            await page.touchscreen.tap(x, y);
+            const raycasts = await page.evaluate(() => window.__raycasts);
+            expect(raycasts).toBeGreaterThan(0);
+            expect(raycasts).toBeLessThanOrEqual(60);
+        }
+    });
+
+    test('ein Wrack verdeckt kein Ziel: Tipp darauf wählt das nächste intakte Teil', async ({ page }) => {
+        await openArena(page);
+        // Punkt auf einem Gegner-Teil (nicht Rumpf), neben dem in höchstens 12 px ein anderes Teil liegt
+        const spot = await page.evaluate(async () => {
+            const { getArenaScene } = await import('/js/ui/renderArena.js');
+            const scene = getArenaScene();
+            const rect = document.getElementById('arena-stage').getBoundingClientRect();
+            const at = (x, y) => scene.pickPartAtClientPoint(x, y, { tolerance: 0 });
+            for (let y = rect.top; y < rect.bottom; y += 3) {
+                for (let x = rect.left + rect.width / 2; x < rect.right; x += 3) {
+                    const hit = at(x, y);
+                    if (hit?.side !== 'b' || hit.slot === 'Rumpf') continue;
+                    for (const [dx, dy] of [[12, 0], [-12, 0], [0, 12], [0, -12]]) {
+                        const other = at(x + dx, y + dy);
+                        if (other?.side === 'b' && other.slot !== hit.slot) return { x, y, slot: hit.slot };
+                    }
+                }
+            }
+            return null;
+        });
+        expect(spot).not.toBeNull();
+
+        await page.evaluate(async (slot) => {
+            const { gameState } = await import('/js/state/gameState.js');
+            gameState.battleState.sim.sides.b.parts[slot].currentHP = 0;
+        }, spot.slot);
+        await page.clock.runFor(500);
+        await expect(page.locator(`#opponent-robot-parts .arena-part-row[data-slot="${spot.slot}"]`)).toHaveClass(/is-destroyed/);
+
+        await page.touchscreen.tap(spot.x, spot.y);
+        const targeted = page.locator('#opponent-robot-parts .arena-part-row[data-targeted="true"]');
+        await expect(targeted).toHaveCount(1);
+        await expect(targeted).not.toHaveAttribute('data-slot', spot.slot);
+    });
+
     for (const kind of ['kein Kontext', 'Renderer-Aufbau scheitert']) {
         test(`${kind}: 2D-Arena, nur webgl2 angefragt, kein offener Kontext`, async ({ page }) => {
             const warnings = [];

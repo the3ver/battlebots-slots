@@ -6,7 +6,8 @@
 import { createPartModel, hasPartModel } from '../models/factory.js';
 import { SLOT_ANCHORS } from '../models/conventions.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
-import { resolveArenaSides, getSlotShortLabel } from './arenaViewModel.js';
+import { resolveArenaSides, getSlotShortLabel, resolveValidTargetSlot } from './arenaViewModel.js';
+import { screenCandidates } from './screenPick.js';
 
 const CAMERA_FOV = 34;
 const BOT_X_OFFSET = 1.65;
@@ -343,7 +344,9 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
 
 // Fingertipp-Toleranz: 22 px Radius entsprechen einer Trefferfläche von mindestens 44 px.
 const TOUCH_TOLERANCE_PX = 22;
-const TOUCH_RING_STEP_PX = 2;
+// Obergrenze für die Rechenzeit eines Tipps; näher beieinander liegende Kandidaten zählen einmal.
+const MAX_PICK_RAYCASTS = 60;
+const PICK_DEDUPE_PX = 2.5;
 
 /**
  * 3D WebGL Arena Renderer (single WebGL context for both bots).
@@ -360,6 +363,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         preserveDrawingBuffer: false,
     };
 
+    let latestSim = sim;
     let gl = null;
     let renderer = null;
     try {
@@ -1035,6 +1039,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
 
     function syncFromSim(currentSim) {
         if (disposed || !currentSim?.sides) return;
+        latestSim = currentSim;
         const reduced = isReducedMotionFn();
         let changed = false;
         for (const side of [ownSide, enemySide]) {
@@ -1176,28 +1181,31 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     }
 
     /**
-     * Teil unter dem Punkt. Liegt dort kein Gegner-Teil, zählt das nächstgelegene im Umkreis
-     * von `tolerance` px: Die sichtbaren Teile sind für eine Fingerkuppe zu schmal.
+     * Teil unter dem Punkt. Liegt dort kein wählbares Gegner-Teil, zählt das nächstgelegene sichtbare
+     * im Umkreis von `tolerance` px: Die sichtbaren Teile sind für eine Fingerkuppe zu schmal.
      */
     function pickPartAtClientPoint(clientX, clientY, { tolerance = TOUCH_TOLERANCE_PX } = {}) {
         if (disposed) return null;
         const rect = canvas.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return null;
 
-        const direct = partAtClientPoint(clientX, clientY, rect);
-        if (direct?.side === enemySide) return direct;
+        const selectable = (hit) => hit?.side === enemySide
+            && resolveValidTargetSlot(latestSim, enemySide, hit.slot) !== null;
 
-        for (let radius = TOUCH_RING_STEP_PX; radius <= tolerance; radius += TOUCH_RING_STEP_PX) {
-            const samples = Math.ceil((2 * Math.PI * radius) / TOUCH_RING_STEP_PX);
-            for (let i = 0; i < samples; i++) {
-                const angle = (2 * Math.PI * i) / samples;
-                const near = partAtClientPoint(
-                    clientX + Math.cos(angle) * radius,
-                    clientY + Math.sin(angle) * radius,
-                    rect
-                );
-                if (near?.side === enemySide) return near;
-            }
+        const direct = partAtClientPoint(clientX, clientY, rect);
+        if (tolerance <= 0 || selectable(direct)) return direct;
+
+        const meshes = ROBOT_SLOTS
+            .filter((slot) => selectable({ side: enemySide, slot }))
+            .flatMap((slot) => bots[enemySide].slots[slot]?.meshEntries.map((entry) => entry.mesh) ?? []);
+
+        const tried = [];
+        for (const candidate of screenCandidates(THREE, meshes, camera, rect, { x: clientX, y: clientY }, tolerance)) {
+            if (tried.length >= MAX_PICK_RAYCASTS - 1) break;
+            if (tried.some((t) => Math.hypot(t.x - candidate.x, t.y - candidate.y) < PICK_DEDUPE_PX)) continue;
+            tried.push(candidate);
+            const near = partAtClientPoint(candidate.x, candidate.y, rect);
+            if (selectable(near)) return near;
         }
         return direct;
     }
