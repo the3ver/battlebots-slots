@@ -3,6 +3,29 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.4.0',
+        title: "Arenen-Leiter & fünf Bosse",
+        date: 'Dezember 2026',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🏟️',
+                title: "Fünf Arenen mit klarem Ziel",
+                description: "Kämpfe dich von der Schrottplatz-Grube bis ins Apex-Kolosseum hoch. Vor jedem Gefecht siehst du die Arenen-Leiter, deinen Fortschritt, empfohlene gegen eigene Bot-Stärke und deinen nächsten Boss."
+            },
+            {
+                icon: '💀',
+                title: "Fünf einzigartige Bosse & Belohnungen",
+                description: "Nach 3 Siegen in einer Arena forderst du ihren Boss heraus — jeder mit fester Ausrüstung, eigener Taktik und sichtbarer Schwäche (z. B. schwerer Rumpf, Klingen-Tempo, Reaktor-Abhängigkeit, Vampir-Wiederbelebung). Der erste Sieg schaltet die nächste Arena frei und schenkt Bonus-Credits plus ein Bauteil."
+            },
+            {
+                icon: '🛠️',
+                title: "Keine Sackgasse & Abschlussbild",
+                description: "Niederlagen nehmen keinen Fortschritt. Hast du einmal keine Credits und nur kaputte Teile, hilft dir die kostenlose Notfall-Hilfe sofort weiter. Nach dem fünften Boss wartet ein Abschlussbild — danach kannst du frei weiterspielen."
+            }
+        ]
+    },
+    {
         version: '1.3.9',
         title: "Automatisches Speichern & Eigene Dialoge",
         date: 'Dezember 2026',
