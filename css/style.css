@@ -1460,6 +1460,10 @@ body.arena-mode .cyber-nav {
         padding-bottom: 0.25rem;
     }
 
+    body.arena-mode .app-toast {
+        top: 3.25rem;
+    }
+
     .arena-layout {
         gap: 0.3rem;
     }
@@ -1513,4 +1517,85 @@ body.arena-mode .cyber-nav {
         animation: none !important;
         transition: none !important;
     }
+}
+
+/* --- Custom Dialogs & Toast Notifications --- */
+.app-dialog-backdrop {
+    z-index: 1050;
+}
+
+.app-dialog-panel {
+    background: #0b1120;
+    backdrop-filter: none;
+    border: 1px solid rgba(0, 242, 254, 0.4);
+    box-shadow: 0 0 35px rgba(0, 242, 254, 0.22);
+    outline: none;
+}
+
+.app-dialog-panel:hover {
+    background: #0b1120;
+    transform: none;
+}
+
+.app-dialog-panel--info {
+    border-color: rgba(0, 242, 254, 0.45);
+    box-shadow: 0 0 35px rgba(0, 242, 254, 0.22);
+}
+
+.app-dialog-panel--warning {
+    border-color: rgba(251, 191, 36, 0.55);
+    box-shadow: 0 0 35px rgba(251, 191, 36, 0.22);
+}
+
+.app-dialog-panel--danger {
+    border-color: rgba(239, 68, 68, 0.6);
+    box-shadow: 0 0 35px rgba(239, 68, 68, 0.25);
+}
+
+.dialog-btn {
+    min-height: 44px;
+    min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dialog-btn:focus-visible,
+.app-dialog-panel button:focus-visible {
+    outline: 2px solid #22d3ee;
+    outline-offset: 2px;
+}
+
+body.arena-mode #new-game-btn {
+    display: none;
+}
+
+.app-toast {
+    pointer-events: none;
+    border-width: 1px;
+    backdrop-filter: blur(8px);
+}
+
+.app-toast.toast--success {
+    background: linear-gradient(90deg, #059669, #0d9488);
+    border-color: rgba(52, 211, 153, 0.5);
+    box-shadow: 0 4px 20px rgba(16, 185, 129, 0.4);
+}
+
+.app-toast.toast--info {
+    background: linear-gradient(90deg, #0284c7, #0891b2);
+    border-color: rgba(56, 189, 248, 0.5);
+    box-shadow: 0 4px 20px rgba(14, 165, 233, 0.4);
+}
+
+.app-toast.toast--warning {
+    background: linear-gradient(90deg, #b45309, #d97706);
+    border-color: rgba(251, 191, 36, 0.55);
+    box-shadow: 0 4px 20px rgba(245, 158, 11, 0.4);
+}
+
+.app-toast.toast--error {
+    background: linear-gradient(90deg, #b91c1c, #dc2626);
+    border-color: rgba(248, 113, 113, 0.6);
+    box-shadow: 0 4px 20px rgba(239, 68, 68, 0.45);
 }

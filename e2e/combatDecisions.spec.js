@@ -41,13 +41,10 @@ async function openEquippedArena(page) {
         localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
     }, { version: CURRENT_VERSION, save: saveData });
 
-    page.on('dialog', async (dialog) => {
-        await dialog.accept();
-    });
-
     await page.reload();
     await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
     await page.click('#nav-arena');
+    await page.click('[data-dialog-action="confirm"]');
     await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
 }
 
@@ -100,16 +97,22 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
             const stage = document.getElementById('arena-stage');
             const rect = stage.getBoundingClientRect();
             const scene = getArenaScene();
-            // Suche einen Punkt auf dem Gegner-Bot (rechte Hälfte), der einen intakten Gegner-Slot trifft
+            // Suche den Mittelpunkt eines getroffenen Gegner-Slots (stabiler gegen Idle-Bewegung als Randpixel)
+            const hitsBySlot = new Map();
             for (let gx = 0.55; gx <= 0.92; gx += 0.03) {
                 for (let gy = 0.20; gy <= 0.85; gy += 0.04) {
                     const x = rect.left + rect.width * gx;
                     const y = rect.top + rect.height * gy;
                     const hit = scene.pickPartAtClientPoint(x, y);
                     if (hit && hit.side === 'b' && hit.slot) {
-                        return { x, y, slot: hit.slot };
+                        if (!hitsBySlot.has(hit.slot)) hitsBySlot.set(hit.slot, []);
+                        hitsBySlot.get(hit.slot).push({ x, y });
                     }
                 }
+            }
+            for (const [slot, pts] of hitsBySlot.entries()) {
+                const mid = pts[Math.floor(pts.length / 2)];
+                return { x: mid.x, y: mid.y, slot };
             }
             return null;
         });
@@ -177,10 +180,6 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
             localStorage.setItem('roboArena_lastSeenVersion', version);
             localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
         }, { version: CURRENT_VERSION, save: saveData });
-
-        page.on('dialog', async (dialog) => {
-            await dialog.accept();
-        });
 
         await page.reload();
         await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);

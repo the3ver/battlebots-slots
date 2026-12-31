@@ -17,7 +17,7 @@
 
 <div class="game-container px-3 py-3 md:px-6 md:py-4">
     <!-- Header / HUD Status Bar with Integrated Navigation -->
-    <header class="hud-header flex flex-wrap justify-between items-center mb-4 p-3 md:p-3.5 rounded-xl gap-3">
+    <header class="hud-header flex flex-wrap justify-between items-center mb-4 p-2.5 md:p-3.5 rounded-xl gap-2 md:gap-3">
         <!-- Brand / Logo -->
         <div class="flex items-center space-x-2.5">
             <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></div>
@@ -49,11 +49,12 @@
                 <span id="player-credits" class="text-base md:text-lg font-black text-yellow-400 font-mono">100</span>
                 <span class="text-[10px] text-yellow-500 font-bold font-mono">C</span>
             </div>
-            <button id="save-game-btn" class="btn btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3">
-                <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
+            <button id="new-game-btn" type="button" class="btn btn-secondary text-xs flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] py-1 px-2.5 md:px-3" title="Neues Spiel starten" aria-label="Neues Spiel starten">
+                <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
-                <span class="hidden md:inline">Speichern</span>
+                <span class="md:hidden">Neu</span>
+                <span class="hidden md:inline">Neues Spiel</span>
             </button>
         </div>
     </header>
@@ -213,25 +214,25 @@
 
 <!-- Modal für Kaufbestätigung -->
 <div id="confirm-buy-modal" class="modal-backdrop hidden">
-    <div class="card p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center border border-cyan-500/40 shadow-[0_0_30px_rgba(0,242,254,0.2)]">
-        <h3 class="text-lg font-black mb-2 text-cyan-400">Kauf bestätigen</h3>
+    <div class="card app-dialog-panel app-dialog-panel--info p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center" role="dialog" aria-modal="true" aria-labelledby="confirm-buy-title" aria-describedby="confirm-buy-text" tabindex="-1">
+        <h3 id="confirm-buy-title" class="text-lg font-black mb-2 text-cyan-400">Kauf bestätigen</h3>
         <div id="confirm-buy-preview" class="w-32 h-32 mx-auto mb-3"></div>
         <p id="confirm-buy-text" class="mb-5 text-gray-300 text-xs md:text-sm"></p>
-        <div class="flex justify-center space-x-3">
-            <button id="confirm-buy-btn" class="btn btn-primary py-1.5 px-4 text-xs">Kaufen</button>
-            <button id="cancel-buy-btn" class="btn btn-secondary py-1.5 px-4 text-xs">Abbrechen</button>
+        <div class="flex flex-wrap justify-center gap-3">
+            <button id="confirm-buy-btn" type="button" class="btn btn-primary dialog-btn px-5 text-xs">Kaufen</button>
+            <button id="cancel-buy-btn" type="button" class="btn btn-secondary dialog-btn px-5 text-xs">Abbrechen</button>
         </div>
     </div>
 </div>
 
 <!-- Modal für Kampf-Ergebnis -->
 <div id="battle-result-modal" class="modal-backdrop hidden">
-    <div class="card p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center border border-emerald-500/40 shadow-[0_0_40px_rgba(16,185,129,0.25)]">
+    <div class="card app-dialog-panel app-dialog-panel--info p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center border-emerald-500/40 shadow-[0_0_40px_rgba(16,185,129,0.25)]" role="dialog" aria-modal="true" aria-labelledby="battle-result-title" aria-describedby="battle-result-total" tabindex="-1">
         <h3 id="battle-result-title" class="text-xl md:text-2xl font-black mb-3"></h3>
         <p id="battle-result-base" class="mb-1.5 text-gray-300 text-xs font-semibold"></p>
         <p id="battle-result-bonus" class="mb-1.5 text-emerald-400 text-xs font-semibold"></p>
         <p id="battle-result-total" class="font-black text-xl text-yellow-400 mb-5"></p>
-        <button id="battle-result-close-btn" class="btn btn-primary w-full py-2 text-xs">Zurück zur Werkstatt</button>
+        <button id="battle-result-close-btn" type="button" class="btn btn-primary dialog-btn w-full text-xs">Zurück zur Werkstatt</button>
     </div>
 </div>
 
@@ -239,9 +240,8 @@
 <div id="whats-new-modal" class="modal-backdrop hidden"></div>
 
 <!-- Toast Notification -->
-
-<div id="toast" class="hidden fixed bottom-5 right-5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold py-2.5 px-4 rounded-xl shadow-[0_4px_20px_rgba(16,185,129,0.4)] border border-emerald-400/40 z-[1001] transition-all">
-    <p id="toast-message" class="text-xs"></p>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true" class="app-toast toast--success hidden fixed top-3 left-1/2 -translate-x-1/2 pointer-events-none max-w-[calc(100vw-2rem)] sm:max-w-md text-white font-bold py-2.5 px-4 rounded-xl z-[1001] transition-all">
+    <p id="toast-message" class="text-xs leading-snug"></p>
 </div>
 
 <!-- Game Script (ES Modules) -->

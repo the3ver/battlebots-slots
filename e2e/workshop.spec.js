@@ -70,14 +70,11 @@ test.describe('Workshop & Inventory Flow', () => {
         // Go to workshop
         await page.click('#nav-workshop');
 
-        // Accept confirm dialog when selling
-        page.on('dialog', async dialog => {
-            await dialog.accept();
-        });
-
-        // Sell the item
+        // Sell the item via custom confirmation dialog
         const sellBtn = page.locator('#inventory-items .card button.btn-sell').first();
         await sellBtn.click();
+        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
+        await page.click('[data-dialog-action="confirm"]');
 
         // Credits should increase and inventory empty
         const creditsAfterSell = parseInt(await page.locator('#player-credits').innerText(), 10);
@@ -108,12 +105,13 @@ test.describe('Workshop & Inventory Flow', () => {
 
 // Fünf Teile mit Set-Namen, alle beschädigt: die höchsten Karten, die die Werkstatt zeigen kann
 const damagedSetRobot = () => {
-    const part = (slot, id) => ({
-        id, instanceId: `test-${slot}`, name: {
+    const part = (robotSlot, id) => ({
+        id, instanceId: `test-${robotSlot}`, name: {
             wpn018: 'Vampirzähne', arm014: 'Vampirumhang', leg014: 'Fledermausflügel', pwr013: 'Stählerner Blutspender'
         }[id],
         type: { wpn018: 'Waffe', arm014: 'Panzerung', leg014: 'Antrieb', pwr013: 'Energie' }[id],
-        slot, cost: 100, rarity: 'selten', stats: { hp: 500 }, currentHP: 1,
+        slot: (robotSlot === 'L-Arm' || robotSlot === 'R-Arm') ? 'Arm' : robotSlot,
+        cost: 100, rarity: 'selten', stats: { hp: 500 }, currentHP: 1,
         setName: 'Waffen des Blutsaugers',
     });
     return {
@@ -133,7 +131,6 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
             localStorage.setItem('roboArena_lastSeenVersion', version);
             localStorage.setItem('roboArenaSave_v1', JSON.stringify({ credits: 9999, inventory: [], tools: [], robot }));
         }, { robot: damagedSetRobot(), version: CURRENT_VERSION });
-        page.on('dialog', dialog => dialog.accept()); // Start fragt, ob der Spielstand geladen werden soll
         await page.reload();
         await page.click('#nav-workshop');
         await expect(page.locator('#robot-slots-visual .btn-repair')).toHaveCount(5);

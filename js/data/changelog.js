@@ -3,6 +3,29 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.9',
+        title: "Automatisches Speichern & Eigene Dialoge",
+        date: 'Dezember 2026',
+        badge: 'UPDATE',
+        highlights: [
+            {
+                icon: '💾',
+                title: "Automatisches Speichern",
+                description: "Jeder Kauf, Verkauf, Umbau, jede Reparatur und jedes Kampfende werden jetzt automatisch gesichert. Beim Start lädt dein Spielstand direkt ohne Rückfrage — für einen Neustart gibt es den Knopf „Neues Spiel“ in der Kopfzeile."
+            },
+            {
+                icon: '💬',
+                title: "Eigene Dialoge & Einblendungen",
+                description: "Alle Rückfragen und Hinweise erscheinen jetzt im Design des Spiels statt als Browser-Fenster — mit großen Touch-Flächen, Tastatursteuerung (Tab, Enter, Escape) und automatisch verschwindenden Einblendungen."
+            },
+            {
+                icon: '🛡️',
+                title: "Sicherer Umgang mit Fehlern",
+                description: "Ein beschädigter Spielstand wird erst nach deiner Bestätigung gelöscht. Ist der Browser-Speicher voll oder gesperrt, meldet das Spiel das einmal verständlich und lässt dich weiterspielen."
+            }
+        ]
+    },
+    {
         version: '1.3.8',
         title: "Taktische Kampfentscheidungen",
         date: 'Dezember 2026',

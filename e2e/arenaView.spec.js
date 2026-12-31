@@ -81,13 +81,10 @@ async function openEquippedArena(page) {
         localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
     }, { version: CURRENT_VERSION, save: saveData });
 
-    page.on('dialog', async (dialog) => {
-        await dialog.accept();
-    });
-
     await page.reload();
     await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
     await page.click('#nav-arena');
+    await page.click('[data-dialog-action="confirm"]');
     await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
 }
 
@@ -304,6 +301,7 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
 
             if (i < 9) {
                 await page.click('#nav-arena');
+                await page.click('[data-dialog-action="confirm"]');
                 await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
             }
         }
@@ -360,14 +358,11 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
             localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
         }, { version: CURRENT_VERSION, save: saveData });
 
-        page.on('dialog', async (dialog) => {
-            await dialog.accept();
-        });
-
         await page.reload();
         // Reset flag after workshop load so we strictly test Arena (renderArena + arenaScene)
         await page.evaluate(() => { window.__xssFired = false; });
         await page.click('#nav-arena');
+        await page.click('[data-dialog-action="confirm"]');
         await advanceCountdown(page);
 
         await expect(page.locator('#arena-stage[data-render-mode="2d"]')).toBeVisible();
@@ -477,12 +472,9 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
             localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
         }, { version: CURRENT_VERSION, save: longestSave });
 
-        page.on('dialog', async (dialog) => {
-            await dialog.accept();
-        });
-
         await page.reload();
         await page.click('#nav-arena');
+        await page.click('[data-dialog-action="confirm"]');
         await advanceCountdown(page);
 
         const check = await page.evaluate(() => {
@@ -576,6 +568,7 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
 
         await page.reload();
         await page.click('#nav-arena');
+        await page.click('[data-dialog-action="confirm"]');
         await advanceCountdown(page);
         inBattle = true;
 
