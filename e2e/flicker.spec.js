@@ -279,4 +279,64 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         expect(Number(dprText)).toBeGreaterThan(0);
         expect(errors).toEqual([]);
     });
+
+    test('WEBGL_lose_context zeigt 2D-Symbol wieder und stellt 3D-Karte nach Restore wieder her', async ({ page }) => {
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(err.message));
+
+        await page.addInitScript(() => {
+            const origGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+                const ctx = origGetContext.call(this, type, ...args);
+                if (ctx && (type === 'webgl2' || type === 'webgl') && !window.__capturedViewerGl) {
+                    window.__capturedViewerGl = ctx;
+                }
+                return ctx;
+            };
+        });
+
+        await page.goto('/modelle.html');
+        const firstCard = page.locator('.part-viewport[data-mount-state="ok"]').first();
+        await expect(firstCard).toHaveAttribute('data-part-rendered', 'true');
+        const fallback = firstCard.locator('.part-fallback');
+        await expect(fallback).toBeHidden();
+
+        const countNonEmptyPixels = () => firstCard.locator('canvas.part-3d-canvas').evaluate((canvas) => {
+            const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            let count = 0;
+            for (let i = 3; i < data.length; i += 4) {
+                if (data[i] > 0) count++;
+            }
+            return count;
+        });
+
+        expect(await countNonEmptyPixels()).toBeGreaterThan(100);
+
+        // Kontextverlust auslösen
+        const hasExt = await page.evaluate(() => {
+            const gl = window.__capturedViewerGl;
+            const ext = gl && gl.getExtension('WEBGL_lose_context');
+            if (!ext) return false;
+            window.__capturedLoseExt = ext;
+            ext.loseContext();
+            return true;
+        });
+        expect(hasExt).toBe(true);
+
+        // Zwei Frames abwarten: 2D-Symbol muss sichtbar sein und Karte nicht leer gewischt
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        await expect(fallback).toBeVisible();
+        await expect(firstCard).not.toHaveAttribute('data-part-rendered', 'true');
+
+        // Wiederherstellen (auch unter prefers-reduced-motion)
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(() => {
+            window.__capturedLoseExt.restoreContext();
+        });
+
+        await expect(firstCard).toHaveAttribute('data-part-rendered', 'true');
+        await expect(fallback).toBeHidden();
+        expect(await countNonEmptyPixels()).toBeGreaterThan(100);
+        expect(errors).toEqual([]);
+    });
 });

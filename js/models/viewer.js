@@ -14,6 +14,7 @@ let threeLoadAttempt = 0;
 let sharedRenderer = null;
 let rendererFailed = false;
 let sharedCanvas = null;
+let contextLost = false;
 let atlasWidth = 0;
 let atlasHeight = 0;
 let maxAtlasDim = ATLAS_DEFAULT_MAX_DIM;
@@ -59,10 +60,62 @@ function onVisibilityChange() {
     }
 }
 
+function onResize() {
+    if (instances.size === 0) return;
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.dirty = true;
+    }
+    scheduleFrame();
+}
+
+function isGlContextLost(gl) {
+    return !gl || (typeof gl.isContextLost === 'function' && gl.isContextLost());
+}
+
+function handleContextLost() {
+    if (contextLost) return;
+    contextLost = true;
+    stopLoop();
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.rendered = false;
+        inst.dirty = true;
+        if (inst.canvas?.style) {
+            inst.canvas.style.visibility = 'hidden';
+        }
+        if (inst.element?.dataset) {
+            delete inst.element.dataset.partRendered;
+        }
+    }
+}
+
+function onContextLost(event) {
+    if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+    }
+    handleContextLost();
+}
+
+function onContextRestored() {
+    if (!sharedRenderer) return;
+    contextLost = false;
+    atlasWidth = 0;
+    atlasHeight = 0;
+    for (const inst of instances) {
+        if (inst.disposed) continue;
+        inst.dirty = true;
+    }
+    scheduleFrame();
+}
+
 function bindGlobalListeners() {
     if (listenersBound || typeof document === 'undefined') return;
     listenersBound = true;
     document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', onResize);
+    }
 }
 
 function getIntersectionObserver() {
@@ -107,6 +160,9 @@ function teardownSharedResources() {
 
     if (listenersBound && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('resize', onResize);
+        }
         listenersBound = false;
     }
 
@@ -116,6 +172,12 @@ function teardownSharedResources() {
         }
         reducedMotionQuery = null;
     }
+
+    if (sharedCanvas && typeof sharedCanvas.removeEventListener === 'function') {
+        sharedCanvas.removeEventListener('webglcontextlost', onContextLost, false);
+        sharedCanvas.removeEventListener('webglcontextrestored', onContextRestored, false);
+    }
+    contextLost = false;
 
     if (sharedRenderer) {
         const gl = typeof sharedRenderer.getContext === 'function' ? sharedRenderer.getContext() : null;
@@ -192,6 +254,11 @@ function ensureRenderer(THREE) {
         sharedRenderer.outputColorSpace = THREE.SRGBColorSpace;
         sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
         sharedRenderer.toneMappingExposure = 1.15;
+        contextLost = isGlContextLost(gl);
+        if (typeof sharedCanvas.addEventListener === 'function') {
+            sharedCanvas.addEventListener('webglcontextlost', onContextLost, false);
+            sharedCanvas.addEventListener('webglcontextrestored', onContextRestored, false);
+        }
         return sharedRenderer;
     } catch {
         rendererFailed = true;
@@ -274,18 +341,20 @@ function syncCanvasSize(inst) {
 }
 
 function packAtlasCells(entries, maxDim) {
+    const evenMaxDim = Math.max(2, maxDim & ~1);
+
     function tryPack(scale) {
         let totalArea = 0;
         let maxW = 0;
         const sized = entries.map((e) => {
-            const w = Math.max(16, Math.min(maxDim, Math.floor(e.pxW * scale)));
-            const h = Math.max(16, Math.min(maxDim, Math.floor(e.pxH * scale)));
+            const w = Math.max(16, Math.min(evenMaxDim, Math.floor(e.pxW * scale) & ~1));
+            const h = Math.max(16, Math.min(evenMaxDim, Math.floor(e.pxH * scale) & ~1));
             totalArea += (w + ATLAS_CELL_PAD) * (h + ATLAS_CELL_PAD);
             if (w > maxW) maxW = w;
             return { inst: e.inst, w, h };
         });
 
-        const targetW = Math.min(maxDim, Math.max(maxW, Math.ceil(Math.sqrt(totalArea * 1.15))));
+        const targetW = Math.min(evenMaxDim, Math.max(maxW, Math.ceil(Math.sqrt(totalArea * 1.15))));
         const cells = [];
         let x = 0;
         let y = 0;
@@ -299,33 +368,47 @@ function packAtlasCells(entries, maxDim) {
                 rowH = 0;
             }
             cells.push({ inst: item.inst, x, y, w: item.w, h: item.h });
+            const cellRight = x + item.w;
+            if (cellRight > usedW) usedW = cellRight;
             x += (item.w + ATLAS_CELL_PAD + 1) & ~1;
-            if (x > usedW) usedW = x;
             if (item.h > rowH) rowH = item.h;
         }
 
-        const usedH = (y + rowH + 1) & ~1;
+        const rawW = Math.max(2, (usedW + 1) & ~1);
+        const rawH = Math.max(2, (y + rowH + 1) & ~1);
         return {
             cells,
-            reqW: Math.min(maxDim, Math.max(1, usedW)),
-            reqH: Math.max(1, usedH),
-            fits: usedW <= maxDim && usedH <= maxDim,
+            rawW,
+            rawH,
+            reqW: Math.min(evenMaxDim, rawW),
+            reqH: Math.min(evenMaxDim, rawH),
+            fits: rawW <= evenMaxDim && rawH <= evenMaxDim,
         };
     }
 
     let scale = 1;
     let packed = tryPack(scale);
     while (!packed.fits && scale > 0.1) {
-        const ratio = Math.min(maxDim / packed.reqW, maxDim / packed.reqH);
+        const ratio = Math.min(evenMaxDim / packed.rawW, evenMaxDim / packed.rawH);
         scale = Math.max(0.1, scale * Math.min(0.9, ratio * 0.95));
         packed = tryPack(scale);
     }
-    packed.reqH = Math.min(maxDim, packed.reqH);
+    if (!packed.fits) {
+        packed.cells = packed.cells.filter(
+            (cell) => cell.x + cell.w <= packed.reqW && cell.y + cell.h <= packed.reqH
+        );
+    }
     return packed;
 }
 
 function renderBatch(targetInstances) {
-    if (!sharedRenderer || targetInstances.length === 0) return;
+    if (!sharedRenderer || contextLost || targetInstances.length === 0) return;
+
+    const gl = typeof sharedRenderer.getContext === 'function' ? sharedRenderer.getContext() : null;
+    if (isGlContextLost(gl)) {
+        handleContextLost();
+        return;
+    }
 
     const entries = [];
     for (const inst of targetInstances) {
@@ -354,6 +437,11 @@ function renderBatch(targetInstances) {
     sharedRenderer.setScissorTest(true);
 
     for (const cell of cells) {
+        if (contextLost || isGlContextLost(gl)) {
+            sharedRenderer.setScissorTest(false);
+            handleContextLost();
+            return;
+        }
         const glY = atlasHeight - cell.y - cell.h;
         sharedRenderer.setViewport(cell.x, glY, cell.w, cell.h);
         sharedRenderer.setScissor(cell.x, glY, cell.w, cell.h);
@@ -361,6 +449,11 @@ function renderBatch(targetInstances) {
     }
 
     sharedRenderer.setScissorTest(false);
+
+    if (contextLost || isGlContextLost(gl)) {
+        handleContextLost();
+        return;
+    }
 
     // Durchgang 2: Erst danach alle Zellen aus dem Atlas in die 2D-Karten kopieren
     for (const cell of cells) {
@@ -372,6 +465,9 @@ function renderBatch(targetInstances) {
             0, 0, inst.canvas.width, inst.canvas.height
         );
         inst.dirty = false;
+        if (inst.canvas?.style) {
+            inst.canvas.style.visibility = '';
+        }
         if (!inst.rendered) {
             inst.rendered = true;
             if (inst.element.dataset) {
@@ -392,7 +488,7 @@ function hasWorkToRender() {
 
 function tick(now) {
     rafId = null;
-    if (document.hidden || instances.size === 0) {
+    if (contextLost || document.hidden || instances.size === 0) {
         return;
     }
 
@@ -428,11 +524,14 @@ function tick(now) {
     }
 
     renderBatch(visible);
-    rafId = requestAnimationFrame(tick);
+    if (!contextLost) {
+        rafId = requestAnimationFrame(tick);
+    }
 }
 
 function scheduleFrame() {
     if (rafId !== null) return;
+    if (contextLost) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     if (instances.size === 0 || !hasWorkToRender()) return;
     rafId = requestAnimationFrame(tick);
