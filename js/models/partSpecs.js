@@ -42,9 +42,9 @@ export const PART_SPECS = Object.freeze({
     wpn002: [
         ARM_MOUNT,
         { t: 'box', args: [0.26, 0.24, 0.34], pos: [0, 0, 0.22], mat: 'secondary' },
-        { t: 'linear', count: 3, start: [0, 0, 0.42], step: [0, 0, 0.13], items: [
-            { t: 'torus', args: [0.065, 0.022, 6, 12], rot: [0, H, 0], mat: 'dark' },
-        ] },
+        { t: 'torus', args: [0.065, 0.022, 6, 12], pos: [0, 0, 0.42], rot: [0, H, 0], mat: 'dark' },
+        { t: 'torus', args: [0.065, 0.022, 6, 12], pos: [0, 0, 0.55], rot: [H, 0, 0], mat: 'dark' },
+        { t: 'torus', args: [0.065, 0.022, 6, 12], pos: [0, 0, 0.68], rot: [0, H, 0], mat: 'dark' },
         { t: 'sphere', args: [0.29, 16, 12], pos: [0, 0, 0.96], mat: 'primary' },
         { t: 'radial', count: 6, radius: 0.29, axis: 'z', pos: [0, 0, 0.96], items: [
             { t: 'cone', args: [0.06, 0.16, 6], pos: [0, 0.07, 0], mat: 'blade' },
@@ -128,7 +128,7 @@ export const PART_SPECS = Object.freeze({
         { t: 'box', args: [0.28, 0.30, 0.30], pos: [0, 0, 0.22], mat: 'primary' },
         { t: 'box', args: [0.34, 0.36, 0.06], pos: [0, 0, 0.38], mat: 'accent' },
         { t: 'box', args: [0.07, 0.22, 0.78], pos: [0, 0, 0.78], mat: 'secondary' },
-        { t: 'cyl', args: [0.11, 0.11, 0.07, 14], pos: [0, 0, 1.16], rot: [0, 0, H], mat: 'secondary' },
+        { t: 'cyl', args: [0.104, 0.104, 0.058, 14], pos: [0, 0, 1.16], rot: [0, 0, H], mat: 'secondary' },
         { t: 'linear', count: 7, start: [0, 0.14, 0.46], step: [0, 0, 0.11], items: [
             { t: 'cone', args: [0.036, 0.09, 4], mat: 'blade' },
         ] },
@@ -152,7 +152,7 @@ export const PART_SPECS = Object.freeze({
     // Splittergranate: gerippter Ananas-Granatkörper + Zünderkopf + Sicherungslöffel + Splintring
     wpn011: [
         ARM_MOUNT,
-        { t: 'box', args: [0.16, 0.14, 0.18], pos: [0, -0.02, 0.22], mat: 'dark' },
+        { t: 'box', args: [0.16, 0.14, 0.18], pos: [0, -0.01, 0.22], mat: 'dark' },
         { t: 'group', pos: [0, -0.04, 0.54], items: [
             // Ovoid-Grundkörper
             { t: 'sphere', args: [0.27, 16, 12], scale: [0.92, 1.18, 0.92], mat: 'primary' },
@@ -198,7 +198,7 @@ export const PART_SPECS = Object.freeze({
     wpn013: [
         ARM_MOUNT,
         ARM_RING,
-        { t: 'box', args: [0.30, 0.26, 0.34], pos: [0, 0, 0.32], mat: 'primary' },
+        { t: 'box', args: [0.30, 0.26, 0.36], pos: [0, 0, 0.32], mat: 'primary' },
         { t: 'mirrorX', offset: [0.16, 0, 0.78], items: [
             { t: 'box', args: [0.07, 0.14, 0.64], mat: 'secondary' },
             { t: 'cone', args: [0.06, 0.18, 6], pos: [0, 0, 0.40], rot: [H, 0, 0], mat: 'accent' },
@@ -215,14 +215,14 @@ export const PART_SPECS = Object.freeze({
         { t: 'extrude', depth: 0.04, bevel: 0.01,
           pts: [[0, -0.07], [0.84, -0.05], [0.98, 0.04], [0.82, 0.10], [0, 0.08]],
           pos: [0, 0, 0.36], rot: [0, -H, 0], mat: 'blade' },
-        { t: 'box', args: [0.018, 0.032, 0.86], pos: [0, 0.085, 0.80], mat: 'glow' },
+        { t: 'box', args: [0.018, 0.032, 0.86], pos: [0, 0.092, 0.80], mat: 'glow' },
         { t: 'sphere', args: [0.07, 10, 8], pos: [0, 0, 0.36], mat: 'glow' },
     ],
 
     // Railgun: ikonische lange parallele Doppelschienen + 5 Beschleunigerspulen + Energiekanal
     wpn015: [
         ARM_MOUNT,
-        { t: 'box', args: [0.34, 0.32, 0.36], pos: [0, 0, 0.28], mat: 'primary' },
+        { t: 'box', args: [0.36, 0.32, 0.36], pos: [0, 0, 0.28], mat: 'primary' },
         { t: 'mirrorX', offset: [0.13, 0, 0.82], items: [
             { t: 'box', args: [0.075, 0.18, 0.88], mat: 'secondary' },
         ] },
@@ -283,8 +283,8 @@ export const PART_SPECS = Object.freeze({
         { t: 'box', args: [0.46, 0.44, 0.10], pos: [-0.18, 0.16, 0.31], rot: [0, 0, 0.14], mat: 'primary' },
         { t: 'box', args: [0.42, 0.46, 0.10], pos: [0.20, -0.14, 0.32], rot: [0, 0, -0.12], mat: 'secondary' },
         { t: 'box', args: [0.56, 0.16, 0.10], pos: [0.04, -0.26, 0.36], rot: [0, 0, 0.08], mat: 'accent' },
-        { t: 'box', args: [0.24, 0.22, 0.52], pos: [-0.46, 0.32, 0], rot: [0, 0, 0.25], mat: 'secondary' },
-        { t: 'box', args: [0.26, 0.18, 0.48], pos: [0.45, 0.28, 0.04], rot: [0, 0, -0.18], mat: 'primary' },
+        { t: 'box', args: [0.24, 0.22, 0.50], pos: [-0.46, 0.32, 0], rot: [0, 0, 0.25], mat: 'secondary' },
+        { t: 'box', args: [0.26, 0.18, 0.46], pos: [0.45, 0.28, 0.04], rot: [0, 0, -0.18], mat: 'primary' },
     ],
 
     // Verstärkte Verkleidung: sauberes Industrie-Chassis + Überrollbügel + Frontstoßfänger
@@ -358,9 +358,10 @@ export const PART_SPECS = Object.freeze({
     // Spinnenfaser-Gewebe: gekreuztes Bio-Tech-Rippengeflecht + leuchtende Knoten
     arm008: [
         { t: 'capsule', args: [0.36, 0.38, 8, 12], pos: [0, 0, 0], scale: [1.05, 1, 0.8], mat: 'dark' },
-        { t: 'radial', count: 4, radius: 0.0, axis: 'z', pos: [0, 0, 0.32], items: [
-            { t: 'box', args: [0.84, 0.06, 0.06], mat: 'primary' },
-        ] },
+        { t: 'box', args: [0.84, 0.06, 0.060], pos: [0, 0, 0.32], rot: [0, 0, 0], mat: 'primary' },
+        { t: 'box', args: [0.84, 0.06, 0.048], pos: [0, 0, 0.32], rot: [0, 0, H], mat: 'primary' },
+        { t: 'box', args: [0.84, 0.06, 0.036], pos: [0, 0, 0.32], rot: [0, 0, Q], mat: 'primary' },
+        { t: 'box', args: [0.84, 0.06, 0.024], pos: [0, 0, 0.32], rot: [0, 0, -Q], mat: 'primary' },
         { t: 'torus', args: [0.38, 0.045, 8, 18], pos: [0, 0, 0.28], mat: 'secondary' },
         { t: 'torus', args: [0.22, 0.035, 8, 16], pos: [0, 0, 0.32], mat: 'accent' },
         { t: 'sphere', args: [0.10, 12, 10], pos: [0, 0, 0.34], mat: 'glow' },
@@ -462,7 +463,7 @@ export const PART_SPECS = Object.freeze({
         HIP_MOUNT,
         { t: 'mirrorX', offset: [0.26, -0.12, 0], items: [
             { t: 'cyl', args: [0.10, 0.10, 0.16, 10], rot: [0, 0, H], mat: 'accent' },
-            { t: 'cyl', args: [0.055, 0.055, 0.40, 8], pos: [0, -0.22, 0], mat: 'secondary' },
+            { t: 'cyl', args: [0.055, 0.055, 0.42, 8], pos: [0, -0.22, 0], mat: 'secondary' },
             { t: 'cyl', args: [0.085, 0.085, 0.14, 10], pos: [0, -0.44, 0.04], rot: [0, 0, H], mat: 'accent' },
             { t: 'cyl', args: [0.05, 0.05, 0.38, 8], pos: [0, -0.64, 0], mat: 'primary' },
             { t: 'box', args: [0.20, 0.10, 0.34], pos: [0, -0.86, 0.06], mat: 'dark' },
@@ -538,7 +539,7 @@ export const PART_SPECS = Object.freeze({
     // Kettenantrieb: schwere lange Panzerketten + gepanzerte Schutzbleche + markante Laufrollen
     leg008: [
         HIP_MOUNT,
-        { t: 'box', args: [0.76, 0.24, 0.80], pos: [0, -0.26, 0], mat: 'primary' },
+        { t: 'box', args: [0.76, 0.24, 0.80], pos: [0, -0.25, 0], mat: 'primary' },
         { t: 'mirrorX', offset: [0.40, -0.58, 0], items: [
             { t: 'tread', args: [1.02, 0.38, 0.26], mat: 'secondary' },
             { t: 'box', args: [0.30, 0.10, 1.06], pos: [0, 0.22, 0], mat: 'primary' },
@@ -636,8 +637,8 @@ export const PART_SPECS = Object.freeze({
         { t: 'cyl', args: [0.14, 0.18, 0.30, 10], pos: [0, -0.32, 0], mat: 'dark' },
         { t: 'group', pos: [0, 0.06, 0], rot: [0.42, 0, 0], items: [
             { t: 'box', args: [0.92, 0.66, 0.07], mat: 'secondary' },
-            { t: 'linear', count: 3, start: [-0.28, 0, 0.045], step: [0.28, 0, 0], items: [
-                { t: 'box', args: [0.23, 0.54, 0.02], mat: 'accent' },
+            { t: 'linear', count: 3, start: [-0.28, 0, 0.04], step: [0.28, 0, 0], items: [
+                { t: 'box', args: [0.23, 0.54, 0.024], mat: 'accent' },
             ] },
             { t: 'box', args: [0.88, 0.04, 0.06], pos: [0, 0, 0.04], mat: 'dark' },
         ] },
@@ -748,7 +749,7 @@ export const PART_SPECS = Object.freeze({
         ...CORE_FRAME,
         { t: 'cyl', args: [0.24, 0.24, 0.72, 14], mat: 'glass' },
         { t: 'cyl', args: [0.18, 0.18, 0.64, 12], mat: 'glow' },
-        { t: 'radial', count: 4, radius: 0.26, axis: 'y', items: [
+        { t: 'radial', count: 4, radius: 0.275, axis: 'y', items: [
             { t: 'box', args: [0.06, 0.78, 0.06], mat: 'primary' },
         ] },
         { t: 'torus', args: [0.27, 0.028, 8, 16], pos: [0, 0.12, 0], rot: [H, 0, 0], mat: 'accent' },
@@ -775,7 +776,7 @@ export const PART_SPECS = Object.freeze({
         { t: 'torus', args: [0.18, 0.035, 8, 16, Math.PI], pos: [0, 0.16, 0], mat: 'accent' },
         // Leuchtendes Reparatur-Kreuz auf der Vorderseite
         { t: 'box', args: [0.24, 0.08, 0.06], pos: [0, -0.14, 0.23], mat: 'glow' },
-        { t: 'box', args: [0.08, 0.24, 0.06], pos: [0, -0.14, 0.23], mat: 'glow' },
+        { t: 'box', args: [0.08, 0.24, 0.072], pos: [0, -0.14, 0.23], mat: 'glow' },
         // Schwebender Nano-Würfel über der Box
         { t: 'octa', args: [0.14], pos: [0, 0.38, 0], mat: 'glow' },
     ],

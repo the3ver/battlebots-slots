@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.7',
+        title: "Ruhigere 3D-Vorschau",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '✨',
+                title: "Stabile 3D-Karten auf Handys",
+                description: "Alle sichtbaren 3D-Bauteile in Markt und Werkstatt werden jetzt gebündelt in einem Durchgang gezeichnet, überlappende Flächen wurden bereinigt und der Hologramm-Effekt beruhigt. Die 3D-Vorschau sollte damit auch auf mobilen Geräten nicht mehr flackern."
+            }
+        ]
+    },
+    {
         version: '1.3.6',
         title: "3D-Kampfarena & Steuerung",
         date: 'Dezember 2026',

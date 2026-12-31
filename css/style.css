@@ -561,7 +561,7 @@ header.hud-header::before {
     transition: opacity 0.18s ease;
 }
 
-.part-preview[data-mount-state="ok"] > .part-preview-fallback {
+.part-preview[data-mount-state="ok"][data-part-rendered="true"] > .part-preview-fallback {
     opacity: 0;
     pointer-events: none;
 }

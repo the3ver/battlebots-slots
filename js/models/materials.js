@@ -96,6 +96,7 @@ uniform vec3 uRimColor;
 uniform float uTime;
 uniform float uOpacity;
 uniform float uFlicker;
+uniform float uScanStrength;
 
 varying vec3 vNormal;
 varying vec3 vViewPos;
@@ -106,12 +107,13 @@ void main() {
     vec3 viewDir = normalize(vViewPos);
     float fresnel = pow(1.0 - abs(dot(normal, viewDir)), 2.0);
 
-    // Horizontale Scanlinien + wandernder Scanbalken
-    float scan = 0.72 + 0.28 * sin(vWorldPos.y * 46.0 - uTime * 5.0);
-    float sweep = smoothstep(0.92, 1.0, sin(vWorldPos.y * 4.5 - uTime * 1.8));
+    // Sanfte Scanlinien (bei kleinen Karten per uScanStrength ausgeblendet gegen Aliasing)
+    float scanWave = 0.5 + 0.5 * sin(vWorldPos.y * 18.0 - uTime * 1.4);
+    float scan = 1.0 - uScanStrength * 0.14 * (1.0 - scanWave);
+    float sweep = smoothstep(0.75, 1.0, sin(vWorldPos.y * 2.8 - uTime * 0.8));
 
-    vec3 col = mix(uColor, uRimColor, fresnel * 0.85 + sweep * 0.45);
-    float alpha = clamp((uOpacity + fresnel * 0.42 + sweep * 0.18) * scan * uFlicker, 0.12, 0.92);
+    vec3 col = mix(uColor, uRimColor, fresnel * 0.75 + sweep * 0.22);
+    float alpha = clamp((uOpacity + fresnel * 0.26 + sweep * 0.08) * scan * uFlicker, 0.06, 0.72);
     gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -184,40 +186,54 @@ export function createMaterialSet(THREE, part) {
         uColor: { value: new THREE.Color(0x06b6d4) },
         uRimColor: { value: new THREE.Color(0x67e8f9) },
         uTime: { value: 0 },
-        uOpacity: { value: 0.34 },
+        uOpacity: { value: 0.18 },
         uFlicker: { value: 1.0 },
+        uScanStrength: { value: 1.0 },
     };
 
     const holoAccentUniforms = {
         uColor: { value: new THREE.Color(0x22d3ee) },
         uRimColor: { value: new THREE.Color(0xa5f3fc) },
         uTime: { value: 0 },
-        uOpacity: { value: 0.52 },
+        uOpacity: { value: 0.28 },
         uFlicker: { value: 1.0 },
+        uScanStrength: { value: 1.0 },
+    };
+
+    // Kommutatives Blending (additives RGB + symmetrisches Alpha):
+    // Reihenfolge transparenter Flächen hat keinen Einfluss -> keine Sortier-Sprünge beim Drehen.
+    const holoBlend = {
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.SrcAlphaFactor,
+        blendDst: THREE.OneFactor,
+        blendEquationAlpha: THREE.AddEquation,
+        blendSrcAlpha: THREE.OneFactor,
+        blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     };
 
     const holoBase = new THREE.ShaderMaterial({
         vertexShader: HOLO_VERTEX_SHADER,
         fragmentShader: HOLO_FRAGMENT_SHADER,
         uniforms: holoUniforms,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
+        ...holoBlend,
     });
 
     const holoAccent = new THREE.ShaderMaterial({
         vertexShader: HOLO_VERTEX_SHADER,
         fragmentShader: HOLO_FRAGMENT_SHADER,
         uniforms: holoAccentUniforms,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
+        ...holoBlend,
     });
 
     const holoEdge = new THREE.LineBasicMaterial({
         color: 0x67e8f9,
-        transparent: true,
-        opacity: 0.72,
+        opacity: 0.52,
+        ...holoBlend,
     });
 
     return {
@@ -227,15 +243,17 @@ export function createMaterialSet(THREE, part) {
             accent: holoAccent,
             edge: holoEdge,
         },
-        updateHolo(elapsed, animated) {
+        updateHolo(elapsed, animated, pixelSize = 160) {
             const flicker = animated
-                ? 0.9 + 0.07 * Math.sin(elapsed * 19.0) + 0.03 * Math.sin(elapsed * 43.0)
+                ? 0.95 + 0.04 * Math.sin(elapsed * 5.0) + 0.015 * Math.sin(elapsed * 11.0)
                 : 1.0;
+            const scanStrength = Math.max(0, Math.min(1, (pixelSize - 72) / 72));
             for (const u of [holoUniforms, holoAccentUniforms]) {
                 u.uTime.value = animated ? elapsed : 0;
                 u.uFlicker.value = flicker;
+                u.uScanStrength.value = scanStrength;
             }
-            holoEdge.opacity = animated ? 0.65 + 0.12 * Math.sin(elapsed * 13.0) : 0.72;
+            holoEdge.opacity = animated ? 0.50 + 0.05 * Math.sin(elapsed * 4.0) : 0.52;
         },
         dispose() {
             Object.values(solid).forEach((m) => m.dispose());
