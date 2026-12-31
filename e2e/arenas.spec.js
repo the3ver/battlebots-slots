@@ -45,6 +45,8 @@ async function seedAndReload(page, save) {
 }
 
 async function winCurrentFight(page, maxSeconds = 60) {
+    // Time only moves through runFor, so the fight cannot end between a check and a click
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     // Advance countdown (4s)
     await page.clock.runFor(4500);
     const resultModal = page.locator('#battle-result-modal');
@@ -246,4 +248,113 @@ test.describe('Arenen-Leiter & Bosse (Aufgabe 17)', () => {
         await expect(page.locator('#arena-ladder-panel')).toBeVisible();
         await expect(page.locator('#arena-ladder-panel')).toContainText('Champion (5/5 Bosse)');
     });
+});
+
+test.describe('Schwarzmarkt-Angebot nach einem Kampf', () => {
+    // Konstante Math.random-Werte machen beide Angebote reproduzierbar verschieden
+    const fixRandom = (page, value) => page.evaluate((v) => { Math.random = () => v; }, value);
+    const readOffer = async (page) => {
+        await page.click('#nav-market');
+        await expect(page.locator('#market-items h4')).toHaveCount(6);
+        return page.locator('#market-items h4').allTextContents();
+    };
+
+    const strongBot = () => ({
+        'L-Arm': makePart('wpn007', { stats: { damage: 600, cooldown: 500, hp: 1000 }, currentHP: 1000 }),
+        'R-Arm': makePart('wpn007', { stats: { damage: 600, cooldown: 500, hp: 1000 }, currentHP: 1000 }),
+        'Rumpf': makePart('arm005', { stats: { hp: 1500 }, currentHP: 1500 }),
+        'Beine': makePart('leg004'),
+        'Energie': makePart('pwr004'),
+    });
+    const progression = (wins) => ({
+        highestUnlockedArena: 1,
+        selectedArenaId: 1,
+        arenaWins: { 1: wins },
+        defeatedBosses: [],
+        completedLadder: false,
+    });
+
+    async function openOffer(page, robot, wins = 0) {
+        await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+        await seedAndReload(page, makeSave({ credits: 150, robot, progression: progression(wins) }));
+        await fixRandom(page, 0.1);
+        return readOffer(page);
+    }
+
+    const endings = [
+        {
+            name: 'Sieg',
+            robot: strongBot,
+            start: '#ladder-start-battle-btn',
+            title: 'Sieg',
+            finish: (page) => winCurrentFight(page),
+        },
+        {
+            name: 'Bosskampf',
+            robot: strongBot,
+            wins: 3,
+            start: '#ladder-start-boss-btn',
+            title: 'Sieg',
+            finish: (page) => winCurrentFight(page),
+        },
+        {
+            name: 'Niederlage',
+            robot: () => ({ 'L-Arm': makePart('wpn001', { currentHP: 1 }), 'Rumpf': makePart('arm001', { currentHP: 1 }) }),
+            start: '#ladder-start-battle-btn',
+            title: /Niederlage|Entwaffnet/,
+            finish: async (page) => {
+                await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+                const result = page.locator('#battle-result-modal');
+                for (let second = 0; second < 60 && !(await result.isVisible()); second++) {
+                    await page.clock.runFor(1000);
+                }
+            },
+        },
+        {
+            name: 'Notausstieg',
+            robot: strongBot,
+            start: '#ladder-start-battle-btn',
+            title: 'Notausstieg',
+            finish: async (page) => {
+                await page.clock.runFor(4500);
+                await page.click('#arena-surrender-btn');
+                await page.clock.runFor(1000);
+                await page.click('#arena-surrender-btn');
+            },
+        },
+    ];
+
+    for (const ending of endings) {
+        test(`${ending.name}: neues Angebot`, async ({ page }) => {
+            const before = await openOffer(page, ending.robot(), ending.wins);
+            await page.click('#nav-arena');
+            await page.click(ending.start);
+            await fixRandom(page, 0.9);
+            await ending.finish(page);
+            await expect(page.locator('#battle-result-title')).toContainText(ending.title);
+            await page.click('#battle-result-close-btn');
+
+            expect(await readOffer(page)).not.toEqual(before);
+        });
+    }
+
+    test('Ansicht wechseln ohne Kampf lässt das Angebot stehen', async ({ page }) => {
+        const before = await openOffer(page, strongBot());
+        await fixRandom(page, 0.9);
+        await page.click('#nav-workshop');
+        await page.click('#nav-arena');
+
+        expect(await readOffer(page)).toEqual(before);
+    });
+});
+
+test('Kaputter Bot wird nicht als überlegen angezeigt', async ({ page }) => {
+    await seedAndReload(page, makeSave({
+        credits: 500,
+        robot: { 'L-Arm': makePart('wpn016', { currentHP: 0 }), 'Rumpf': makePart('arm013', { currentHP: 0 }) },
+    }));
+    await page.click('#nav-arena');
+
+    await expect(page.locator('#arena-ladder-panel')).toContainText('Nicht kampfbereit');
+    await expect(page.locator('#arena-ladder-panel')).not.toContainText('Stark überlegen');
 });

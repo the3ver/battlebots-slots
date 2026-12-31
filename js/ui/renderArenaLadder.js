@@ -24,9 +24,12 @@ function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 
-function getPowerAssessment(playerPower, recommendedPower) {
+function getPowerAssessment(playerPower, recommendedPower, battleReady) {
     if (playerPower <= 0) {
         return { label: 'Kein Bot ausgerüstet', toneClass: 'text-red-400 border-red-500/40 bg-red-950/50' };
+    }
+    if (!battleReady) {
+        return { label: 'Nicht kampfbereit', toneClass: 'text-red-400 border-red-500/40 bg-red-950/50' };
     }
     const ratio = playerPower / Math.max(1, recommendedPower);
     if (ratio < 0.75) {
@@ -133,7 +136,7 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
     const winsRemaining = Math.max(0, selectedArena.winsRequired - wins);
     const bossOpen = isBossUnlocked(prog, selectedArena.id);
     const bossDone = isBossDefeated(prog, selectedArena.id);
-    const powerInfo = getPowerAssessment(playerPower, selectedArena.recommendedPower);
+    const powerInfo = getPowerAssessment(playerPower, selectedArena.recommendedPower, battleReady);
 
     const boss = selectedArena.boss;
     const rewardPart = ALL_PARTS.find((p) => p.id === boss.reward?.partId);

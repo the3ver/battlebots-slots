@@ -31,9 +31,12 @@ export function normalizeProgression(player) {
         return base;
     }
 
-    const highestUnlocked = Number.isInteger(raw.highestUnlockedArena)
-        ? Math.max(1, Math.min(TOTAL_ARENAS, raw.highestUnlockedArena))
-        : 1;
+    const defeatedBosses = Array.isArray(raw.defeatedBosses)
+        ? [...new Set(raw.defeatedBosses.filter((id) => Number.isInteger(id) && id >= 1 && id <= TOTAL_ARENAS))]
+        : [];
+    // A defeated boss always opens the next arena, whatever the stored value says
+    const stored = Number.isInteger(raw.highestUnlockedArena) ? raw.highestUnlockedArena : 1;
+    const highestUnlocked = Math.max(1, Math.min(TOTAL_ARENAS, Math.max(stored, ...defeatedBosses.map((id) => id + 1))));
     const selected = Number.isInteger(raw.selectedArenaId)
         ? Math.max(1, Math.min(highestUnlocked, raw.selectedArenaId))
         : highestUnlocked;
@@ -48,16 +51,12 @@ export function normalizeProgression(player) {
         }
     }
 
-    const defeatedBosses = Array.isArray(raw.defeatedBosses)
-        ? [...new Set(raw.defeatedBosses.filter((id) => Number.isInteger(id) && id >= 1 && id <= TOTAL_ARENAS))]
-        : [];
-
     const normalized = {
         highestUnlockedArena: highestUnlocked,
         selectedArenaId: selected,
         arenaWins,
         defeatedBosses,
-        completedLadder: Boolean(raw.completedLadder || defeatedBosses.includes(TOTAL_ARENAS)),
+        completedLadder: defeatedBosses.includes(TOTAL_ARENAS),
     };
 
     if (player && typeof player === 'object') {
@@ -144,7 +143,8 @@ export function getArenaRewardMultiplier(arenaId, progression) {
  */
 export function recordArenaBattleOutcome(player, { arenaId, isBoss = false, result }, allParts = ALL_PARTS) {
     const prog = normalizeProgression(player);
-    const arena = getArenaById(arenaId) || ARENAS[0];
+    const arena = getArenaById(arenaId);
+    if (!arena) throw new Error(`Unbekannte Arena: ${arenaId}`);
     const won = isWinResult(result);
 
     const summary = {
@@ -213,99 +213,48 @@ export function recordArenaBattleOutcome(player, { arenaId, isBoss = false, resu
     return summary;
 }
 
+const isIntact = (part) => Boolean(part && (part.currentHP ?? 0) > 0);
+const isWeapon = (part) => part?.type === 'Waffe';
+
 /**
- * Checks whether the player's currently equipped robot can enter a battle
- * without losing immediately on tick 0 (needs >= 1 intact weapon and, if equipped, an intact Rumpf).
+ * A robot can enter a battle without losing on tick 0 with >= 1 intact weapon
+ * and, if a Rumpf is equipped, an intact one.
  */
 export function isRobotBattleReady(robot) {
     if (!robot) return false;
-    const hasIntactWeapon = ['L-Arm', 'R-Arm'].some((slot) => {
-        const p = robot[slot];
-        return Boolean(p && p.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
-    });
-    if (!hasIntactWeapon) return false;
-
-    const torso = robot['Rumpf'];
-    if (torso && (typeof torso.currentHP !== 'number' || torso.currentHP <= 0)) {
-        return false;
-    }
-    return true;
+    const hasIntactWeapon = ['L-Arm', 'R-Arm'].some((slot) => isWeapon(robot[slot]) && isIntact(robot[slot]));
+    return hasIntactWeapon && (!robot['Rumpf'] || isIntact(robot['Rumpf']));
 }
 
 /**
- * Determines whether the player is in a dead end (Sackgasse):
- * cannot assemble a fight-ready robot from equipped parts, inventory,
- * affordable repairs, or currently available affordable market weapons.
+ * Can the player get battle ready by own means? Equipping and unequipping are free (so a
+ * broken Rumpf never blocks), every other part may be sold, then a weapon repaired or bought.
+ * Without a market offer yet (empty after a reload) the whole catalog counts.
  */
+function canBecomeBattleReady(player, marketItems, allParts) {
+    const tools = player.tools || [];
+    const owned = [...Object.values(player.robot || {}), ...(player.inventory || [])].filter(Boolean);
+    const weapons = owned.filter(isWeapon);
+    if (weapons.some(isIntact)) return true;
+
+    const credits = player.credits || 0;
+    const fundsKeeping = (kept) => owned.reduce(
+        (sum, part) => (part === kept ? sum : sum + calculateSellPrice(part, tools)),
+        credits
+    );
+    const offer = marketItems?.length ? marketItems : allParts;
+
+    return weapons.some((w) => calculateRepairCost(w, tools) <= fundsKeeping(w))
+        || offer.some((item) => isWeapon(item) && item.cost <= fundsKeeping(null));
+}
+
+/** Dead end (Sackgasse): not battle ready and no way to get there by own means. */
 export function checkDeadEndStatus(player, marketItems = null, allParts = ALL_PARTS) {
-    if (!player) return { isDeadEnd: false, reason: null };
-
-    const robot = player.robot || {};
-    const inventory = Array.isArray(player.inventory) ? player.inventory : [];
-    const tools = Array.isArray(player.tools) ? player.tools : [];
-    const credits = typeof player.credits === 'number' ? player.credits : 0;
-
-    // Already battle-ready?
-    if (isRobotBattleReady(robot)) {
+    if (!player || isRobotBattleReady(player.robot) || canBecomeBattleReady(player, marketItems, allParts)) {
         return { isDeadEnd: false, reason: null };
     }
-
-    const allOwnedParts = [
-        ...Object.values(robot).filter(Boolean),
-        ...inventory.filter(Boolean),
-    ];
-
-    const weapons = allOwnedParts.filter((p) => p.type === 'Waffe');
-    const hasIntactWeapon = weapons.some((w) => (w.currentHP ?? 0) > 0);
-    const equippedTorsoBroken = Boolean(robot['Rumpf'] && (robot['Rumpf'].currentHP ?? 0) <= 0);
-    const hasIntactInventoryTorso = inventory.some((p) => p && p.slot === 'Rumpf' && (p.currentHP ?? 0) > 0);
-
-    // If we have an intact weapon and torso is either intact, absent, or swappable from inventory
-    if (hasIntactWeapon && (!equippedTorsoBroken || hasIntactInventoryTorso)) {
-        return { isDeadEnd: false, reason: null };
-    }
-
-    // Minimum cost to get an intact weapon
-    let weaponFixCost = 0;
-    if (!hasIntactWeapon) {
-        const minWeaponRepair = weapons.length > 0
-            ? Math.min(...weapons.map((w) => calculateRepairCost(w, tools)))
-            : Infinity;
-
-        const marketPool = Array.isArray(marketItems) ? marketItems : allParts;
-        const cheapestAvailableWeapon = marketPool
-            .filter((p) => p && p.type === 'Waffe' && typeof p.cost === 'number')
-            .reduce((min, p) => Math.min(min, p.cost), Infinity);
-
-        weaponFixCost = Math.min(minWeaponRepair, cheapestAvailableWeapon);
-    }
-
-    // Minimum cost to fix broken equipped torso (if no intact torso in inventory)
-    let torsoFixCost = 0;
-    if (equippedTorsoBroken && !hasIntactInventoryTorso) {
-        torsoFixCost = calculateRepairCost(robot['Rumpf'], tools);
-    }
-
-    const totalNeeded = weaponFixCost + torsoFixCost;
-    if (Number.isFinite(totalNeeded) && credits >= totalNeeded) {
-        return { isDeadEnd: false, reason: null };
-    }
-
-    // Can the player sell spare inventory items (excluding the weapon they'd need to repair) to afford it?
-    if (weapons.length === 0 && Number.isFinite(totalNeeded)) {
-        const sellableValue = inventory.reduce((sum, p) => sum + calculateSellPrice(p, tools), 0);
-        if (credits + sellableValue >= totalNeeded) {
-            return { isDeadEnd: false, reason: null };
-        }
-    }
-
-    if (weapons.length === 0) {
-        return { isDeadEnd: true, reason: 'no_weapon' };
-    }
-    if (!hasIntactWeapon) {
-        return { isDeadEnd: true, reason: 'broken_weapons' };
-    }
-    return { isDeadEnd: true, reason: 'broken_torso' };
+    const ownsWeapon = [...Object.values(player.robot || {}), ...(player.inventory || [])].some(isWeapon);
+    return { isDeadEnd: true, reason: ownsWeapon ? 'broken_weapons' : 'no_weapon' };
 }
 
 /**
@@ -328,8 +277,6 @@ export function applyEmergencyRecovery(player, marketItems = null, allParts = AL
     }
 
     const actions = [];
-    const isIntact = (part) => Boolean(part && (part.currentHP ?? 0) > 0);
-
     // Intact own part first, then an earlier loaner (restored), else a new loaner
     const takeReplacement = (matches, loanerId, label) => {
         let index = player.inventory.findIndex((p) => p && matches(p) && isIntact(p));
@@ -354,8 +301,8 @@ export function applyEmergencyRecovery(player, marketItems = null, allParts = AL
     };
 
     const arms = ['L-Arm', 'R-Arm'];
-    if (!arms.some((slot) => player.robot[slot]?.type === 'Waffe' && isIntact(player.robot[slot]))) {
-        equip('L-Arm', takeReplacement((p) => p.type === 'Waffe', EMERGENCY_WEAPON_ID, 'Leihwaffe'));
+    if (!arms.some((slot) => isWeapon(player.robot[slot]) && isIntact(player.robot[slot]))) {
+        equip('L-Arm', takeReplacement(isWeapon, EMERGENCY_WEAPON_ID, 'Leihwaffe'));
     }
 
     if (!isIntact(player.robot['Rumpf'])) {

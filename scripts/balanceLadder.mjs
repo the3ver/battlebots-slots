@@ -127,7 +127,7 @@ function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
     const playerSide = swapped ? 'b' : 'a';
     const mapped = mapSimResultForSide(sim.result, playerSide);
     return {
-        won: mapped === 'win' || mapped === 'win_tko' || mapped === 'win_torso',
+        won: isWinResult(mapped),
         draw: mapped === 'draw',
         durationSec: sim.timeMs / 1000,
     };
@@ -305,7 +305,8 @@ function freeMoneyForWeapon(player) {
     sellSpares(player);
 }
 
-// Not battle ready: drop a torso that cannot be repaired, buy the cheapest weapon
+// Not battle ready: drop a torso that cannot be repaired, repair or buy a weapon and
+// sell everything else for it if the credits alone do not reach
 function buyBare(player, market) {
     if (player.robot.Rumpf && player.robot.Rumpf.currentHP <= 0) {
         unequipItem(player, 'Rumpf');
@@ -314,15 +315,20 @@ function buyBare(player, market) {
     if (isRobotBattleReady(player.robot)) return;
     repairEquipped(player);
     if (isRobotBattleReady(player.robot)) return;
+    for (const slot of Object.keys(player.robot)) {
+        if (player.robot[slot]?.type !== 'Waffe') unequipItem(player, slot);
+    }
+    sellSpares(player);
+    repairEquipped(player);
+    if (isRobotBattleReady(player.robot)) return;
     const [weapon] = market
-        .filter((p) => p.type === 'Waffe' && p.cost <= player.credits)
+        .filter((p) => p.type === 'Waffe')
         .sort((a, b) => a.cost - b.cost);
     if (!weapon) return;
-    if (player.robot['L-Arm']) {
-        unequipItem(player, 'L-Arm');
-        sellSpares(player);
-    }
-    equipItem(player, buyMarketItem(player, ALL_PARTS, weapon.id).item.instanceId, 'L-Arm');
+    for (const slot of Object.keys(player.robot)) unequipItem(player, slot);
+    sellSpares(player);
+    const bought = buyMarketItem(player, ALL_PARTS, weapon.id);
+    if (bought.success) equipItem(player, bought.item.instanceId, 'L-Arm');
 }
 
 function simulatePlayerShopAndEquip(player, arena, rng, lossStreak) {
@@ -367,16 +373,16 @@ function simulatePlayerShopAndEquip(player, arena, rng, lossStreak) {
     return { usedEmergency };
 }
 
-// Normal opponents are never weaker than the arena minimum: go back if the bot is below it.
-// After a defeat or with broken parts, earn money where the opponents are clearly weaker.
+// Decides with what the ladder shows, own strength against the recommended one: goes back
+// while labelled "Unterlegen" (< 0.75). After defeats or with broken parts it earns money
+// where the bot is labelled "Stark überlegen" (> 1.2).
 function chooseArena(player, losses) {
     const power = getRobotPower(player.robot);
     const damaged = Object.values(player.robot).some((p) => p && p.currentHP <= 0);
     const farming = damaged || losses >= 2;
     let id = player.progression.highestUnlockedArena;
     while (id > 1) {
-        const { min, max } = getArenaById(id).powerRange;
-        if (power >= (farming ? max : min)) break;
+        if (power >= getArenaById(id).recommendedPower * (farming ? 1.2 : 0.75)) break;
         id--;
     }
     return getArenaById(id);

@@ -14,6 +14,7 @@ import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } fr
 import {
     generateOpponent,
     calculateBattleRewards,
+    isWinResult,
 } from './services/battleEngine.js';
 import {
     normalizeProgression,
@@ -708,7 +709,7 @@ export function endBattle(result) {
     gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
 
     if (battleResultTitle) {
-        if (result === 'win' || result === 'win_tko' || result === 'win_torso') {
+        if (isWinResult(result)) {
             if (result === 'win_torso') {
                 battleResultTitle.innerText = "🏆 Sieg – Rumpf zerstört!";
                 if (battleResultBase) battleResultBase.innerText = `Gegner-Rumpf zerstört: ${rewards.baseReward} C`;

@@ -19,6 +19,11 @@ export const CHANGELOG_HISTORY = [
                 description: "Nach 3 Siegen in einer Arena forderst du ihren Boss heraus — jeder mit fester Ausrüstung, eigener Taktik und sichtbarer Schwäche (z. B. schwerer Rumpf, Klingen-Tempo, Reaktor-Abhängigkeit, Vampir-Wiederbelebung). Der erste Sieg schaltet die nächste Arena frei und schenkt Bonus-Credits plus ein Bauteil."
             },
             {
+                icon: '🛒',
+                title: "Frische Ware im Schwarzmarkt",
+                description: "Nach jedem Kampf bietet der Schwarzmarkt neue Teile an, auch nach Niederlage oder Notausstieg."
+            },
+            {
                 icon: '🛠️',
                 title: "Keine Sackgasse & Abschlussbild",
                 description: "Niederlagen nehmen keinen Fortschritt. Hast du einmal keine Credits und nur kaputte Teile, leiht dir die kostenlose Notfall-Hilfe sofort eine unverkäufliche Grundausrüstung. Nach dem fünften Boss wartet ein Abschlussbild — danach kannst du frei weiterspielen."
