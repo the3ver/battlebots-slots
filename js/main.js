@@ -413,15 +413,8 @@ function initAiStartDelays(sim, rng = Math.random) {
     return delays;
 }
 
-export function startBattle() {
-    const hasParts = Object.values(gameState.player.robot).some(p => p !== null);
-    if (!hasParts) {
-        showToast("Du kannst nicht ohne Teile kämpfen!", { tone: 'warning' });
-        navigateTo('workshop');
-        return;
-    }
-
-    gameState.opponent = generateOpponent(gameState.player.robot, ALL_PARTS);
+function launchBattleWithOpponent(opponent, battleMeta = null) {
+    gameState.opponent = opponent;
     const sim = createBattle({
         robotA: gameState.player.robot,
         robotB: gameState.opponent,
@@ -431,6 +424,7 @@ export function startBattle() {
         active: false,
         inCountdown: true,
         sim,
+        meta: battleMeta,
         selectedTargetSlot: null,
         pendingInputs: { a: [], b: [] },
         aiStartDelays: {},
@@ -452,6 +446,18 @@ export function startBattle() {
         updateNavState();
         requestAnimationFrame(gameLoop);
     });
+}
+
+export function startBattle() {
+    const hasParts = Object.values(gameState.player.robot).some(p => p !== null);
+    if (!hasParts) {
+        showToast("Du kannst nicht ohne Teile kämpfen!", { tone: 'warning' });
+        navigateTo('workshop');
+        return;
+    }
+
+    const opponent = generateOpponent(gameState.player.robot, ALL_PARTS);
+    launchBattleWithOpponent(opponent);
 }
 
 function applyBattleEventsToUI(events, sim) {
