@@ -8,7 +8,7 @@ import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { SLOT_HP_MULTIPLIER, WEAPON_EFFECTIVENESS, AI_TUNING } from '../js/data/weaponEffectiveness.js';
 import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
-import { runLadderMeasurementsParallel } from './balanceLadder.mjs';
+import { runLadderMeasurementsParallel, bossChecks, ladderChecks, formatFights } from './balanceLadder.mjs';
 
 function runMirrorBatchWorker(specs) {
     return new Promise((resolve, reject) => {
@@ -111,10 +111,10 @@ console.log(
     `- Läufe: ${progressionSummary.totalRuns} | Abgeschlossen: ${progressionSummary.completed}/${progressionSummary.totalRuns} | Sackgassen: ${progressionSummary.deadEnds} | Notfall-Hilfen: ${progressionSummary.totalEmergencies}`
 );
 console.log(
-    `- Kämpfe bis Boss 1: Median ${progressionSummary.medianBoss1} (P10=${progressionSummary.p10Boss1}, P90=${progressionSummary.p90Boss1})`
+    `- Kämpfe bis Boss 1: Median ${formatFights(progressionSummary.medianBoss1)} (P10=${formatFights(progressionSummary.p10Boss1)}, P90=${formatFights(progressionSummary.p90Boss1)})`
 );
 console.log(
-    `- Kämpfe bis Boss 5: Median ${progressionSummary.medianBoss5} (P10=${progressionSummary.p10Boss5}, P90=${progressionSummary.p90Boss5})`
+    `- Kämpfe bis Boss 5: Median ${formatFights(progressionSummary.medianBoss5)} (P10=${formatFights(progressionSummary.p10Boss5)}, P90=${formatFights(progressionSummary.p90Boss5)})`
 );
 
 console.log(`\nLaufzeit: ${elapsedSec}s`);
@@ -142,33 +142,8 @@ const checks = [
         { name: `${t.tier}: Kat vs Schwach >= 50%`, ok: t.catVsWeak.strat1Pct >= 50, value: `${t.catVsWeak.strat1Pct.toFixed(1)}%` },
         { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: `${t.humanVsAi.strat1Pct.toFixed(1)}%` },
     ]),
-    ...bossResults.flatMap((b) => [
-        {
-            name: `Boss ${b.arenaId} (${b.bossName}): Mensch passend 40..60%`,
-            ok: b.matchingWinPct >= 40 && b.matchingWinPct <= 60,
-            value: `${b.matchingWinPct.toFixed(1)}%`,
-        },
-        {
-            name: `Boss ${b.arenaId} (${b.bossName}): Passend >= Unpassend +10pp`,
-            ok: b.deltaPct >= 10,
-            value: `${b.deltaPct >= 0 ? '+' : ''}${b.deltaPct.toFixed(1)}pp (${b.matchingWinPct.toFixed(1)}% vs ${b.unsuitableWinPct.toFixed(1)}%)`,
-        },
-    ]),
-    {
-        name: 'Durchlauf: Median bis Boss 1 (5..10 Kämpfe)',
-        ok: progressionSummary.medianBoss1 !== null && progressionSummary.medianBoss1 >= 5 && progressionSummary.medianBoss1 <= 10,
-        value: `${progressionSummary.medianBoss1}`,
-    },
-    {
-        name: 'Durchlauf: Median bis Boss 5 (30..60 Kämpfe)',
-        ok: progressionSummary.medianBoss5 !== null && progressionSummary.medianBoss5 >= 30 && progressionSummary.medianBoss5 <= 60,
-        value: `${progressionSummary.medianBoss5}`,
-    },
-    {
-        name: 'Durchlauf: Nie eine Sackgasse (200 Läufe)',
-        ok: progressionSummary.deadEnds === 0,
-        value: `${progressionSummary.deadEnds} Sackgassen`,
-    },
+    ...bossChecks(bossResults),
+    ...ladderChecks(progressionSummary),
 ];
 
 console.log('\n=== Zielprüfung ===');

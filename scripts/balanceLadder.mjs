@@ -412,25 +412,88 @@ export function runProgressionBatch(startSeed = 1, count = PROGRESSION_RUNS) {
     return runs;
 }
 
+// A run that never reached the boss counts as "above the fight limit"
+function quantile(values, q) {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length * q)];
+}
+
+export function formatFights(value) {
+    return value === Infinity ? `>${MAX_FIGHTS_PER_RUN}` : String(value);
+}
+
 export function summarizeProgressionRuns(runs) {
-    const boss1Fights = runs.map((r) => r.fightsToBoss1).filter((v) => v !== null);
-    const boss5Fights = runs.map((r) => r.fightsToBoss5).filter((v) => v !== null);
-    const deadEnds = runs.filter((r) => r.deadEnd).length;
+    const boss1Fights = runs.map((r) => r.fightsToBoss1 ?? Infinity);
+    const boss5Fights = runs.map((r) => r.fightsToBoss5 ?? Infinity);
     const completed = runs.filter((r) => r.completed).length;
-    const totalEmergencies = runs.reduce((s, r) => s + r.emergencyRecoveries, 0);
 
     return {
         totalRuns: runs.length,
         completed,
-        deadEnds,
-        totalEmergencies,
+        completedPct: (completed / runs.length) * 100,
+        deadEnds: runs.filter((r) => r.deadEnd).length,
+        totalEmergencies: runs.reduce((s, r) => s + r.emergencyRecoveries, 0),
         medianBoss1: median(boss1Fights),
         medianBoss5: median(boss5Fights),
-        p10Boss1: boss1Fights.length ? [...boss1Fights].sort((a, b) => a - b)[Math.floor(boss1Fights.length * 0.1)] : null,
-        p90Boss1: boss1Fights.length ? [...boss1Fights].sort((a, b) => a - b)[Math.floor(boss1Fights.length * 0.9)] : null,
-        p10Boss5: boss5Fights.length ? [...boss5Fights].sort((a, b) => a - b)[Math.floor(boss5Fights.length * 0.1)] : null,
-        p90Boss5: boss5Fights.length ? [...boss5Fights].sort((a, b) => a - b)[Math.floor(boss5Fights.length * 0.9)] : null,
+        p10Boss1: quantile(boss1Fights, 0.1),
+        p90Boss1: quantile(boss1Fights, 0.9),
+        p10Boss5: quantile(boss5Fights, 0.1),
+        p90Boss5: quantile(boss5Fights, 0.9),
     };
+}
+
+export function bossChecks(bossResults) {
+    return bossResults.flatMap((b) => {
+        const minUnsuitable = b.arenaId === 1 ? 15 : 10;
+        const name = `Boss ${b.arenaId} (${b.bossName})`;
+        return [
+            {
+                name: `${name}: Mensch passend 40..60%`,
+                ok: b.matchingWinPct >= 40 && b.matchingWinPct <= 60,
+                value: `${b.matchingWinPct.toFixed(1)}%`,
+            },
+            {
+                name: `${name}: Passend >= Unpassend +10pp`,
+                ok: b.deltaPct >= 10,
+                value: `${b.deltaPct >= 0 ? '+' : ''}${b.deltaPct.toFixed(1)}pp (${b.matchingWinPct.toFixed(1)}% vs ${b.unsuitableWinPct.toFixed(1)}%)`,
+            },
+            {
+                name: `${name}: Unpassend >= ${minUnsuitable}%`,
+                ok: b.unsuitableWinPct >= minUnsuitable,
+                value: `${b.unsuitableWinPct.toFixed(1)}%`,
+            },
+        ];
+    });
+}
+
+export function ladderChecks(summary) {
+    return [
+        {
+            name: 'Durchlauf: Median bis Boss 1 (5..10 Kämpfe)',
+            ok: summary.medianBoss1 >= 5 && summary.medianBoss1 <= 10,
+            value: formatFights(summary.medianBoss1),
+        },
+        {
+            name: 'Durchlauf: P90 bis Boss 1 (<= 20 Kämpfe)',
+            ok: summary.p90Boss1 <= 20,
+            value: formatFights(summary.p90Boss1),
+        },
+        {
+            name: 'Durchlauf: Median bis Boss 5 über alle Läufe (30..60 Kämpfe)',
+            ok: summary.medianBoss5 >= 30 && summary.medianBoss5 <= 60,
+            value: formatFights(summary.medianBoss5),
+        },
+        {
+            name: `Durchlauf: mindestens 90 % schaffen Boss 5 in ${MAX_FIGHTS_PER_RUN} Kämpfen`,
+            ok: summary.completedPct >= 90,
+            value: `${summary.completed}/${summary.totalRuns}`,
+        },
+        {
+            name: `Durchlauf: Nie eine Sackgasse (${summary.totalRuns} Läufe)`,
+            ok: summary.deadEnds === 0,
+            value: `${summary.deadEnds} Sackgassen`,
+        },
+    ];
 }
 
 function runWorkerTask(workerData) {
