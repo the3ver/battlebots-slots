@@ -38,7 +38,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps firefox
-      - run: xvfb-run -a npx playwright test --project=firefox-3d
+      - name: Beweis partModels3d 92, 10x ohne Retry
+        run: xvfb-run -a npx playwright test --project=firefox-3d partModels3d -g "20-mal" --repeat-each=10 --retries=0
+      - name: Messung
+        if: always()
+        run: xvfb-run -a npx playwright test --project=firefox-3d diag --retries=0
+      - name: Ganzes firefox-3d ohne Retry
+        if: always()
+        run: xvfb-run -a npx playwright test --project=firefox-3d flicker modelle partModels3d --retries=0
 
   test:
     runs-on: ubuntu-latest
