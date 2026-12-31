@@ -8,11 +8,18 @@ import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame } from './
 export const SAVE_ERROR_MESSAGE =
     'Speichern fehlgeschlagen (Speicher voll oder gesperrt). Du kannst weiterspielen, dein Fortschritt wird aber nicht gesichert.';
 
+export const SAVE_PAUSED_MESSAGE =
+    'Defekter Spielstand behalten – Es wird nicht gespeichert.';
+
 export function createAutoSaver({ save = savePlayerData, onSaveError = () => {} } = {}) {
     let errorNotified = false;
+    let paused = false;
 
     return {
         persist(player) {
+            if (paused) {
+                return { saved: false, notified: false, paused: true };
+            }
             const saved = Boolean(save(player));
             if (saved) {
                 errorNotified = false;
@@ -24,6 +31,15 @@ export function createAutoSaver({ save = savePlayerData, onSaveError = () => {} 
                 return { saved: false, notified: true };
             }
             return { saved: false, notified: false };
+        },
+        pause() {
+            paused = true;
+        },
+        resume() {
+            paused = false;
+        },
+        isPaused() {
+            return paused;
         },
         resetErrorState() {
             errorNotified = false;

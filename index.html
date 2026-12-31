@@ -17,7 +17,7 @@
 
 <div class="game-container px-3 py-3 md:px-6 md:py-4">
     <!-- Header / HUD Status Bar with Integrated Navigation -->
-    <header class="hud-header flex flex-wrap justify-between items-center mb-4 p-3 md:p-3.5 rounded-xl gap-3">
+    <header class="hud-header flex flex-wrap justify-between items-center mb-4 p-2.5 md:p-3.5 rounded-xl gap-2 md:gap-3">
         <!-- Brand / Logo -->
         <div class="flex items-center space-x-2.5">
             <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></div>
@@ -49,10 +49,11 @@
                 <span id="player-credits" class="text-base md:text-lg font-black text-yellow-400 font-mono">100</span>
                 <span class="text-[10px] text-yellow-500 font-bold font-mono">C</span>
             </div>
-            <button id="new-game-btn" type="button" class="btn btn-secondary text-xs flex items-center space-x-1.5 py-1.5 px-3" title="Neues Spiel starten" aria-label="Neues Spiel starten">
-                <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            <button id="new-game-btn" type="button" class="btn btn-secondary text-xs flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] py-1 px-2.5 md:px-3" title="Neues Spiel starten" aria-label="Neues Spiel starten">
+                <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
                 </svg>
+                <span class="md:hidden">Neu</span>
                 <span class="hidden md:inline">Neues Spiel</span>
             </button>
         </div>

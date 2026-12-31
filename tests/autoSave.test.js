@@ -50,6 +50,29 @@ describe('AutoSave Coordinator (js/services/autoSave.js)', () => {
         expect(autoSaver.persist({ credits: 140 })).toEqual({ saved: false, notified: true });
         expect(onSaveError).toHaveBeenCalledTimes(2);
     });
+
+    it('suspends saving while paused (corrupted-kept) and resumes saving after resume()', () => {
+        const save = vi.fn(() => true);
+        const onSaveError = vi.fn();
+        const autoSaver = createAutoSaver({ save, onSaveError });
+
+        expect(autoSaver.isPaused()).toBe(false);
+        autoSaver.pause();
+        expect(autoSaver.isPaused()).toBe(true);
+
+        const pausedResult = autoSaver.persist({ credits: 80 });
+        expect(pausedResult).toEqual({ saved: false, notified: false, paused: true });
+        expect(save).not.toHaveBeenCalled();
+        expect(onSaveError).not.toHaveBeenCalled();
+
+        autoSaver.resume();
+        expect(autoSaver.isPaused()).toBe(false);
+
+        const resumedResult = autoSaver.persist({ credits: 60 });
+        expect(resumedResult).toEqual({ saved: true, notified: false });
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(save).toHaveBeenCalledWith({ credits: 60 });
+    });
 });
 
 describe('Startup Save Resolution (resolveStartupSave)', () => {

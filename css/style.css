@@ -1412,6 +1412,11 @@ body.arena-mode .cyber-nav {
         font-size: 0.66rem;
     }
 
+    body.arena-mode header.hud-header #new-game-btn {
+        min-height: 0;
+        padding: 0.22rem 0.5rem;
+    }
+
     .arena-stage {
         height: 205px;
     }

@@ -27,9 +27,17 @@ for (const viewport of VIEWPORTS) {
 
             await initCleanPage(page, viewport);
 
-            // Speichern-Knopf ist entfernt, Neues-Spiel-Knopf ist da
+            // Speichern-Knopf ist entfernt, Neues-Spiel-Knopf ist mit Beschriftung und >=44px Tippfläche sichtbar
             await expect(page.locator('#save-game-btn')).toHaveCount(0);
-            await expect(page.locator('#new-game-btn')).toBeVisible();
+            const newGameBtn = page.locator('#new-game-btn');
+            await expect(newGameBtn).toBeVisible();
+            const visibleNewGameLabel = (await newGameBtn.innerText()).trim();
+            expect(visibleNewGameLabel).toMatch(viewport.width < 768 ? /^Neu$/i : /^Neues Spiel$/i);
+            const newGameBox = await newGameBtn.boundingBox();
+            expect(newGameBox.width).toBeGreaterThanOrEqual(44);
+            expect(newGameBox.height).toBeGreaterThanOrEqual(44);
+            const headerBox = await page.locator('header.hud-header').boundingBox();
+            expect(headerBox.height).toBeLessThanOrEqual(viewport.width < 768 ? 205 : 84);
 
             // 1. Gegenstand kaufen -> automatisch gespeichert
             const buyButton = page.locator('#market-items .card button:not([disabled])').first();
@@ -66,7 +74,7 @@ for (const viewport of VIEWPORTS) {
             expect(browserDialogs).toEqual([]);
         });
 
-        test('Defekter Spielstand: Dialog erklärt es, Abbrechen löscht nichts, Bestätigen startet neu', async ({ page }) => {
+        test('Defekter Spielstand: Abbrechen schützt localStorage auch bei Kauf, Neues Spiel schaltet Speichern wieder ein', async ({ page }) => {
             await initCleanPage(page, viewport);
             await page.evaluate(() => {
                 localStorage.setItem('roboArenaSave_v1', '{kaputt!!!');
@@ -74,10 +82,11 @@ for (const viewport of VIEWPORTS) {
 
             await page.reload();
 
-            // Dialog erklärt den defekten Stand, localStorage ist noch NICHT gelöscht
+            // Dialog erklärt den defekten Stand inkl. Hinweis, dass nicht gespeichert wird; localStorage unverändert
             const dialog = page.locator('[data-app-dialog="confirm"]');
             await expect(dialog).toBeVisible();
             await expect(dialog).toContainText('beschädigt');
+            await expect(dialog).toContainText('Es wird nicht gespeichert');
 
             const stillThereBeforeCancel = await page.evaluate(() => localStorage.getItem('roboArenaSave_v1'));
             expect(stillThereBeforeCancel).toBe('{kaputt!!!');
@@ -94,20 +103,47 @@ for (const viewport of VIEWPORTS) {
                 expect(box.width).toBeGreaterThanOrEqual(44);
             }
 
-            // Abbrechen ("Behalten") -> defekter Stand bleibt erhalten!
+            // Abbrechen ("Behalten") -> Einblendung "Es wird nicht gespeichert", defekter Stand bleibt erhalten
             await page.click('[data-dialog-action="cancel"]');
             await expect(dialog).toHaveCount(0);
+            const toast = page.locator('#toast');
+            await expect(toast).toBeVisible();
+            await expect(toast).toContainText('Es wird nicht gespeichert');
+
             const stillThereAfterCancel = await page.evaluate(() => localStorage.getItem('roboArenaSave_v1'));
             expect(stillThereAfterCancel).toBe('{kaputt!!!');
 
-            // Neu laden -> Dialog erscheint wieder, diesmal bestätigen -> gelöscht & neues Spiel
-            await page.reload();
+            // Kaufen im Markt -> defekter Stand im localStorage darf NICHT überschrieben werden!
+            await page.locator('#market-items .card button:not([disabled])').first().click();
+            await expect(page.locator('#confirm-buy-modal')).toBeVisible();
+            await page.click('#confirm-buy-btn');
+            const creditsDuringPaused = parseInt(await page.locator('#player-credits').innerText(), 10);
+            expect(creditsDuringPaused).toBeLessThan(100);
+
+            const stillThereAfterBuy = await page.evaluate(() => localStorage.getItem('roboArenaSave_v1'));
+            expect(stillThereAfterBuy).toBe('{kaputt!!!');
+
+            // "Neues Spiel" bestätigen -> löscht defekten Stand und schaltet Auto-Save wieder ein
+            await page.click('#new-game-btn');
             await expect(dialog).toBeVisible();
             await page.click('[data-dialog-action="confirm"]');
             await expect(dialog).toHaveCount(0);
             const afterConfirm = await page.evaluate(() => localStorage.getItem('roboArenaSave_v1'));
             expect(afterConfirm).toBeNull();
             await expect(page.locator('#player-credits')).toHaveText('100');
+
+            // Jetzt kaufen -> wird gespeichert -> neu laden -> Stand ist da
+            await page.locator('#market-items .card button:not([disabled])').first().click();
+            await expect(page.locator('#confirm-buy-modal')).toBeVisible();
+            await page.click('#confirm-buy-btn');
+            const creditsAfterResumeBuy = parseInt(await page.locator('#player-credits').innerText(), 10);
+            expect(creditsAfterResumeBuy).toBeLessThan(100);
+
+            await page.reload();
+            await expect(page.locator('[data-app-dialog]')).toHaveCount(0);
+            await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
+            await expect(page.locator('#player-credits')).toHaveText(String(creditsAfterResumeBuy));
+            await expect(page.locator('#inventory-items .card')).toHaveCount(1);
         });
 
         test('Voller Speicher: einmal verständlich melden und weiterspielen', async ({ page }) => {

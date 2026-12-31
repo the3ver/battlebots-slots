@@ -7,7 +7,7 @@ import { ALL_PARTS } from './data/parts.js';
 import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew } from './services/storage.js';
-import { createAutoSaver, resolveStartupSave } from './services/autoSave.js';
+import { createAutoSaver, resolveStartupSave, SAVE_PAUSED_MESSAGE } from './services/autoSave.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
@@ -665,7 +665,7 @@ export async function restoreOrStartGame() {
         clear: clearSavedGame,
         confirmResetCorrupted: () => showConfirm({
             title: 'Spielstand beschädigt',
-            message: 'Der gespeicherte Spielstand ist beschädigt und kann nicht geladen werden. Möchtest du ihn löschen und ein neues Spiel starten?',
+            message: 'Der gespeicherte Spielstand ist beschädigt und kann nicht geladen werden. Möchtest du ihn löschen und ein neues Spiel starten? Wenn du ihn behältst: Es wird nicht gespeichert.',
             confirmText: 'Neues Spiel starten',
             cancelText: 'Behalten',
             tone: 'danger',
@@ -674,6 +674,7 @@ export async function restoreOrStartGame() {
     });
 
     if (outcome.status === 'loaded') {
+        autoSaver.resume();
         gameState.player = outcome.player;
         showToast("Spielstand geladen!");
         navigateTo('workshop');
@@ -681,13 +682,21 @@ export async function restoreOrStartGame() {
     }
 
     if (outcome.status === 'corrupted-reset') {
+        autoSaver.resume();
         autoSaver.resetErrorState();
         startNewGame();
         showToast("Neues Spiel gestartet!");
         return;
     }
 
-    // 'fresh' oder 'corrupted-kept': im Speicher neu starten, ohne den defekten Stand zu löschen
+    if (outcome.status === 'corrupted-kept') {
+        autoSaver.pause();
+        startNewGame();
+        showToast(SAVE_PAUSED_MESSAGE, { tone: 'warning', duration: 5000 });
+        return;
+    }
+
+    autoSaver.resume();
     startNewGame();
 }
 
@@ -851,6 +860,7 @@ export async function initializeGame() {
             });
             if (confirmed) {
                 clearSavedGame();
+                autoSaver.resume();
                 autoSaver.resetErrorState();
                 startNewGame();
                 showToast('Neues Spiel gestartet!');
