@@ -206,7 +206,7 @@ test.describe('Arenen-Leiter & Bosse (Aufgabe 17)', () => {
         await page.click('#emergency-recovery-btn');
 
         await expect(page.locator('#ladder-emergency-banner')).toBeHidden();
-        await expect(page.locator('#toast')).toContainText('notrepariert');
+        await expect(page.locator('#toast')).toContainText('Leihwaffe');
     });
 
     test('Nach Sieg gegen letzten Boss (Arena 5) erscheint Abschlussbild und freies Weiterspielen', async ({ page }) => {

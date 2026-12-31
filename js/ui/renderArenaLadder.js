@@ -151,7 +151,7 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="text-left min-w-0">
                     <div class="text-xs font-black text-amber-300">🛠️ Keine Sackgasse — Kostenlose Notfall-Hilfe</div>
-                    <p class="text-[11px] text-gray-200 mt-0.5">Dein Bot ist nicht kampfbereit und deine Credits reichen nicht. Hol dir eine kostenlose Grundreparatur bzw. Notfall-Ausrüstung.</p>
+                    <p class="text-[11px] text-gray-200 mt-0.5">Dein Bot ist nicht kampfbereit und deine Credits reichen nicht. Hol dir eine kostenlose Leih-Ausrüstung (nicht verkäuflich). Deine kaputten Teile wandern ins Inventar.</p>
                 </div>
                 <button id="emergency-recovery-btn" type="button" class="btn btn-primary text-xs min-h-[44px] px-4 shrink-0" data-action="emergency-recovery">
                     🔧 Notfall-Hilfe (0 C)

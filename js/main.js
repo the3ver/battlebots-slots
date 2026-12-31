@@ -203,7 +203,7 @@ function renderWorkshopEmergencyBanner() {
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="text-left min-w-0">
                     <div class="text-xs font-black text-amber-300">🛠️ Keine Sackgasse — Kostenlose Notfall-Hilfe</div>
-                    <p class="text-[11px] text-gray-200 mt-0.5">Kein Geld und kein kampfbereites Teil? Hol dir eine kostenlose Grundreparatur bzw. Notfall-Ausrüstung.</p>
+                    <p class="text-[11px] text-gray-200 mt-0.5">Kein Geld und kein kampfbereites Teil? Hol dir eine kostenlose, unverkäufliche Leih-Ausrüstung.</p>
                 </div>
                 <button id="workshop-emergency-recovery-btn" type="button" class="btn btn-primary text-xs min-h-[44px] px-4 shrink-0">
                     🔧 Notfall-Hilfe (0 C)

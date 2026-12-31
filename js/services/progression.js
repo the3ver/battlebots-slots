@@ -309,9 +309,10 @@ export function checkDeadEndStatus(player, marketItems = null, allParts = ALL_PA
 }
 
 /**
- * Applies free emergency recovery in Arena 1 so a player can NEVER get stuck:
- * - Repairs broken equipped parts (or best owned weapon/torso) for free,
- * - Or supplies & equips a free starter Notfall-Bot (Rostiger Bohrer + Schrottplatten) if missing.
+ * Free emergency loaner so a player can NEVER get stuck: supplies and equips an intact
+ * weapon and, if the torso is broken or missing, an intact torso. Own broken parts move
+ * to the inventory unrepaired. Loaner parts have no sell value (see calculateSellPrice),
+ * so the help cannot be turned into credits or free repairs of expensive parts.
  */
 export function applyEmergencyRecovery(player, marketItems = null, allParts = ALL_PARTS) {
     const status = checkDeadEndStatus(player, marketItems, allParts);
@@ -327,67 +328,43 @@ export function applyEmergencyRecovery(player, marketItems = null, allParts = AL
     }
 
     const actions = [];
+    const isIntact = (part) => Boolean(part && (part.currentHP ?? 0) > 0);
 
-    // 1. Repair all broken equipped parts for free
-    let repairedCount = 0;
-    for (const part of Object.values(player.robot)) {
-        if (part && part.stats && typeof part.stats.hp === 'number' && (part.currentHP ?? 0) < part.stats.hp) {
-            part.currentHP = part.stats.hp;
-            repairedCount++;
+    // Intact own part first, then an earlier loaner (restored), else a new loaner
+    const takeReplacement = (matches, loanerId, label) => {
+        let index = player.inventory.findIndex((p) => p && matches(p) && isIntact(p));
+        if (index === -1) index = player.inventory.findIndex((p) => p && matches(p) && p.loaner);
+        if (index !== -1) {
+            const [part] = player.inventory.splice(index, 1);
+            if (part.loaner) part.currentHP = part.stats.hp;
+            return part;
         }
-    }
-
-    // 2. Ensure player has an equipped intact weapon
-    const hasEquippedWeapon = ['L-Arm', 'R-Arm'].some((slot) => {
-        const p = player.robot[slot];
-        return Boolean(p && p.type === 'Waffe' && (p.currentHP ?? 0) > 0);
-    });
-
-    if (!hasEquippedWeapon) {
-        // Check inventory for any weapon, repair & equip it
-        const invWeaponIdx = player.inventory.findIndex((p) => p && p.type === 'Waffe');
-        if (invWeaponIdx !== -1) {
-            const [wpn] = player.inventory.splice(invWeaponIdx, 1);
-            if (wpn.stats?.hp) wpn.currentHP = wpn.stats.hp;
-            player.robot['L-Arm'] = wpn;
-            repairedCount++;
-        } else {
-            // Grant free emergency weapon
-            const emergencyWeapon = createPartInstance(EMERGENCY_WEAPON_ID, allParts);
-            if (emergencyWeapon) {
-                player.robot['L-Arm'] = emergencyWeapon;
-                actions.push(`Notfall-Waffe "${emergencyWeapon.name}" erhalten`);
-            }
+        const part = createPartInstance(loanerId, allParts);
+        if (part) {
+            part.loaner = true;
+            actions.push(`${label} "${part.name}" erhalten`);
         }
+        return part;
+    };
+
+    const equip = (slot, part) => {
+        if (!part) return;
+        if (player.robot[slot]) player.inventory.push(player.robot[slot]);
+        player.robot[slot] = part;
+    };
+
+    const arms = ['L-Arm', 'R-Arm'];
+    if (!arms.some((slot) => player.robot[slot]?.type === 'Waffe' && isIntact(player.robot[slot]))) {
+        equip('L-Arm', takeReplacement((p) => p.type === 'Waffe', EMERGENCY_WEAPON_ID, 'Leihwaffe'));
     }
 
-    // 3. Ensure player has an equipped intact torso if missing
-    if (!player.robot['Rumpf']) {
-        const invTorsoIdx = player.inventory.findIndex((p) => p && p.slot === 'Rumpf');
-        if (invTorsoIdx !== -1) {
-            const [torso] = player.inventory.splice(invTorsoIdx, 1);
-            if (torso.stats?.hp) torso.currentHP = torso.stats.hp;
-            player.robot['Rumpf'] = torso;
-            repairedCount++;
-        } else {
-            const emergencyTorso = createPartInstance(EMERGENCY_TORSO_ID, allParts);
-            if (emergencyTorso) {
-                player.robot['Rumpf'] = emergencyTorso;
-                actions.push(`Notfall-Rumpf "${emergencyTorso.name}" erhalten`);
-            }
-        }
+    if (!isIntact(player.robot['Rumpf'])) {
+        equip('Rumpf', takeReplacement((p) => p.slot === 'Rumpf', EMERGENCY_TORSO_ID, 'Leihrumpf'));
     }
-
-    if (repairedCount > 0) {
-        actions.unshift(`${repairedCount} Teil(e) kostenlos notrepariert`);
-    }
-
-    // Keep player on Arena 1 if needed, never take away unlocked progress
-    normalizeProgression(player);
 
     return {
         success: true,
         reason: status.reason,
-        message: actions.join(' · ') || 'Notfall-Bot einsatzbereit!',
+        message: actions.join(' · ') || 'Leih-Bot einsatzbereit!',
     };
 }
