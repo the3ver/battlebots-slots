@@ -3,6 +3,29 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.8',
+        title: "Taktische Kampfentscheidungen",
+        date: 'Dezember 2026',
+        badge: 'UPDATE',
+        highlights: [
+            {
+                icon: '🎯',
+                title: "Gezielt angreifen & Rumpf-K.o.",
+                description: "Tippe ein gegnerisches Teil in der 3D-Szene oder HP-Liste an, um es gezielt anzugreifen (nochmal tippen hebt das Ziel auf). Ein zerstörter Rumpf beendet den Kampf jetzt zusätzlich zur Entwaffnung."
+            },
+            {
+                icon: '⚔️',
+                title: "Waffenstärken & schlauere Gegner",
+                description: "Jede Waffenart verursacht gegen bestimmte Teile mehr Schaden (in Markt, Werkstatt und Arena sichtbar). Gegner wählen jetzt selbst Ziele und weichen drohenden Angriffen per Dash aus."
+            },
+            {
+                icon: '🛡️',
+                title: "Längere Kämpfe",
+                description: "Alle Bauteile halten jetzt deutlich länger aus, damit Taktik und Zielwahl voll zur Geltung kommen. Hinweis: Teile aus alten Spielständen behalten ihre alten HP — für die neue Balance wird ein neues Spiel empfohlen."
+            }
+        ]
+    },
+    {
         version: '1.3.7',
         title: "Ruhigere 3D-Vorschau",
         date: 'Dezember 2026',

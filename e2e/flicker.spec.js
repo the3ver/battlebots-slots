@@ -191,27 +191,37 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
     });
 
     test('Helligkeit eines Hologramms schwankt zwischen aufeinanderfolgenden Frames nur gering', async ({ page }) => {
-        await page.goto('/');
-        await page.evaluate(() => {
-            localStorage.clear();
-            document.body.innerHTML = '';
-        });
+        // Isolierte leere Seite auf derselben Origin, damit main.js keine 3D-Karten mit
+        // Echtzeit-startTime und laufender rAF-Schleife im Hintergrund startet.
+        await page.route('**/__flicker-sandbox.html', (route) => route.fulfill({
+            status: 200,
+            contentType: 'text/html; charset=utf-8',
+            body: '<!doctype html><html><body></body></html>',
+        }));
+        await page.goto('/__flicker-sandbox.html');
 
         const result = await page.evaluate(async () => {
             const { mountPart } = await import('./js/models/index.js');
 
+            // Vollständig deterministische rAF-Steuerung mit festen Zeitpunkten (keine Echtzeit-Schleife).
             const origRAF = window.requestAnimationFrame.bind(window);
-            let fakeNow = 1000;
-            let waiters = [];
-            window.requestAnimationFrame = (cb) => origRAF(() => {
-                cb(fakeNow);
-                const ls = waiters;
-                waiters = [];
-                for (const fn of ls) fn();
-            });
-            const stepFrame = () => {
-                fakeNow += 16.67;
-                return new Promise((resolve) => waiters.push(resolve));
+            const origCAF = window.cancelAnimationFrame.bind(window);
+            let queued = [];
+            let seq = 0;
+            window.requestAnimationFrame = (cb) => {
+                const id = ++seq;
+                queued.push({ id, cb });
+                return id;
+            };
+            window.cancelAnimationFrame = (id) => {
+                queued = queued.filter((entry) => entry.id !== id);
+            };
+            const stepFrame = (timestamp) => {
+                const batch = queued;
+                queued = [];
+                for (const entry of batch) {
+                    entry.cb(timestamp);
+                }
             };
 
             const host = document.createElement('div');
@@ -225,7 +235,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
 
                 const samples = [];
                 for (let f = 0; f < 16; f++) {
-                    await stepFrame();
+                    stepFrame(1000 + f * 16.67);
                     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
                     let sum = 0;
                     for (let i = 0; i < data.length; i += 4) {
@@ -250,6 +260,7 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
                 return { mean, maxDelta, maxRelDelta };
             } finally {
                 window.requestAnimationFrame = origRAF;
+                window.cancelAnimationFrame = origCAF;
             }
         });
 
