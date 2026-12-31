@@ -275,7 +275,8 @@ function ensureRenderer(THREE) {
         }
         rendererFailures = 0;
         return sharedRenderer;
-    } catch {
+    } catch (err) {
+        console.warn('3D-Vorschau konnte nicht starten:', err);
         return abortRendererSetup(gl);
     }
 }

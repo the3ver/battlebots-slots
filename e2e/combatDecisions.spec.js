@@ -52,6 +52,8 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
     test('Ziel in HP-Liste und Szene antippen, Treffer nur dort, Kampf endet bei zerstörtem Rumpf ohne Scrollen', async ({ page }) => {
+        // Ohne Wippen und Ausfallschritte: Sonst schiebt sich zwischen Messen und Tippen ein anderes Teil unter den Finger.
+        await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
         await openEquippedArena(page);
         await advanceCountdown(page);
@@ -97,24 +99,25 @@ test.describe('Kampfentscheidungen (Aufgabe 6) – Touch 390x844', () => {
             const stage = document.getElementById('arena-stage');
             const rect = stage.getBoundingClientRect();
             const scene = getArenaScene();
-            // Suche den Mittelpunkt eines getroffenen Gegner-Slots (stabiler gegen Idle-Bewegung als Randpixel)
+            // Gegner-Teil nach exakter Geometrie (ohne Fingertoleranz), davon den Punkt nahe am Schwerpunkt:
+            // Randpunkte verliert das Wippen der Bots zwischen Messen und Tippen.
             const hitsBySlot = new Map();
-            for (let gx = 0.55; gx <= 0.92; gx += 0.03) {
-                for (let gy = 0.20; gy <= 0.85; gy += 0.04) {
-                    const x = rect.left + rect.width * gx;
-                    const y = rect.top + rect.height * gy;
-                    const hit = scene.pickPartAtClientPoint(x, y);
+            for (let x = rect.left + rect.width * 0.55; x <= rect.left + rect.width * 0.92; x += 4) {
+                for (let y = rect.top + rect.height * 0.2; y <= rect.top + rect.height * 0.85; y += 4) {
+                    const hit = scene.pickPartAtClientPoint(x, y, { tolerance: 0 });
                     if (hit && hit.side === 'b' && hit.slot) {
                         if (!hitsBySlot.has(hit.slot)) hitsBySlot.set(hit.slot, []);
                         hitsBySlot.get(hit.slot).push({ x, y });
                     }
                 }
             }
-            for (const [slot, pts] of hitsBySlot.entries()) {
-                const mid = pts[Math.floor(pts.length / 2)];
-                return { x: mid.x, y: mid.y, slot };
-            }
-            return null;
+            // Größtes Teil zuerst
+            const [slot, pts] = [...hitsBySlot.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+            if (!slot) return null;
+            const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+            const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+            const inner = pts.reduce((best, p) => (Math.hypot(p.x - cx, p.y - cy) < Math.hypot(best.x - cx, best.y - cy) ? p : best));
+            return { ...inner, slot };
         });
 
         expect(sceneTapPoint, 'Gegner-Teil in der Arena-Szene sollte antippbar sein').not.toBeNull();

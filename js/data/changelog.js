@@ -3,6 +3,19 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.3.11',
+        title: "Leichter antippen in der Arena",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🎯',
+                title: "Gegnerteile treffen",
+                description: "Ein Fingertipp knapp neben einem Teil des Gegners wählt es jetzt als Ziel. Vorher musstest du die schmalen Teile genau treffen."
+            }
+        ]
+    },
+    {
         version: '1.3.10',
         title: "3D-Vorschau erholt sich",
         date: 'Dezember 2026',

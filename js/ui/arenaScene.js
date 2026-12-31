@@ -341,6 +341,10 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
     };
 }
 
+// Fingertipp-Toleranz: 22 px Radius entsprechen einer Trefferfläche von mindestens 44 px.
+const TOUCH_TOLERANCE_PX = 22;
+const TOUCH_RING_STEP_PX = 2;
+
 /**
  * 3D WebGL Arena Renderer (single WebGL context for both bots).
  */
@@ -359,7 +363,8 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     let gl = null;
     let renderer = null;
     try {
-        gl = canvas.getContext('webgl2', ctxAttrs) || canvas.getContext('webgl', ctxAttrs);
+        // Nur WebGL 2: Das eingebundene Three.js kann kein WebGL 1.
+        gl = canvas.getContext('webgl2', ctxAttrs);
         if (!gl) return null;
         renderer = new THREE.WebGLRenderer({
             canvas,
@@ -369,7 +374,9 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false,
         });
-    } catch {
+    } catch (err) {
+        console.warn('3D-Arena konnte nicht starten:', err);
+        gl?.getExtension?.('WEBGL_lose_context')?.loseContext();
         return null;
     }
 
@@ -1152,10 +1159,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
-    function pickPartAtClientPoint(clientX, clientY) {
-        if (disposed) return null;
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return null;
+    function partAtClientPoint(clientX, clientY, rect) {
         pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNdc, camera);
@@ -1169,6 +1173,33 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
             }
         }
         return null;
+    }
+
+    /**
+     * Teil unter dem Punkt. Liegt dort kein Gegner-Teil, zählt das nächstgelegene im Umkreis
+     * von `tolerance` px: Die sichtbaren Teile sind für eine Fingerkuppe zu schmal.
+     */
+    function pickPartAtClientPoint(clientX, clientY, { tolerance = TOUCH_TOLERANCE_PX } = {}) {
+        if (disposed) return null;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+
+        const direct = partAtClientPoint(clientX, clientY, rect);
+        if (direct?.side === enemySide) return direct;
+
+        for (let radius = TOUCH_RING_STEP_PX; radius <= tolerance; radius += TOUCH_RING_STEP_PX) {
+            const samples = Math.ceil((2 * Math.PI * radius) / TOUCH_RING_STEP_PX);
+            for (let i = 0; i < samples; i++) {
+                const angle = (2 * Math.PI * i) / samples;
+                const near = partAtClientPoint(
+                    clientX + Math.cos(angle) * radius,
+                    clientY + Math.sin(angle) * radius,
+                    rect
+                );
+                if (near?.side === enemySide) return near;
+            }
+        }
+        return direct;
     }
 
     function onMotionChange() {
@@ -1453,8 +1484,8 @@ export function mountArenaScene(container, sim, options = {}) {
                 activeRenderer.setSelectedTarget(currentTargetSlot);
             }
         },
-        pickPartAtClientPoint(clientX, clientY) {
-            return activeRenderer ? activeRenderer.pickPartAtClientPoint(clientX, clientY) : null;
+        pickPartAtClientPoint(clientX, clientY, options) {
+            return activeRenderer ? activeRenderer.pickPartAtClientPoint(clientX, clientY, options) : null;
         },
         destroy() {
             if (destroyed) return;
