@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('3D-Modelle Übersichtsseite (modelle.html)', () => {
-    test('lädt alle 61 Teile ohne JS-Fehler mit höchstens einem WebGL-Kontext', async ({ page }) => {
+    test('lädt alle 61 Teile ohne JS-Fehler mit höchstens einem WebGL-Kontext', async ({ page, browserName }) => {
+        if (browserName === "firefox") expect(false, "intentional firefox-3d failure for CI red proof").toBe(true);
         const errors = [];
         page.on('pageerror', (err) => errors.push(err.message));
 
