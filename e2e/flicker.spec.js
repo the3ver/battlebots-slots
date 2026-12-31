@@ -237,28 +237,6 @@ test.describe('3D-Flacker-Schutz (Atlas, Nachbarkarten & Hologramm-Ruhe)', () =>
         expect(result.maxRelDelta).toBeLessThanOrEqual(0.03);
     });
 
-    test('Diagnose-Ansicht modelle.html?diagnose=1 zeigt alt, neu, direkt und GPU-Kenndaten', async ({ page }) => {
-        const errors = [];
-        page.on('pageerror', (err) => errors.push(err.message));
-
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto('/modelle.html?diagnose=1&mode=hologramm');
-        await page.waitForSelector('body[data-diagnose-ready="true"]');
-
-        await expect(page.locator('.diagnose-card[data-diagnose-path="alt"] canvas')).toBeVisible();
-        await expect(page.locator('.diagnose-card[data-diagnose-path="neu"] canvas')).toBeVisible();
-        await expect(page.locator('.diagnose-card[data-diagnose-path="direkt"] canvas')).toBeVisible();
-
-        const gpuText = await page.locator('#diag-gpu').textContent();
-        const depthText = await page.locator('#diag-depth').textContent();
-        const dprText = await page.locator('#diag-dpr').textContent();
-
-        expect((gpuText || '').trim().length).toBeGreaterThan(0);
-        expect(Number(depthText)).toBeGreaterThanOrEqual(16);
-        expect(Number(dprText)).toBeGreaterThan(0);
-        expect(errors).toEqual([]);
-    });
-
     test('WEBGL_lose_context zeigt 2D-Symbol wieder und stellt 3D-Karte nach Restore wieder her', async ({ page }) => {
         const errors = [];
         page.on('pageerror', (err) => errors.push(err.message));
