@@ -4,6 +4,7 @@
  */
 
 import { ALL_PARTS } from './data/parts.js';
+import { getArenaById } from './data/arenas.js';
 import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew } from './services/storage.js';
@@ -14,6 +15,17 @@ import {
     generateOpponent,
     calculateBattleRewards,
 } from './services/battleEngine.js';
+import {
+    normalizeProgression,
+    selectArena,
+    buildBossRobot,
+    getArenaRewardMultiplier,
+    isBossUnlocked,
+    recordArenaBattleOutcome,
+    isRobotBattleReady,
+    checkDeadEndStatus,
+    applyEmergencyRecovery,
+} from './services/progression.js';
 import {
     TICK_MS,
     createBattle,
@@ -37,6 +49,7 @@ import {
     getArenaScene,
     unmountArena,
 } from './ui/renderArena.js';
+import { renderArenaLadder, renderBattleResultProgress } from './ui/renderArenaLadder.js';
 import { resolveValidTargetSlot } from './ui/arenaViewModel.js';
 
 
@@ -82,6 +95,15 @@ const battleResultBase = document.getElementById('battle-result-base');
 const battleResultBonus = document.getElementById('battle-result-bonus');
 const battleResultTotal = document.getElementById('battle-result-total');
 const battleResultCloseBtn = document.getElementById('battle-result-close-btn');
+
+const championshipModal = document.getElementById('championship-modal');
+const championshipContinueBtn = document.getElementById('championship-continue-btn');
+
+const arenaLadderPanel = document.getElementById('arena-ladder-panel');
+const arenaCombatPanel = document.getElementById('arena-combat-panel');
+const arenaCombatBadge = document.getElementById('arena-combat-badge');
+const arenaOpponentTitle = document.getElementById('arena-opponent-title');
+const workshopEmergencyBanner = document.getElementById('workshop-emergency-banner');
 
 const newGameBtn = document.getElementById('new-game-btn');
 
@@ -161,12 +183,56 @@ export function navigateTo(viewName) {
     if (viewName === 'market' && gameState.marketItems.length === 0) {
         refreshMarket();
     }
-    if (viewName === 'arena' && !gameState.battleState.active) {
-        startBattle();
+    if (viewName === 'arena' && !gameState.battleState.active && !gameState.battleState.inCountdown) {
+        unmountArena();
     }
 
     updateNavState();
     renderAll();
+}
+
+function renderWorkshopEmergencyBanner() {
+    if (!workshopEmergencyBanner) return;
+    const deadEnd = checkDeadEndStatus(gameState.player, gameState.marketItems, ALL_PARTS);
+    if (!deadEnd.isDeadEnd) {
+        workshopEmergencyBanner.innerHTML = '';
+        return;
+    }
+    workshopEmergencyBanner.innerHTML = `
+        <div id="workshop-deadend-card" class="card p-3 border-amber-400/60 bg-amber-950/35 mb-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-left min-w-0">
+                    <div class="text-xs font-black text-amber-300">🛠️ Keine Sackgasse — Kostenlose Notfall-Hilfe</div>
+                    <p class="text-[11px] text-gray-200 mt-0.5">Kein Geld und kein kampfbereites Teil? Hol dir eine kostenlose Grundreparatur bzw. Notfall-Ausrüstung.</p>
+                </div>
+                <button id="workshop-emergency-recovery-btn" type="button" class="btn btn-primary text-xs min-h-[44px] px-4 shrink-0">
+                    🔧 Notfall-Hilfe (0 C)
+                </button>
+            </div>
+        </div>
+    `;
+    const btn = workshopEmergencyBanner.querySelector('#workshop-emergency-recovery-btn');
+    if (btn) {
+        btn.addEventListener('click', handleEmergencyRecovery);
+    }
+}
+
+function handleSelectArena(arenaId) {
+    if (isDialogOpen()) return;
+    const res = commitPlayerChange((player) => selectArena(player, arenaId));
+    if (res && !res.success) {
+        showToast(res.error || 'Arena gesperrt.', { tone: 'warning' });
+    }
+}
+
+function handleEmergencyRecovery() {
+    if (isDialogOpen()) return;
+    const res = commitPlayerChange((player) => applyEmergencyRecovery(player, gameState.marketItems, ALL_PARTS));
+    if (res?.success) {
+        showToast(res.message || 'Notfall-Hilfe angewendet!', { tone: 'success' });
+    } else if (res?.error) {
+        showToast(res.error, { tone: 'info' });
+    }
 }
 
 export function renderAll() {
@@ -179,6 +245,7 @@ export function renderAll() {
     if (gameState.currentView === 'market') {
         renderMarket(gameState.marketItems, gameState.player, requestBuyConfirmation);
     } else if (gameState.currentView === 'workshop') {
+        renderWorkshopEmergencyBanner();
         renderWorkshop(gameState.player, {
             onEquip: handleEquipItem,
             onUnequip: handleUnequipItem,
@@ -186,7 +253,19 @@ export function renderAll() {
             onSell: handleSellItem
         });
     } else if (gameState.currentView === 'arena') {
-        renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
+        const inCombat = Boolean(gameState.battleState?.active || gameState.battleState?.inCountdown);
+        if (arenaLadderPanel) arenaLadderPanel.classList.toggle('hidden', inCombat);
+        if (arenaCombatPanel) arenaCombatPanel.classList.toggle('hidden', !inCombat);
+        if (inCombat) {
+            renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
+        } else {
+            renderArenaLadder(gameState.player, gameState.marketItems, {
+                onSelectArena: handleSelectArena,
+                onStartNormalBattle: (arenaId) => startBattle({ arenaId, isBoss: false }),
+                onStartBossBattle: (arenaId) => startBattle({ arenaId, isBoss: true }),
+                onEmergencyRecovery: handleEmergencyRecovery,
+            });
+        }
     } else if (gameState.currentView === 'online') {
         loadOnlineModule().then(({ renderOnline }) => {
             if (gameState.currentView === 'online') {
@@ -327,6 +406,7 @@ let countdownTimerId = null;
 let surrenderConfirmTimerId = null;
 let surrenderArmed = false;
 let surrenderArmedAt = 0;
+let onBattleResultClose = null;
 
 function resetSurrenderConfirm() {
     if (surrenderConfirmTimerId) {
@@ -448,7 +528,7 @@ function launchBattleWithOpponent(opponent, battleMeta = null) {
     });
 }
 
-export function startBattle() {
+export function startBattle(options = {}) {
     const hasParts = Object.values(gameState.player.robot).some(p => p !== null);
     if (!hasParts) {
         showToast("Du kannst nicht ohne Teile kämpfen!", { tone: 'warning' });
@@ -456,8 +536,49 @@ export function startBattle() {
         return;
     }
 
-    const opponent = generateOpponent(gameState.player.robot, ALL_PARTS);
-    launchBattleWithOpponent(opponent);
+    if (!isRobotBattleReady(gameState.player.robot)) {
+        const deadEnd = checkDeadEndStatus(gameState.player, gameState.marketItems, ALL_PARTS);
+        if (deadEnd.isDeadEnd) {
+            showToast("Nutze die kostenlose Notfall-Hilfe, um deinen Bot kampfbereit zu machen!", { tone: 'warning' });
+            renderAll();
+            return;
+        }
+        showToast("Du brauchst mindestens eine intakte Waffe (und intakten Rumpf) zum Kämpfen!", { tone: 'warning' });
+        navigateTo('workshop');
+        return;
+    }
+
+    const prog = normalizeProgression(gameState.player);
+    const requestedArenaId = Number.isInteger(options?.arenaId) ? options.arenaId : prog.selectedArenaId;
+    const arena = getArenaById(requestedArenaId) || getArenaById(1);
+    const isBoss = Boolean(options?.isBoss);
+
+    if (isBoss && !isBossUnlocked(prog, arena.id)) {
+        showToast("Der Boss dieser Arena ist noch nicht freigeschaltet!", { tone: 'warning' });
+        return;
+    }
+
+    const opponent = isBoss
+        ? buildBossRobot(arena.id, ALL_PARTS)
+        : generateOpponent(gameState.player.robot, ALL_PARTS, Math.random, { powerRange: arena.powerRange });
+
+    if (arenaLadderPanel) arenaLadderPanel.classList.add('hidden');
+    if (arenaCombatPanel) arenaCombatPanel.classList.remove('hidden');
+    if (arenaCombatBadge) {
+        arenaCombatBadge.textContent = isBoss
+            ? `Arena ${arena.id} · BOSS`
+            : `Arena ${arena.id}: ${arena.name}`;
+    }
+    if (arenaOpponentTitle) {
+        arenaOpponentTitle.textContent = isBoss
+            ? `💀 ${arena.boss.name}`
+            : '⚔️ Gegner';
+    }
+
+    launchBattleWithOpponent(opponent, {
+        arenaId: arena.id,
+        isBoss,
+    });
 }
 
 function applyBattleEventsToUI(events, sim) {
@@ -556,9 +677,12 @@ export function endBattle(result) {
     const overlay = document.getElementById('arena-countdown-overlay');
     if (overlay) overlay.classList.add('hidden');
 
-    // HP-Stand auf Spieler-Roboter übertragen und Belohnung gutschreiben
+    // HP-Stand auf Spieler-Roboter übertragen, Belohnung & Leiter-Fortschritt gutschreiben
     const simPartsA = bs.sim?.sides?.a?.parts || {};
+    const progBefore = normalizeProgression(gameState.player);
+    const battleMeta = bs.meta || { arenaId: progBefore.selectedArenaId, isBoss: false };
     let rewards = null;
+    let progressionOutcome = null;
     commitPlayerChange((player) => {
         Object.keys(player.robot).forEach(slot => {
             if (player.robot[slot]) {
@@ -569,10 +693,19 @@ export function endBattle(result) {
 
         const playerCurrentHP = Object.values(player.robot).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
         const playerStartHP = bs.sim?.sides?.a?.startHP ?? playerCurrentHP;
-        rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP);
+        const rewardMultiplier = getArenaRewardMultiplier(battleMeta.arenaId, player.progression);
+        rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP, { rewardMultiplier });
         player.credits += rewards.totalReward;
+        progressionOutcome = recordArenaBattleOutcome(player, {
+            arenaId: battleMeta.arenaId,
+            isBoss: battleMeta.isBoss,
+            result,
+        }, ALL_PARTS);
         return { success: true };
     }, { render: false });
+
+    // Markt-Angebot nach jedem Gefecht erneuern
+    gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
 
     if (battleResultTitle) {
         if (result === 'win' || result === 'win_tko' || result === 'win_torso') {
@@ -622,21 +755,38 @@ export function endBattle(result) {
         battleResultTotal.innerText = `Gesamt: ${rewards.totalReward} C`;
     }
 
+    renderBattleResultProgress(progressionOutcome);
+
     if (creditsEl) creditsEl.innerText = gameState.player.credits;
 
     updateNavState();
 
     if (battleResultModal) {
-        const closeBattleResult = () => {
+        onBattleResultClose = () => {
+            onBattleResultClose = null;
             closeModalDialog(battleResultModal);
+            if (progressionOutcome?.ladderCompletedFirstTime && championshipModal) {
+                const closeChampionship = () => {
+                    closeModalDialog(championshipModal);
+                    navigateTo('arena');
+                };
+                openModalDialog(championshipModal, {
+                    initialFocus: championshipContinueBtn,
+                    labelledBy: 'championship-title',
+                    describedBy: 'championship-text',
+                    onConfirm: closeChampionship,
+                    onCancel: closeChampionship,
+                });
+                return;
+            }
             navigateTo('workshop');
         };
         openModalDialog(battleResultModal, {
             initialFocus: battleResultCloseBtn,
             labelledBy: 'battle-result-title',
             describedBy: 'battle-result-total',
-            onCancel: closeBattleResult,
-            onConfirm: closeBattleResult,
+            onCancel: onBattleResultClose,
+            onConfirm: onBattleResultClose,
         });
     }
 }
@@ -657,6 +807,7 @@ export function loadGame() {
         return false;
     }
     if (loadedPlayer && isValidPlayerSave(loadedPlayer)) {
+        normalizeProgression(loadedPlayer);
         gameState.player = loadedPlayer;
         showToast("Spielstand geladen!");
         navigateTo('workshop');
@@ -692,6 +843,7 @@ export async function restoreOrStartGame() {
 
     if (outcome.status === 'loaded') {
         autoSaver.resume();
+        normalizeProgression(outcome.player);
         gameState.player = outcome.player;
         showToast("Spielstand geladen!");
         navigateTo('workshop');
@@ -773,19 +925,10 @@ export async function initializeGame() {
         });
     }
     if (navButtons.arena) {
-        navButtons.arena.addEventListener('click', async () => {
+        navButtons.arena.addEventListener('click', () => {
             if (isDialogOpen()) return;
             if (gameState.battleState?.active || gameState.battleState?.inCountdown) return;
-            const confirmed = await showConfirm({
-                title: 'In die Arena?',
-                message: 'Bist du bereit zu kämpfen? Du kannst die Werkstatt danach nicht mehr betreten.',
-                confirmText: 'Kämpfen',
-                cancelText: 'Abbrechen',
-                tone: 'danger',
-            });
-            if (confirmed) {
-                navigateTo('arena');
-            }
+            navigateTo('arena');
         });
     }
 
@@ -854,8 +997,19 @@ export async function initializeGame() {
 
     if (battleResultCloseBtn && battleResultModal) {
         battleResultCloseBtn.addEventListener('click', () => {
-            closeModalDialog(battleResultModal);
-            navigateTo('workshop');
+            if (typeof onBattleResultClose === 'function') {
+                onBattleResultClose();
+            } else {
+                closeModalDialog(battleResultModal);
+                navigateTo('workshop');
+            }
+        });
+    }
+
+    if (championshipContinueBtn && championshipModal) {
+        championshipContinueBtn.addEventListener('click', () => {
+            closeModalDialog(championshipModal);
+            navigateTo('arena');
         });
     }
 

@@ -15,8 +15,8 @@ test.describe('Arena & Combat Flow', () => {
 
     test('should prevent starting battle when robot has no parts', async ({ page }) => {
         await page.click('#nav-arena');
-        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
-        await page.click('[data-dialog-action="confirm"]');
+        await expect(page.locator('#arena-ladder-panel')).toBeVisible();
+        await page.click('#ladder-start-battle-btn');
 
         // Should show toast warning and redirect to workshop
         await expect(page.locator('#toast')).toBeVisible();
@@ -29,7 +29,7 @@ test.describe('Arena & Combat Flow', () => {
         // Fester Zufall und angehaltene Uhr: Der Markt bietet eine bezahlbare Waffe, und der Kampf
         // läuft nur, wenn der Test die Zeit weiterstellt.
         await page.addInitScript(() => {
-            let seed = 42;
+            let seed = 43;
             Math.random = () => {
                 seed = (seed * 48271) % 2147483647;
                 return seed / 2147483647;
@@ -49,10 +49,10 @@ test.describe('Arena & Combat Flow', () => {
         await page.click('#nav-workshop');
         await page.click('#inventory-items .card button.btn-equip');
 
-        // 3. Enter arena via custom confirmation dialog
+        // 3. Enter arena via Arena Ladder
         await page.click('#nav-arena');
-        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
-        await page.click('[data-dialog-action="confirm"]');
+        await expect(page.locator('#arena-ladder-panel')).toBeVisible();
+        await page.click('#ladder-start-battle-btn');
 
         const arenaView = page.locator('#arena-view');
         await expect(arenaView).toHaveClass(/active-view/);

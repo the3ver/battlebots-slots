@@ -1,175 +1,74 @@
 /**
- * Balance measurement script for Battlebots-Slots (Task 6: Kampfentscheidungen).
- * Runs equally-strong mirror battles with swapped sides across cheap, mid, and expensive tiers.
+ * Balance measurement script for Battlebots-Slots (Tasks 6 & 17).
+ * Runs mirror matchups, 5 Boss balance checks, and 200 full ladder runs in parallel.
  *
  * Usage: npm run balance
  */
-import { ALL_PARTS } from '../js/data/parts.js';
+import os from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { SLOT_HP_MULTIPLIER, WEAPON_EFFECTIVENESS, AI_TUNING } from '../js/data/weaponEffectiveness.js';
-import { createBattle, step } from '../js/services/battleSim.js';
-import { chooseStrategyInputs, createAiStartDelays } from './balanceStrategies.mjs';
+import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
+import { runLadderMeasurementsParallel } from './balanceLadder.mjs';
 
-const FIGHTS_PER_MAIN_PAIR = 1200; // 600 normal + 600 side-swapped (400 per price tier)
-const FIGHTS_PER_TIER = 400;       // 200 normal + 200 side-swapped per tier
-const MAX_TICKS = 4000;            // 200s safety cap
-
-function clonePart(id, instanceId) {
-    const base = ALL_PARTS.find((p) => p.id === id);
-    if (!base) throw new Error(`Unknown part: ${id}`);
-    return {
-        ...JSON.parse(JSON.stringify(base)),
-        instanceId,
-        currentHP: base.stats?.hp ?? 50,
-    };
-}
-
-// Equally-strong mirror templates grouped by price tier (billig, mittel, teuer), spanning all 5 weapon categories.
-const TIER_TEMPLATES = {
-    billig: [
-        { name: 'Billig Stich/Schlag', lArm: 'wpn001', rArm: 'wpn002', rumpf: 'arm001', beine: 'leg001', energie: 'pwr001' },
-        { name: 'Billig Klinge/Stich', lArm: 'wpn003', rArm: 'wpn004', rumpf: 'arm002', beine: 'leg002', energie: 'pwr002' },
-        { name: 'Billig Schlag/Klinge', lArm: 'wpn002', rArm: 'wpn003', rumpf: 'arm003', beine: 'leg003', energie: 'pwr003' },
-        { name: 'Billig Energie/Stich', lArm: 'wpn005', rArm: 'wpn004', rumpf: 'arm003', beine: 'leg003', energie: 'pwr003' },
-    ],
-    mittel: [
-        { name: 'Mittel Energie/Klinge', lArm: 'wpn005', rArm: 'wpn009', rumpf: 'arm005', beine: 'leg004', energie: 'pwr004' },
-        { name: 'Mittel Stich/Schlag', lArm: 'wpn006', rArm: 'wpn007', rumpf: 'arm006', beine: 'leg005', energie: 'pwr005' },
-        { name: 'Mittel Energie/Stich', lArm: 'wpn008', rArm: 'wpn006', rumpf: 'arm007', beine: 'leg006', energie: 'pwr006' },
-        { name: 'Mittel Klinge/Explosiv', lArm: 'wpn009', rArm: 'wpn011', rumpf: 'arm007', beine: 'leg007', energie: 'pwr007' },
-    ],
-    teuer: [
-        { name: 'Teuer Energie/Schlag', lArm: 'wpn013', rArm: 'wpn012', rumpf: 'arm009', beine: 'leg009', energie: 'pwr008' },
-        { name: 'Teuer Klinge/Stich', lArm: 'wpn014', rArm: 'wpn015', rumpf: 'arm011', beine: 'leg010', energie: 'pwr010' },
-        { name: 'Teuer Klinge/Energie', lArm: 'wpn016', rArm: 'wpn017', rumpf: 'arm012', beine: 'leg012', energie: 'pwr011' },
-        { name: 'Teuer Schlag/Explosiv', lArm: 'wpn012', rArm: 'wpn011', rumpf: 'arm009', beine: 'leg008', energie: 'pwr009' },
-    ],
-};
-
-const ALL_TEMPLATES = [
-    ...TIER_TEMPLATES.billig,
-    ...TIER_TEMPLATES.mittel,
-    ...TIER_TEMPLATES.teuer,
-];
-
-function buildBot(template, prefix) {
-    return {
-        'L-Arm': clonePart(template.lArm, `${prefix}-larm`),
-        'R-Arm': clonePart(template.rArm, `${prefix}-rarm`),
-        'Rumpf': clonePart(template.rumpf, `${prefix}-rumpf`),
-        'Beine': clonePart(template.beine, `${prefix}-beine`),
-        'Energie': clonePart(template.energie, `${prefix}-energie`),
-    };
-}
-
-function runSingleFight(template, stratA, stratB, seed) {
-    const botA = buildBot(template, 'a');
-    const botB = buildBot(template, 'b');
-    const sim = createBattle({ robotA: botA, robotB: botB, seed });
-    const startDelaysA = stratA === 'ai' ? createAiStartDelays(sim, 'a', seed) : null;
-    const startDelaysB = stratB === 'ai' ? createAiStartDelays(sim, 'b', seed) : null;
-
-    while (!sim.ended && sim.tick < MAX_TICKS) {
-        const inputs = {
-            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA }),
-            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB }),
-        };
-        step(sim, inputs);
-    }
-
-    return {
-        winner: sim.result?.winner ?? null,
-        reason: sim.result?.reason ?? 'timeout',
-        durationSec: sim.timeMs / 1000,
-    };
-}
-
-function measureMatchup(label, strat1, strat2, templates = ALL_TEMPLATES, totalFights = FIGHTS_PER_MAIN_PAIR) {
-    const half = Math.floor(totalFights / 2);
-    let strat1Wins = 0;
-    let strat2Wins = 0;
-    let draws = 0;
-    let sideAWins = 0;
-    let sideBWins = 0;
-    let totalDurationSec = 0;
-    const reasons = { torso: 0, tko: 0, destroyed: 0, draw: 0, timeout: 0 };
-
-    for (let i = 0; i < totalFights; i++) {
-        const swapped = i >= half;
-        const tpl = templates[i % templates.length];
-        const seed = 10000 + i;
-        const stratA = swapped ? strat2 : strat1;
-        const stratB = swapped ? strat1 : strat2;
-
-        const res = runSingleFight(tpl, stratA, stratB, seed);
-        totalDurationSec += res.durationSec;
-        reasons[res.reason] = (reasons[res.reason] || 0) + 1;
-
-        if (res.winner === 'a') {
-            sideAWins++;
-            if (swapped) strat2Wins++;
-            else strat1Wins++;
-        } else if (res.winner === 'b') {
-            sideBWins++;
-            if (swapped) strat1Wins++;
-            else strat2Wins++;
-        } else {
-            draws++;
-        }
-    }
-
-    const decided = strat1Wins + strat2Wins;
-    const strat1Pct = decided > 0 ? (strat1Wins / decided) * 100 : 0;
-    const strat2Pct = decided > 0 ? (strat2Wins / decided) * 100 : 0;
-    const sideAPct = decided > 0 ? (sideAWins / decided) * 100 : 0;
-    const sideBPct = decided > 0 ? (sideBWins / decided) * 100 : 0;
-    const avgDurationSec = totalDurationSec / totalFights;
-    const torsoPct = (reasons.torso / totalFights) * 100;
-    const tkoPct = (reasons.tko / totalFights) * 100;
-
-    return {
-        label,
-        totalFights,
-        strat1,
-        strat2,
-        strat1Wins,
-        strat2Wins,
-        draws,
-        strat1Pct,
-        strat2Pct,
-        sideAPct,
-        sideBPct,
-        avgDurationSec,
-        torsoPct,
-        tkoPct,
-        reasons,
-    };
+function runMirrorBatchWorker(specs) {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL('./balanceWorker.mjs', import.meta.url), {
+            workerData: { task: 'mirror_batch', specs },
+        });
+        worker.on('message', resolve);
+        worker.on('error', reject);
+        worker.on('exit', (code) => {
+            if (code !== 0) reject(new Error(`Mirror worker exited with code ${code}`));
+        });
+    });
 }
 
 const t0 = performance.now();
 
-const mainResults = [
-    measureMatchup('Kategorie vs Zufall', 'category_smart', 'random'),
-    measureMatchup('Kategorie vs Immer Rumpf', 'category_smart', 'always_torso'),
-    measureMatchup('Kategorie vs Immer Waffen', 'category_smart', 'always_weapons'),
-    measureMatchup('Kategorie vs Schwächstes Teil', 'category_smart', 'weakest_first'),
-    measureMatchup('Immer Waffen vs Zufall', 'always_weapons', 'random'),
-    measureMatchup('Immer Waffen vs Gegner-KI', 'always_weapons', 'ai'),
-    measureMatchup('Schwächstes Teil vs Zufall', 'weakest_first', 'random'),
-    measureMatchup('Schwächstes Teil vs Gegner-KI', 'weakest_first', 'ai'),
-    measureMatchup('Kategorie (Mensch ~400ms) vs KI', 'category_human', 'ai'),
-    measureMatchup('Gegner-KI vs Zufall', 'ai', 'random'),
-    measureMatchup('Spiegel (Kategorie)', 'category_smart', 'category_smart'),
-    measureMatchup('Spiegel (Gegner-KI)', 'ai', 'ai'),
+const mainSpecs = [
+    { label: 'Kategorie vs Zufall', strat1: 'category_smart', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Kategorie vs Immer Rumpf', strat1: 'category_smart', strat2: 'always_torso', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Kategorie vs Immer Waffen', strat1: 'category_smart', strat2: 'always_weapons', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Kategorie vs Schwächstes Teil', strat1: 'category_smart', strat2: 'weakest_first', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Immer Waffen vs Zufall', strat1: 'always_weapons', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Immer Waffen vs Gegner-KI', strat1: 'always_weapons', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Schwächstes Teil vs Zufall', strat1: 'weakest_first', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Schwächstes Teil vs Gegner-KI', strat1: 'weakest_first', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Kategorie (Mensch ~400ms) vs KI', strat1: 'category_human', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Gegner-KI vs Zufall', strat1: 'ai', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Spiegel (Kategorie)', strat1: 'category_smart', strat2: 'category_smart', totalFights: FIGHTS_PER_MAIN_PAIR },
+    { label: 'Spiegel (Gegner-KI)', strat1: 'ai', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
 ];
 
-const tierResults = [];
-for (const [tier, templates] of Object.entries(TIER_TEMPLATES)) {
-    const humanVsAi = measureMatchup(`${tier}: Mensch vs KI`, 'category_human', 'ai', templates, FIGHTS_PER_TIER);
-    const catVsWpn = measureMatchup(`${tier}: Kat vs Waffen`, 'category_smart', 'always_weapons', templates, FIGHTS_PER_TIER);
-    const catVsTorso = measureMatchup(`${tier}: Kat vs Rumpf`, 'category_smart', 'always_torso', templates, FIGHTS_PER_TIER);
-    const catVsWeak = measureMatchup(`${tier}: Kat vs Schwach`, 'category_smart', 'weakest_first', templates, FIGHTS_PER_TIER);
-    tierResults.push({ tier, humanVsAi, catVsWpn, catVsTorso, catVsWeak });
-}
+const tierSpecs = Object.keys(TIER_TEMPLATES).flatMap((tier) => [
+    { label: `${tier}: Mensch vs KI`, strat1: 'category_human', strat2: 'ai', tier, totalFights: FIGHTS_PER_TIER },
+    { label: `${tier}: Kat vs Waffen`, strat1: 'category_smart', strat2: 'always_weapons', tier, totalFights: FIGHTS_PER_TIER },
+    { label: `${tier}: Kat vs Rumpf`, strat1: 'category_smart', strat2: 'always_torso', tier, totalFights: FIGHTS_PER_TIER },
+    { label: `${tier}: Kat vs Schwach`, strat1: 'category_smart', strat2: 'weakest_first', tier, totalFights: FIGHTS_PER_TIER },
+]);
+
+const allMirrorSpecs = [...mainSpecs, ...tierSpecs];
+const mirrorWorkers = Math.max(2, Math.min(6, os.cpus().length || 4));
+const mirrorBuckets = Array.from({ length: mirrorWorkers }, () => []);
+allMirrorSpecs.forEach((spec, idx) => {
+    mirrorBuckets[idx % mirrorWorkers].push(spec);
+});
+
+const [mirrorChunks, { bossResults, progressionSummary }] = await Promise.all([
+    Promise.all(mirrorBuckets.filter((b) => b.length > 0).map(runMirrorBatchWorker)),
+    runLadderMeasurementsParallel(),
+]);
+
+const allMirrorResults = mirrorChunks.flat();
+const mirrorByLabel = Object.fromEntries(allMirrorResults.map((r) => [r.label, r]));
+const mainResults = mainSpecs.map((s) => mirrorByLabel[s.label]);
+const tierResults = Object.keys(TIER_TEMPLATES).map((tier) => ({
+    tier,
+    humanVsAi: mirrorByLabel[`${tier}: Mensch vs KI`],
+    catVsWpn: mirrorByLabel[`${tier}: Kat vs Waffen`],
+    catVsTorso: mirrorByLabel[`${tier}: Kat vs Rumpf`],
+    catVsWeak: mirrorByLabel[`${tier}: Kat vs Schwach`],
+}));
 
 const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
 
@@ -197,6 +96,27 @@ for (const t of tierResults) {
         `| ${t.tier} | ${t.humanVsAi.strat1Pct.toFixed(1)}% | ${t.humanVsAi.avgDurationSec.toFixed(1)}s | ${t.humanVsAi.torsoPct.toFixed(0)}% / ${t.humanVsAi.tkoPct.toFixed(0)}% | ${t.catVsWpn.strat1Pct.toFixed(1)}% | ${t.catVsTorso.strat1Pct.toFixed(1)}% | ${t.catVsWeak.strat1Pct.toFixed(1)}% |`
     );
 }
+
+console.log('\n=== Arenen-Leiter: Boss-Balance (je 300 Kämpfe, Mensch ~400ms vs Boss-KI) ===');
+console.log('| Arena | Boss | Empf. Stärke | Passende Waffe | Sieg% Passend | Unpassende Waffe | Sieg% Unpassend | Delta | Ø Dauer |');
+console.log('|---|---|---:|---|---:|---|---:|---:|---:|');
+for (const b of bossResults) {
+    console.log(
+        `| ${b.arenaId}: ${b.arenaName} | ${b.bossName} | ${b.recommendedPower} C | ${b.matchingLabel} (${b.matchingPower} C) | ${b.matchingWinPct.toFixed(1)}% | ${b.unsuitableLabel} (${b.unsuitablePower} C) | ${b.unsuitableWinPct.toFixed(1)}% | ${b.deltaPct >= 0 ? '+' : ''}${b.deltaPct.toFixed(1)}pp | ${b.avgDurationSec.toFixed(1)}s |`
+    );
+}
+
+console.log('\n=== Arenen-Leiter: Durchlauf-Simulation (200 Läufe ab 100 C) ===');
+console.log(
+    `- Läufe: ${progressionSummary.totalRuns} | Abgeschlossen: ${progressionSummary.completed}/${progressionSummary.totalRuns} | Sackgassen: ${progressionSummary.deadEnds} | Notfall-Hilfen: ${progressionSummary.totalEmergencies}`
+);
+console.log(
+    `- Kämpfe bis Boss 1: Median ${progressionSummary.medianBoss1} (P10=${progressionSummary.p10Boss1}, P90=${progressionSummary.p90Boss1})`
+);
+console.log(
+    `- Kämpfe bis Boss 5: Median ${progressionSummary.medianBoss5} (P10=${progressionSummary.p10Boss5}, P90=${progressionSummary.p90Boss5})`
+);
+
 console.log(`\nLaufzeit: ${elapsedSec}s`);
 
 const byLabel = Object.fromEntries(mainResults.map((r) => [r.label, r]));
@@ -222,6 +142,33 @@ const checks = [
         { name: `${t.tier}: Kat vs Schwach >= 50%`, ok: t.catVsWeak.strat1Pct >= 50, value: `${t.catVsWeak.strat1Pct.toFixed(1)}%` },
         { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: `${t.humanVsAi.strat1Pct.toFixed(1)}%` },
     ]),
+    ...bossResults.flatMap((b) => [
+        {
+            name: `Boss ${b.arenaId} (${b.bossName}): Mensch passend 40..60%`,
+            ok: b.matchingWinPct >= 40 && b.matchingWinPct <= 60,
+            value: `${b.matchingWinPct.toFixed(1)}%`,
+        },
+        {
+            name: `Boss ${b.arenaId} (${b.bossName}): Passend >= Unpassend +10pp`,
+            ok: b.deltaPct >= 10,
+            value: `${b.deltaPct >= 0 ? '+' : ''}${b.deltaPct.toFixed(1)}pp (${b.matchingWinPct.toFixed(1)}% vs ${b.unsuitableWinPct.toFixed(1)}%)`,
+        },
+    ]),
+    {
+        name: 'Durchlauf: Median bis Boss 1 (5..10 Kämpfe)',
+        ok: progressionSummary.medianBoss1 !== null && progressionSummary.medianBoss1 >= 5 && progressionSummary.medianBoss1 <= 10,
+        value: `${progressionSummary.medianBoss1}`,
+    },
+    {
+        name: 'Durchlauf: Median bis Boss 5 (30..60 Kämpfe)',
+        ok: progressionSummary.medianBoss5 !== null && progressionSummary.medianBoss5 >= 30 && progressionSummary.medianBoss5 <= 60,
+        value: `${progressionSummary.medianBoss5}`,
+    },
+    {
+        name: 'Durchlauf: Nie eine Sackgasse (200 Läufe)',
+        ok: progressionSummary.deadEnds === 0,
+        value: `${progressionSummary.deadEnds} Sackgassen`,
+    },
 ];
 
 console.log('\n=== Zielprüfung ===');

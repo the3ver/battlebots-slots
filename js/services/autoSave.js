@@ -5,6 +5,7 @@
  */
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame } from './storage.js';
 import { SLOT_RULES } from './battleSim.js';
+import { TOTAL_ARENAS } from '../data/arenas.js';
 
 export const SAVE_ERROR_MESSAGE =
     'Speichern fehlgeschlagen (Speicher voll oder gesperrt). Du kannst weiterspielen, dein Fortschritt wird aber nicht gesichert.';
@@ -54,6 +55,38 @@ function isValidTool(tool) {
     return true;
 }
 
+function isValidArenaId(value) {
+    return Number.isInteger(value) && value >= 1 && value <= TOTAL_ARENAS;
+}
+
+function isValidProgression(progression) {
+    if (progression === undefined) return true; // Backwards-compatible with pre-1.4.0 saves
+    if (!isPlainObject(progression)) return false;
+    if (!isValidArenaId(progression.highestUnlockedArena)) return false;
+    if (progression.selectedArenaId !== undefined) {
+        if (!isValidArenaId(progression.selectedArenaId)) return false;
+        if (progression.selectedArenaId > progression.highestUnlockedArena) return false;
+    }
+    if (progression.arenaWins !== undefined) {
+        if (!isPlainObject(progression.arenaWins)) return false;
+        for (const [key, wins] of Object.entries(progression.arenaWins)) {
+            const arenaId = Number(key);
+            if (!isValidArenaId(arenaId)) return false;
+            if (!Number.isInteger(wins) || wins < 0) return false;
+        }
+    }
+    if (progression.defeatedBosses !== undefined) {
+        if (!Array.isArray(progression.defeatedBosses)) return false;
+        for (const bossArenaId of progression.defeatedBosses) {
+            if (!isValidArenaId(bossArenaId)) return false;
+        }
+    }
+    if (progression.completedLadder !== undefined && typeof progression.completedLadder !== 'boolean') {
+        return false;
+    }
+    return true;
+}
+
 export function isValidPlayerSave(player) {
     if (!isPlainObject(player)) return false;
     if (!isNonNegativeFinite(player.credits)) return false;
@@ -73,6 +106,7 @@ export function isValidPlayerSave(player) {
         if (part === null || part === undefined) continue;
         if (!isValidPart(part, SLOT_RULES[slotKey])) return false;
     }
+    if (!isValidProgression(player.progression)) return false;
     return true;
 }
 

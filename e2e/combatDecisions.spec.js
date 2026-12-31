@@ -44,7 +44,7 @@ async function openEquippedArena(page) {
     await page.reload();
     await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
     await page.click('#nav-arena');
-    await page.click('[data-dialog-action="confirm"]');
+    await page.click('#ladder-start-battle-btn');
     await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
 }
 
