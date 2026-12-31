@@ -175,7 +175,10 @@ header.hud-header::before {
     font-size: 0.85rem;
     letter-spacing: 0.05em;
     text-transform: uppercase;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    /* Keine Maße animieren: Beim Wechsel in body.arena-mode springt sonst das Layout nach. */
+    transition-property: background-color, border-color, color, box-shadow, transform, opacity, filter;
+    transition-duration: 0.2s;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
     border-radius: 0.5rem;
     padding: 0.6rem 1.2rem;
     font-weight: 700;

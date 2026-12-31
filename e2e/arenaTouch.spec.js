@@ -15,7 +15,7 @@ function equippedSave() {
     };
 }
 
-async function openArena(page) {
+async function openArena(page, { opponent } = {}) {
     await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
     await page.goto('/');
     await page.evaluate(({ version, save }) => {
@@ -25,6 +25,16 @@ async function openArena(page) {
     }, { version: CURRENT_VERSION, save: equippedSave() });
     await page.reload();
     await page.click('#nav-arena');
+    if (opponent) {
+        await page.evaluate(async ({ ids }) => {
+            const { gameState } = await import('/js/state/gameState.js');
+            const { ALL_PARTS } = await import('/js/data/parts.js');
+            gameState.opponent = Object.fromEntries(Object.entries(ids).map(([slot, id]) => {
+                const base = ALL_PARTS.find((part) => part.id === id);
+                return [slot, { ...base, instanceId: `o-${slot}`, currentHP: base.stats.hp }];
+            }));
+        }, { ids: opponent });
+    }
     await page.click('[data-dialog-action="confirm"]');
     for (const stepMs of [1000, 1000, 1000, 750, 350]) await page.clock.fastForward(stepMs);
     await expect(page.locator('#arena-countdown-overlay')).toBeHidden();
@@ -51,6 +61,23 @@ function enemyRightEdge(page) {
 test.describe('Antippen in der Arena-Szene (390x844, Touch)', () => {
     // reducedMotion: die Bots stehen still, der Abstand zum Teil ist damit fest.
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+
+    test('beim Eintritt in die Arena springt die Bühne nicht nachträglich', async ({ page }) => {
+        // CSS-Übergänge fast anhalten: Was beim Eintritt animiert ist, läuft dann beim Messen noch.
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Animation.enable');
+        await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.01 });
+        await openArena(page);
+        const stage = () => page.evaluate(() => {
+            const { top, height } = document.getElementById('arena-stage').getBoundingClientRect();
+            return { top, height };
+        });
+        const atOverlayHidden = await stage();
+        await page.evaluate(() => {
+            for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+        });
+        expect(await stage()).toEqual(atOverlayHidden);
+    });
 
     test('ein Fingertipp 14 px neben einem Gegner-Teil wählt es, 45 px daneben nicht', async ({ page }) => {
         await openArena(page);
@@ -123,6 +150,45 @@ test.describe('Antippen in der Arena-Szene (390x844, Touch)', () => {
         const targeted = page.locator('#opponent-robot-parts .arena-part-row[data-targeted="true"]');
         await expect(targeted).toHaveCount(1);
         await expect(targeted).not.toHaveAttribute('data-slot', spot.slot);
+    });
+
+    test('neben einem Wrack wählt jeder Tipp ein intaktes Teil in Reichweite', async ({ page }) => {
+        await openArena(page, {
+            opponent: { 'L-Arm': 'wpn005', 'R-Arm': 'wpn006', Rumpf: 'arm004', Beine: 'leg005', Energie: 'pwr003' },
+        });
+        await page.evaluate(async () => {
+            const { gameState } = await import('/js/state/gameState.js');
+            gameState.battleState.sim.sides.b.parts['R-Arm'].currentHP = 0;
+        });
+        await page.clock.runFor(500);
+        await expect(page.locator('#opponent-robot-parts .arena-part-row[data-slot="R-Arm"]')).toHaveClass(/is-destroyed/);
+        // Kampf anhalten und Effekte auslaufen lassen: Das Raster braucht für jeden Lauf dieselbe Geometrie.
+        await page.evaluate(async () => {
+            const { gameState } = await import('/js/state/gameState.js');
+            gameState.battleState.active = false;
+        });
+        await page.clock.runFor(2000);
+
+        const result = await page.evaluate(async () => {
+            const { getArenaScene } = await import('/js/ui/renderArena.js');
+            const scene = getArenaScene();
+            const rect = document.getElementById('arena-stage').getBoundingClientRect();
+            const at = (x, y, options) => scene.pickPartAtClientPoint(x, y, options);
+            const intact = (hit) => hit?.side === 'b' && hit.slot !== 'R-Arm';
+            const wreck = [];
+            const visible = [];
+            for (let y = rect.top; y < rect.bottom; y += 2) {
+                for (let x = rect.left + rect.width / 2; x < rect.right; x += 1) {
+                    const hit = at(x, y, { tolerance: 0 });
+                    if (intact(hit)) visible.push({ x, y });
+                    else if (hit?.side === 'b' && x % 2 < 1) wreck.push({ x, y });
+                }
+            }
+            const near = wreck.filter((w) => visible.some((v) => Math.hypot(v.x - w.x, v.y - w.y) <= 20));
+            return { tapped: near.length, missed: near.filter((w) => !intact(at(w.x, w.y))) };
+        });
+        expect(result.tapped).toBeGreaterThan(50);
+        expect(result.missed).toEqual([]);
     });
 
     for (const kind of ['kein Kontext', 'Renderer-Aufbau scheitert']) {
