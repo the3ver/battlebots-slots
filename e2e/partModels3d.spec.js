@@ -199,6 +199,12 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
         test(`${name}: beim nächsten Ansichtswechsel erscheinen wieder 6 3D-Karten`, async ({ page }) => {
             const errors = [];
             page.on('pageerror', (err) => errors.push(err.message));
+            // Firefox gibt Error-Objekte im Konsolentext nicht aus, deshalb die Argumente selbst mitschreiben
+            await page.addInitScript(() => {
+                window.__warnings = [];
+                const origWarn = console.warn.bind(console);
+                console.warn = (...args) => { window.__warnings.push(args.map(String).join(' ')); origWarn(...args); };
+            });
             await failWebGL2(page, 1, kind);
             await page.reload();
 
@@ -216,6 +222,8 @@ test.describe('3D-Modelle in Markt und Werkstatt', () => {
                 openBroken: window.__webgl.broken.filter((gl) => !gl.isContextLost()).length,
             }));
             expect(state).toEqual({ webgl1: 0, openBroken: 0 });
+            // Scheitert der Aufbau mit einer Ausnahme, steht die Ursache in der Konsole
+            if (kind === 'renderer') expect(await page.evaluate(() => window.__warnings.join('\n'))).toMatch(/3D-Vorschau.*precision/);
             expect(errors).toEqual([]);
         });
     }

@@ -1,2 +1,2 @@
 // Einzige Stelle im Spielcode, an der die aktuelle Version steht.
-export const CURRENT_VERSION = '1.4.2';
+export const CURRENT_VERSION = '1.4.3';

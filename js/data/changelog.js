@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.4.3',
+        title: "Leichter antippen in der Arena",
+        date: 'Dezember 2026',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🎯',
+                title: "Gegnerteile treffen",
+                description: "Ein Fingertipp knapp neben einem Teil des Gegners wählt es jetzt als Ziel. Vorher musstest du die schmalen Teile genau treffen."
+            },
+            {
+                icon: '📐',
+                title: "Ruhiger Arena-Start",
+                description: "Die Arena springt am Telefon nach dem Countdown nicht mehr nach oben."
+            }
+        ]
+    },
+    {
         version: '1.4.2',
         title: "Klarer Text bei der Notfall-Hilfe",
         date: 'Dezember 2026',

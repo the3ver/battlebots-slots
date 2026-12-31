@@ -6,7 +6,8 @@
 import { createPartModel, hasPartModel } from '../models/factory.js';
 import { SLOT_ANCHORS } from '../models/conventions.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
-import { resolveArenaSides, getSlotShortLabel } from './arenaViewModel.js';
+import { resolveArenaSides, getSlotShortLabel, resolveValidTargetSlot } from './arenaViewModel.js';
+import { screenCandidates } from './screenPick.js';
 
 const CAMERA_FOV = 34;
 const BOT_X_OFFSET = 1.65;
@@ -341,6 +342,11 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
     };
 }
 
+// Fingertipp-Toleranz: 22 px Radius entsprechen einer Trefferfläche von mindestens 44 px.
+const TOUCH_TOLERANCE_PX = 22;
+// Obergrenze für die Rechenzeit eines Tipps.
+const MAX_PICK_RAYCASTS = 60;
+
 /**
  * 3D WebGL Arena Renderer (single WebGL context for both bots).
  */
@@ -356,10 +362,12 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         preserveDrawingBuffer: false,
     };
 
+    let latestSim = sim;
     let gl = null;
     let renderer = null;
     try {
-        gl = canvas.getContext('webgl2', ctxAttrs) || canvas.getContext('webgl', ctxAttrs);
+        // Nur WebGL 2: Das eingebundene Three.js kann kein WebGL 1.
+        gl = canvas.getContext('webgl2', ctxAttrs);
         if (!gl) return null;
         renderer = new THREE.WebGLRenderer({
             canvas,
@@ -369,7 +377,9 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false,
         });
-    } catch {
+    } catch (err) {
+        console.warn('3D-Arena konnte nicht starten:', err);
+        gl?.getExtension?.('WEBGL_lose_context')?.loseContext();
         return null;
     }
 
@@ -1028,6 +1038,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
 
     function syncFromSim(currentSim) {
         if (disposed || !currentSim?.sides) return;
+        latestSim = currentSim;
         const reduced = isReducedMotionFn();
         let changed = false;
         for (const side of [ownSide, enemySide]) {
@@ -1152,23 +1163,47 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
-    function pickPartAtClientPoint(clientX, clientY) {
-        if (disposed) return null;
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return null;
+    /**
+     * Vorderstes Teil unter dem Punkt, geprüft nur gegen die Flächen der übergebenen Slots.
+     * Die Wireframe-Linien darunter bleiben außen vor, sie kosten ein Vielfaches der Flächen.
+     */
+    function partAtClientPoint(clientX, clientY, rect, slotEntries) {
         pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNdc, camera);
 
-        const targets = [bots[ownSide].chassis, bots[enemySide].chassis];
-        const hits = raycaster.intersectObjects(targets, true);
-        for (const hit of hits) {
-            const { side, slot } = hit.object.userData || {};
-            if (side && slot) {
-                return { side, slot };
-            }
+        const [hit] = raycaster.intersectObjects(meshesOf(slotEntries), false);
+        return hit ? { side: hit.object.userData.side, slot: hit.object.userData.slot } : null;
+    }
+
+    function meshesOf(slotEntries) {
+        return slotEntries.flatMap((entry) => entry?.meshEntries.map(({ mesh }) => mesh) ?? []);
+    }
+
+    /**
+     * Teil unter dem Punkt. Liegt dort kein wählbares Gegner-Teil, zählt das nächstgelegene
+     * im Umkreis von `tolerance` px: Die sichtbaren Teile sind für eine Fingerkuppe zu schmal.
+     * Wracks und der eigene Bot verdecken dabei nichts.
+     */
+    function pickPartAtClientPoint(clientX, clientY, { tolerance = TOUCH_TOLERANCE_PX } = {}) {
+        if (disposed) return null;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+
+        const selectable = (slot) => resolveValidTargetSlot(latestSim, enemySide, slot) !== null;
+
+        const all = [ownSide, enemySide].flatMap((side) => Object.values(bots[side].slots));
+        const direct = partAtClientPoint(clientX, clientY, rect, all);
+        if (tolerance <= 0 || (direct?.side === enemySide && selectable(direct.slot))) return direct;
+
+        const targets = ROBOT_SLOTS.filter(selectable).map((slot) => bots[enemySide].slots[slot]);
+        const candidates = screenCandidates(THREE, meshesOf(targets), camera, rect, { x: clientX, y: clientY }, tolerance);
+        // Der erste Kandidat trifft fast immer; die Grenze deckelt nur Fehlschüsse an Kanten.
+        for (const candidate of candidates.slice(0, MAX_PICK_RAYCASTS - 1)) {
+            const near = partAtClientPoint(candidate.x, candidate.y, rect, targets);
+            if (near) return near;
         }
-        return null;
+        return direct;
     }
 
     function onMotionChange() {
@@ -1453,8 +1488,8 @@ export function mountArenaScene(container, sim, options = {}) {
                 activeRenderer.setSelectedTarget(currentTargetSlot);
             }
         },
-        pickPartAtClientPoint(clientX, clientY) {
-            return activeRenderer ? activeRenderer.pickPartAtClientPoint(clientX, clientY) : null;
+        pickPartAtClientPoint(clientX, clientY, options) {
+            return activeRenderer ? activeRenderer.pickPartAtClientPoint(clientX, clientY, options) : null;
         },
         destroy() {
             if (destroyed) return;
