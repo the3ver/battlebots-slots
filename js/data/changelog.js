@@ -3,7 +3,7 @@
  */
 export const CHANGELOG_HISTORY = [
     {
-        version: '1.4.1',
+        version: '1.4.3',
         title: "Leichter antippen in der Arena",
         date: 'Dezember 2026',
         badge: 'NEU',
@@ -17,6 +17,19 @@ export const CHANGELOG_HISTORY = [
                 icon: '📐',
                 title: "Ruhiger Arena-Start",
                 description: "Die Arena springt am Telefon nach dem Countdown nicht mehr nach oben."
+            }
+        ]
+    },
+    {
+        version: '1.4.2',
+        title: "Klarer Text bei der Notfall-Hilfe",
+        date: 'Dezember 2026',
+        badge: 'FIX',
+        highlights: [
+            {
+                icon: '🛠️',
+                title: "Notfall-Hilfe nennt den richtigen Grund",
+                description: "Ist nur das aktuelle Marktangebot zu teuer, sagt der Hinweis das jetzt so, statt zu behaupten, dein Geld reiche für gar keine Waffe."
             }
         ]
     },

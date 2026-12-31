@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { createInitialPlayer } from '../js/state/gameState.js';
 import { generateMarketItems } from '../js/services/market.js';
@@ -10,11 +10,13 @@ import {
     isRobotBattleReady,
 } from '../js/services/progression.js';
 
+// Ohne vi.spyOn: der Spy protokolliert jeden Aufruf, das kostet bei 6000 Angeboten den Großteil der Zeit
+const realRandom = Math.random;
 function seed(start) {
     let r = start;
-    vi.spyOn(Math, 'random').mockImplementation(() => (r = (r * 16807) % 2147483647) / 2147483647);
+    Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { Math.random = realRandom; });
 
 const offerFor = (credits) => generateMarketItems(ALL_PARTS, 6, RARITY_CONFIG, credits);
 const cheapestWeapon = Math.min(...ALL_PARTS.filter((p) => p.type === 'Waffe').map((p) => p.cost));
