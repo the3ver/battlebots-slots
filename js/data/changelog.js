@@ -3,6 +3,34 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.4.0',
+        title: "Arenen-Leiter & fünf Bosse",
+        date: 'Dezember 2026',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🏟️',
+                title: "Fünf Arenen mit klarem Ziel",
+                description: "Kämpfe dich von der Schrottplatz-Grube bis ins Apex-Kolosseum hoch. Vor jedem Gefecht siehst du die Arenen-Leiter, deinen Fortschritt, empfohlene gegen eigene Bot-Stärke und deinen nächsten Boss."
+            },
+            {
+                icon: '💀',
+                title: "Fünf einzigartige Bosse & Belohnungen",
+                description: "Nach 3 Siegen in einer Arena forderst du ihren Boss heraus — jeder mit fester Ausrüstung, eigener Taktik und sichtbarer Schwäche (z. B. schwerer Rumpf, Klingen-Tempo, Reaktor-Abhängigkeit, Vampir-Wiederbelebung). Der erste Sieg schaltet die nächste Arena frei und schenkt Bonus-Credits plus ein Bauteil."
+            },
+            {
+                icon: '🛒',
+                title: "Frische Ware im Schwarzmarkt",
+                description: "Nach jedem Kampf bietet der Schwarzmarkt neue Teile an, auch nach Niederlage oder Notausstieg."
+            },
+            {
+                icon: '🛠️',
+                title: "Keine Sackgasse & Abschlussbild",
+                description: "Niederlagen nehmen keinen Fortschritt. Der Schwarzmarkt führt immer eine Waffe, die du bezahlen kannst, solange dein Geld für die billigste reicht. Kommst du trotzdem an keine Waffe, leiht dir die kostenlose Notfall-Hilfe eine unverkäufliche. Nach dem fünften Boss wartet ein Abschlussbild — danach kannst du frei weiterspielen."
+            }
+        ]
+    },
+    {
         version: '1.3.10',
         title: "3D-Vorschau erholt sich",
         date: 'Dezember 2026',
@@ -171,7 +199,7 @@ export const CHANGELOG_HISTORY = [
         version: '1.3.0',
         title: "Interaktiver 'Was gibt's Neues' Screen & Archiv",
         date: 'Februar 2026',
-        badge: 'NEU',
+        badge: 'UPDATE',
         highlights: [
             {
                 icon: '📋',

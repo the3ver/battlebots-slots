@@ -25,7 +25,7 @@ export function calculateRepairCost(item, tools = []) {
 }
 
 export function calculateSellPrice(item, tools = []) {
-    if (!item) return 0;
+    if (!item || item.loaner) return 0;
     const repairCost = calculateRepairCost(item, tools);
     return Math.max(0, Math.ceil(item.cost * 0.75 - repairCost));
 }

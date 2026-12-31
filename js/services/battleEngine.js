@@ -11,7 +11,28 @@ export function getRobotPower(robot) {
     return Object.values(robot).reduce((sum, item) => sum + (item ? (item.cost || 0) : 0), 0);
 }
 
-export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.random) {
+export function isWinResult(result) {
+    return result === 'win' || result === 'win_tko' || result === 'win_torso';
+}
+
+export function resolveOpponentPowerBounds(playerPower, powerRange = null) {
+    let minPower = playerPower > 0 ? Math.floor(playerPower * 0.85) : 0;
+    let maxPower = playerPower > 0 ? Math.ceil(playerPower * 1.15) : 100;
+
+    if (powerRange && typeof powerRange.min === 'number' && typeof powerRange.max === 'number') {
+        const rangeMin = Math.max(0, Math.floor(powerRange.min));
+        const rangeMax = Math.max(rangeMin, Math.ceil(powerRange.max));
+        minPower = Math.max(rangeMin, Math.min(rangeMax, minPower));
+        maxPower = Math.min(rangeMax, Math.max(rangeMin, maxPower));
+        if (minPower > maxPower) {
+            minPower = maxPower;
+        }
+    }
+
+    return { minPower, maxPower };
+}
+
+export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.random, options = {}) {
     const playerPower = getRobotPower(playerRobot);
     const opponent = {
         'L-Arm': null,
@@ -27,11 +48,13 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     const playerHasLegs = !!playerRobot?.['Beine'];
     const playerHasEnergy = !!playerRobot?.['Energie'];
 
-    // 2. Ziel-Budget: 85% bis 115% des Spielerwerts (in gleicher Liga/Klasse)
-    const minPower = playerPower > 0 ? Math.floor(playerPower * 0.85) : 0;
-    const maxPower = playerPower > 0 ? Math.ceil(playerPower * 1.15) : 100;
+    // 2. Ziel-Budget: 85% bis 115% des Spielerwerts, optional begrenzt durch Arena-Spanne
+    const { minPower, maxPower } = resolveOpponentPowerBounds(playerPower, options?.powerRange || null);
     const powerMultiplier = 0.85 + rng() * 0.3; // 0.85 - 1.15
-    const targetPower = Math.max(20, Math.round(playerPower * powerMultiplier));
+    const rawTarget = Math.max(20, Math.round(playerPower * powerMultiplier));
+    const targetPower = options?.powerRange
+        ? Math.max(minPower, Math.min(maxPower, rawTarget))
+        : rawTarget;
     let remainingBudget = targetPower;
     let currentPower = 0;
 
@@ -101,8 +124,8 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
         }
     }
 
-    // 5. Nachjustierung (Issue #13): stelle sicher, dass das Gegner-Budget in [85%, 115%] liegt
-    if (playerPower > 0 && (currentPower < minPower || currentPower > maxPower)) {
+    // 5. Nachjustierung (Issue #13): stelle sicher, dass das Gegner-Budget in [minPower, maxPower] liegt
+    if ((playerPower > 0 || options?.powerRange) && (currentPower < minPower || currentPower > maxPower)) {
         const adjustTowardsBounds = (allowHigherRarity) => {
             for (let iter = 0; iter < 12; iter++) {
                 if (currentPower >= minPower && currentPower <= maxPower) break;
@@ -155,19 +178,22 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     return opponent;
 }
 
-export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP) {
+export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, options = {}) {
     let baseReward = 0;
     let bonusReward = 0;
 
     const opponentPower = getRobotPower(opponent);
+    const rewardMultiplier = typeof options?.rewardMultiplier === 'number' && options.rewardMultiplier > 0
+        ? options.rewardMultiplier
+        : 1;
 
-    if (result === 'win' || result === 'win_tko' || result === 'win_torso') {
-        baseReward = 50 + Math.round(opponentPower * 0.2);
+    if (isWinResult(result)) {
+        baseReward = Math.round((50 + Math.round(opponentPower * 0.2)) * rewardMultiplier);
         const hpLost = Math.max(0, playerStartHP - playerCurrentHP);
         const hpLostPercentage = playerStartHP > 0 ? (hpLost / playerStartHP) : 0;
         bonusReward = Math.max(0, Math.round(baseReward * (1 - hpLostPercentage)));
     } else if (result === 'draw') {
-        baseReward = 25;
+        baseReward = Math.round(25 * rewardMultiplier);
         bonusReward = 0;
     } else { // 'loss', 'loss_tko', 'loss_torso', 'surrender'
         baseReward = 10;
