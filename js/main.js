@@ -4,6 +4,7 @@
  */
 
 import { ALL_PARTS } from './data/parts.js';
+import { RARITY_CONFIG } from './config/rarity.js';
 import { getArenaById } from './data/arenas.js';
 import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
@@ -51,6 +52,7 @@ import {
     unmountArena,
 } from './ui/renderArena.js';
 import { renderArenaLadder, renderBattleResultProgress } from './ui/renderArenaLadder.js';
+import { emergencyBannerHtml } from './ui/emergencyBanner.js';
 import { resolveValidTargetSlot } from './ui/arenaViewModel.js';
 
 
@@ -195,23 +197,10 @@ export function navigateTo(viewName) {
 function renderWorkshopEmergencyBanner() {
     if (!workshopEmergencyBanner) return;
     const deadEnd = checkDeadEndStatus(gameState.player, gameState.marketItems, ALL_PARTS);
-    if (!deadEnd.isDeadEnd) {
-        workshopEmergencyBanner.innerHTML = '';
-        return;
-    }
-    workshopEmergencyBanner.innerHTML = `
-        <div id="workshop-deadend-card" class="card p-3 border-amber-400/60 bg-amber-950/35 mb-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="text-left min-w-0">
-                    <div class="text-xs font-black text-amber-300">🛠️ Keine Sackgasse — Kostenlose Notfall-Hilfe</div>
-                    <p class="text-[11px] text-gray-200 mt-0.5">Kein Geld und kein kampfbereites Teil? Hol dir eine kostenlose, unverkäufliche Leih-Ausrüstung.</p>
-                </div>
-                <button id="workshop-emergency-recovery-btn" type="button" class="btn btn-primary text-xs min-h-[44px] px-4 shrink-0">
-                    🔧 Notfall-Hilfe (0 C)
-                </button>
-            </div>
-        </div>
-    `;
+    workshopEmergencyBanner.innerHTML = emergencyBannerHtml(deadEnd, {
+        bannerId: 'workshop-deadend-card',
+        buttonId: 'workshop-emergency-recovery-btn',
+    });
     const btn = workshopEmergencyBanner.querySelector('#workshop-emergency-recovery-btn');
     if (btn) {
         btn.addEventListener('click', handleEmergencyRecovery);
@@ -290,8 +279,12 @@ function commitPlayerChange(mutateFn, { render = true } = {}) {
 }
 
 // --- MARKT LOGIK ---
+function createMarketOffer() {
+    return generateMarketItems(ALL_PARTS, 6, RARITY_CONFIG, gameState.player.credits);
+}
+
 export function refreshMarket() {
-    gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
+    gameState.marketItems = createMarketOffer();
     renderAll();
 }
 
@@ -706,7 +699,7 @@ export function endBattle(result) {
     }, { render: false });
 
     // Markt-Angebot nach jedem Gefecht erneuern
-    gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
+    gameState.marketItems = createMarketOffer();
 
     if (battleResultTitle) {
         if (isWinResult(result)) {
@@ -810,6 +803,7 @@ export function loadGame() {
     if (loadedPlayer && isValidPlayerSave(loadedPlayer)) {
         normalizeProgression(loadedPlayer);
         gameState.player = loadedPlayer;
+        gameState.marketItems = createMarketOffer();
         showToast("Spielstand geladen!");
         navigateTo('workshop');
         renderAll();
@@ -823,7 +817,7 @@ export function startNewGame() {
         leaveOnlineSession();
     }
     gameState.reset();
-    gameState.marketItems = generateMarketItems(ALL_PARTS, 6);
+    gameState.marketItems = createMarketOffer();
     navigateTo('market');
 }
 
@@ -846,6 +840,7 @@ export async function restoreOrStartGame() {
         autoSaver.resume();
         normalizeProgression(outcome.player);
         gameState.player = outcome.player;
+        gameState.marketItems = createMarketOffer();
         showToast("Spielstand geladen!");
         navigateTo('workshop');
         return;

@@ -14,6 +14,7 @@ import {
     isRobotBattleReady,
     checkDeadEndStatus,
 } from '../services/progression.js';
+import { emergencyBannerHtml } from './emergencyBanner.js';
 
 function escapeHtml(text) {
     return String(text ?? '')
@@ -149,19 +150,10 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
         ? '<p class="text-[11px] text-amber-300/90 mt-1">Frühere Arena: spielbar, aber höhere Arenen zahlen mehr Credits.</p>'
         : '';
 
-    const emergencyBannerHtml = deadEnd.isDeadEnd ? `
-        <div id="ladder-emergency-banner" class="card p-3 border-amber-400/60 bg-amber-950/35 mb-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="text-left min-w-0">
-                    <div class="text-xs font-black text-amber-300">🛠️ Keine Sackgasse — Kostenlose Notfall-Hilfe</div>
-                    <p class="text-[11px] text-gray-200 mt-0.5">Dein Bot ist nicht kampfbereit und deine Credits reichen nicht. Hol dir eine kostenlose Leih-Ausrüstung (nicht verkäuflich). Deine kaputten Teile wandern ins Inventar.</p>
-                </div>
-                <button id="emergency-recovery-btn" type="button" class="btn btn-primary text-xs min-h-[44px] px-4 shrink-0" data-action="emergency-recovery">
-                    🔧 Notfall-Hilfe (0 C)
-                </button>
-            </div>
-        </div>
-    ` : '';
+    const emergencyHtml = emergencyBannerHtml(deadEnd, {
+        bannerId: 'ladder-emergency-banner',
+        buttonId: 'emergency-recovery-btn',
+    });
 
     const championBadgeHtml = prog.completedLadder ? `
         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-400/50">
@@ -182,7 +174,7 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
             <div>${championBadgeHtml}</div>
         </div>
 
-        ${emergencyBannerHtml}
+        ${emergencyHtml}
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
             <!-- Linke Spalte: 5 Arenen -->
@@ -248,7 +240,7 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
                     </div>
                     ${!battleReady && !deadEnd.isDeadEnd ? `
                         <p class="text-[11px] text-amber-300 mt-2">
-                            Hinweis: Rüste zuerst eine intakte Waffe (und ggf. intakten Rumpf) in der Werkstatt aus.
+                            Hinweis: Zum Kämpfen brauchst du eine intakte Waffe. Repariere oder kaufe eine; reichen die Credits nicht, verkaufe vorher Teile in der Werkstatt. Einen kaputten Rumpf kannst du reparieren oder ablegen.
                         </p>
                     ` : ''}
                 </div>

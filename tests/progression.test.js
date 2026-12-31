@@ -221,10 +221,12 @@ describe('Keine Sackgasse (Dead-End Erkennung & Notfall-Hilfe)', () => {
         expect(rec.success).toBe(true);
         expect(isRobotBattleReady(player.robot)).toBe(true);
         expect(player.robot['L-Arm'].currentHP).toBe(player.robot['L-Arm'].stats.hp);
-        expect(player.robot['Rumpf'].currentHP).toBe(player.robot['Rumpf'].stats.hp);
+        // The broken Rumpf stays broken and moves to the inventory
+        expect(player.robot['Rumpf']).toBeNull();
+        expect(player.inventory.find((p) => p.id === 'arm001').currentHP).toBe(0);
     });
 
-    it('grants emergency weapon + torso when player has 0 credits and no parts at all', () => {
+    it('grants only an emergency weapon when player has 0 credits and no parts at all', () => {
         const player = createInitialPlayer();
         player.credits = 0;
 
@@ -236,7 +238,7 @@ describe('Keine Sackgasse (Dead-End Erkennung & Notfall-Hilfe)', () => {
         expect(rec.success).toBe(true);
         expect(isRobotBattleReady(player.robot)).toBe(true);
         expect(player.robot['L-Arm']).not.toBeNull();
-        expect(player.robot['Rumpf']).not.toBeNull();
+        expect(player.robot['Rumpf']).toBeNull();
     });
 
     it('detects dead end when player has 25 C but market offers no affordable weapon', () => {

@@ -358,3 +358,42 @@ test('Kaputter Bot wird nicht als überlegen angezeigt', async ({ page }) => {
     await expect(page.locator('#arena-ladder-panel')).toContainText('Nicht kampfbereit');
     await expect(page.locator('#arena-ladder-panel')).not.toContainText('Stark überlegen');
 });
+
+test.describe('Notfall-Banner und Markt nach dem Laden', () => {
+    // Fester Zufallsgenerator ab Seitenstart, damit das Angebot reproduzierbar ist
+    const seedRandom = (page, seed) => page.addInitScript((start) => {
+        let r = start;
+        Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
+    }, seed);
+    const bannerText = async (page) => {
+        await page.click('#nav-arena');
+        await expect(page.locator('#arena-ladder-panel')).toBeVisible();
+        const banner = page.locator('#ladder-emergency-banner');
+        return (await banner.count()) ? banner.innerText() : '';
+    };
+
+    // Wenig Geld, aber ein verkäufliches Teil: je nach Angebot Sackgasse oder nicht
+    for (const seed of [3, 4]) {
+        test(`Banner vor und nach dem Marktbesuch gleich (Seed ${seed})`, async ({ page }) => {
+            await seedRandom(page, seed);
+            await seedAndReload(page, makeSave({
+                credits: 10,
+                robot: { 'L-Arm': makePart('wpn016', { currentHP: 0 }) },
+                inventory: [makePart('arm002')],
+            }));
+            const before = await bannerText(page);
+            await page.click('#nav-market');
+            await expect(page.locator('#market-items h4')).toHaveCount(6);
+
+            expect(await bannerText(page)).toBe(before);
+        });
+    }
+
+    test('100 C und leerer Bot nach dem Laden: bezahlbare Waffe im Angebot, keine Hilfe', async ({ page }) => {
+        await seedRandom(page, 3);
+        await seedAndReload(page, makeSave({ credits: 100 }));
+        expect(await bannerText(page)).toBe('');
+        await page.click('#nav-workshop');
+        await expect(page.locator('#workshop-deadend-card')).toHaveCount(0);
+    });
+});

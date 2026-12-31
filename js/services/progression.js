@@ -6,10 +6,10 @@ import { ALL_PARTS } from '../data/parts.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById } from '../data/arenas.js';
 import { isWinResult } from './battleEngine.js';
 import { calculateRepairCost, calculateSellPrice } from './workshop.js';
+import { getCheapestWeaponCost } from './market.js';
 import { uuid } from '../utils/helpers.js';
 
 export const EMERGENCY_WEAPON_ID = 'wpn001';
-export const EMERGENCY_TORSO_ID = 'arm001';
 
 export function createInitialProgression() {
     return {
@@ -254,14 +254,19 @@ export function checkDeadEndStatus(player, marketItems = null, allParts = ALL_PA
         return { isDeadEnd: false, reason: null };
     }
     const ownsWeapon = [...Object.values(player.robot || {}), ...(player.inventory || [])].some(isWeapon);
-    return { isDeadEnd: true, reason: ownsWeapon ? 'broken_weapons' : 'no_weapon' };
+    return {
+        isDeadEnd: true,
+        reason: ownsWeapon ? 'broken_weapons' : 'no_weapon',
+        // Enough credits for a weapon, only the current offer has none the player can pay
+        marketLacksWeapon: (player.credits || 0) >= getCheapestWeaponCost(allParts),
+    };
 }
 
 /**
- * Free emergency loaner so a player can NEVER get stuck: supplies and equips an intact
- * weapon and, if the torso is broken or missing, an intact torso. Own broken parts move
- * to the inventory unrepaired. Loaner parts have no sell value (see calculateSellPrice),
- * so the help cannot be turned into credits or free repairs of expensive parts.
+ * Free emergency loaner weapon so a player can NEVER get stuck. A broken Rumpf moves to
+ * the inventory (an intact own one replaces it, a bot without Rumpf may fight). Own broken
+ * parts stay unrepaired and the loaner has no sell value (see calculateSellPrice), so the
+ * help cannot be turned into credits or free repairs.
  */
 export function applyEmergencyRecovery(player, marketItems = null, allParts = ALL_PARTS) {
     const status = checkDeadEndStatus(player, marketItems, allParts);
@@ -276,42 +281,34 @@ export function applyEmergencyRecovery(player, marketItems = null, allParts = AL
         player.inventory = [];
     }
 
-    const actions = [];
-    // Intact own part first, then an earlier loaner (restored), else a new loaner
-    const takeReplacement = (matches, loanerId, label) => {
-        let index = player.inventory.findIndex((p) => p && matches(p) && isIntact(p));
-        if (index === -1) index = player.inventory.findIndex((p) => p && matches(p) && p.loaner);
-        if (index !== -1) {
-            const [part] = player.inventory.splice(index, 1);
-            if (part.loaner) part.currentHP = part.stats.hp;
-            return part;
-        }
-        const part = createPartInstance(loanerId, allParts);
-        if (part) {
-            part.loaner = true;
-            actions.push(`${label} "${part.name}" erhalten`);
-        }
-        return part;
+    let message = 'Leihwaffe einsatzbereit!';
+    const takeFromInventory = (matches) => {
+        const index = player.inventory.findIndex((p) => p && matches(p));
+        return index === -1 ? null : player.inventory.splice(index, 1)[0];
     };
-
     const equip = (slot, part) => {
-        if (!part) return;
         if (player.robot[slot]) player.inventory.push(player.robot[slot]);
         player.robot[slot] = part;
     };
 
     const arms = ['L-Arm', 'R-Arm'];
     if (!arms.some((slot) => isWeapon(player.robot[slot]) && isIntact(player.robot[slot]))) {
-        equip('L-Arm', takeReplacement(isWeapon, EMERGENCY_WEAPON_ID, 'Leihwaffe'));
+        // An intact own weapon first, then an earlier loaner (restored), else a new loaner
+        let weapon = takeFromInventory((p) => isWeapon(p) && isIntact(p))
+            || takeFromInventory((p) => isWeapon(p) && p.loaner);
+        if (!weapon) {
+            weapon = createPartInstance(EMERGENCY_WEAPON_ID, allParts);
+            weapon.loaner = true;
+            message = `Leihwaffe "${weapon.name}" erhalten`;
+        }
+        if (weapon.loaner) weapon.currentHP = weapon.stats.hp;
+        equip('L-Arm', weapon);
     }
 
-    if (!isIntact(player.robot['Rumpf'])) {
-        equip('Rumpf', takeReplacement((p) => p.slot === 'Rumpf', EMERGENCY_TORSO_ID, 'Leihrumpf'));
+    if (player.robot['Rumpf'] && !isIntact(player.robot['Rumpf'])) {
+        equip('Rumpf', takeFromInventory((p) => p.slot === 'Rumpf' && isIntact(p)));
+        message += ' · Kaputten Rumpf abgelegt';
     }
 
-    return {
-        success: true,
-        reason: status.reason,
-        message: actions.join(' · ') || 'Leih-Bot einsatzbereit!',
-    };
+    return { success: true, reason: status.reason, message };
 }

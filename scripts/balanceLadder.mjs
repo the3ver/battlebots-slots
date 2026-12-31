@@ -5,6 +5,7 @@
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { RARITY_CONFIG } from '../js/config/rarity.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById } from '../js/data/arenas.js';
 import { createBattle, step, mapSimResultForSide } from '../js/services/battleSim.js';
 import { generateOpponent, calculateBattleRewards, getRobotPower, isWinResult } from '../js/services/battleEngine.js';
@@ -332,6 +333,9 @@ function buyBare(player, market) {
 }
 
 function simulatePlayerShopAndEquip(player, arena, rng, lossStreak) {
+    // The game creates the offer right after the fight, before anything is sold or repaired
+    const creditsAfterFight = player.credits;
+
     equipBestFromInventory(player, arena);
     sellSpares(player);
     repairEquipped(player);
@@ -342,7 +346,7 @@ function simulatePlayerShopAndEquip(player, arena, rng, lossStreak) {
     Math.random = rng;
     let market;
     try {
-        market = generateMarketItems(ALL_PARTS, 6);
+        market = generateMarketItems(ALL_PARTS, 6, RARITY_CONFIG, creditsAfterFight);
     } finally {
         Math.random = origRandom;
     }

@@ -26,7 +26,7 @@ export const CHANGELOG_HISTORY = [
             {
                 icon: '🛠️',
                 title: "Keine Sackgasse & Abschlussbild",
-                description: "Niederlagen nehmen keinen Fortschritt. Hast du einmal keine Credits und nur kaputte Teile, leiht dir die kostenlose Notfall-Hilfe sofort eine unverkäufliche Grundausrüstung. Nach dem fünften Boss wartet ein Abschlussbild — danach kannst du frei weiterspielen."
+                description: "Niederlagen nehmen keinen Fortschritt. Der Schwarzmarkt führt immer eine Waffe, die du bezahlen kannst, solange dein Geld für die billigste reicht. Kommst du trotzdem an keine Waffe, leiht dir die kostenlose Notfall-Hilfe eine unverkäufliche. Nach dem fünften Boss wartet ein Abschlussbild — danach kannst du frei weiterspielen."
             }
         ]
     },

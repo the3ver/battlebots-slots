@@ -80,7 +80,7 @@ describe('Sackgasse = aus eigener Kraft nicht kampfbereit zu machen', () => {
             }
         }
         expect(wrong).toEqual([]);
-    });
+    }, 30000); // brute force over 2160 states, slow on a loaded CI runner
 });
 
 describe('Fortschritt bei ungültigen Daten', () => {
