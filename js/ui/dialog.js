@@ -143,7 +143,8 @@ export function openModalDialog(backdropEl, options = {}) {
 
     const existingIdx = activeModals.findIndex((entry) => entry.backdrop === backdropEl);
     if (existingIdx !== -1) {
-        activeModals.splice(existingIdx, 1);
+        const [existing] = activeModals.splice(existingIdx, 1);
+        backdropEl.removeEventListener('click', existing.onBackdropClick);
     }
 
     const panel = options.panel || backdropEl.querySelector('[role="dialog"], .card') || backdropEl;
@@ -208,13 +209,12 @@ export function closeModalDialog(backdropEl) {
     }
 }
 
-function buildDynamicDialog({
+function buildConfirmDialog({
     title,
     message,
     confirmText,
     cancelText,
     tone = 'info',
-    showCancel = false,
     defaultFocus = 'confirm',
 }) {
     const toneStyle = TONE_STYLES[tone] || TONE_STYLES.info;
@@ -224,7 +224,7 @@ function buildDynamicDialog({
 
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop app-dialog-backdrop';
-    backdrop.dataset.appDialog = showCancel ? 'confirm' : 'alert';
+    backdrop.dataset.appDialog = 'confirm';
 
     const panel = document.createElement('div');
     panel.className = `card app-dialog-panel ${toneStyle.panelClass} p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center`;
@@ -254,66 +254,21 @@ function buildDynamicDialog({
     confirmBtn.textContent = String(confirmText ?? 'OK');
     actions.appendChild(confirmBtn);
 
-    let cancelBtn = null;
-    if (showCancel) {
-        cancelBtn = document.createElement('button');
-        cancelBtn.type = 'button';
-        cancelBtn.className = 'btn btn-secondary dialog-btn px-5 text-xs font-bold';
-        cancelBtn.dataset.dialogAction = 'cancel';
-        cancelBtn.textContent = String(cancelText ?? 'Abbrechen');
-        actions.appendChild(cancelBtn);
-    }
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-secondary dialog-btn px-5 text-xs font-bold';
+    cancelBtn.dataset.dialogAction = 'cancel';
+    cancelBtn.textContent = String(cancelText ?? 'Abbrechen');
+    actions.appendChild(cancelBtn);
 
     panel.appendChild(heading);
     panel.appendChild(body);
     panel.appendChild(actions);
     backdrop.appendChild(panel);
 
-    const initialFocus = (showCancel && defaultFocus === 'cancel' && cancelBtn) ? cancelBtn : confirmBtn;
+    const initialFocus = defaultFocus === 'cancel' ? cancelBtn : confirmBtn;
 
     return { backdrop, panel, confirmBtn, cancelBtn, initialFocus, titleId, descId };
-}
-
-export function showAlert({
-    title = 'Hinweis',
-    message = '',
-    confirmText = 'OK',
-    tone = 'info',
-} = {}) {
-    if (typeof document === 'undefined' || !document.body) {
-        return Promise.resolve();
-    }
-
-    return new Promise((resolve) => {
-        const { backdrop, panel, confirmBtn, initialFocus, titleId, descId } = buildDynamicDialog({
-            title,
-            message,
-            confirmText,
-            tone,
-            showCancel: false,
-        });
-
-        let settled = false;
-        const finish = () => {
-            if (settled) return;
-            settled = true;
-            closeModalDialog(backdrop);
-            backdrop.remove();
-            resolve();
-        };
-
-        confirmBtn.addEventListener('click', finish);
-        document.body.appendChild(backdrop);
-
-        openModalDialog(backdrop, {
-            panel,
-            initialFocus,
-            labelledBy: titleId,
-            describedBy: descId,
-            onConfirm: finish,
-            onCancel: finish,
-        });
-    });
 }
 
 export function showConfirm({
@@ -329,13 +284,12 @@ export function showConfirm({
     }
 
     return new Promise((resolve) => {
-        const { backdrop, panel, confirmBtn, cancelBtn, initialFocus, titleId, descId } = buildDynamicDialog({
+        const { backdrop, panel, confirmBtn, cancelBtn, initialFocus, titleId, descId } = buildConfirmDialog({
             title,
             message,
             confirmText,
             cancelText,
             tone,
-            showCancel: true,
             defaultFocus,
         });
 

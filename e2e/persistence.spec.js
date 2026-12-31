@@ -333,3 +333,187 @@ for (const viewport of VIEWPORTS) {
         });
     });
 }
+
+test.describe('Review-Checks: Online-Reset, Arena-Toast & blockierter localStorage', () => {
+    test('Neues Spiel aus Online-Ansicht beendet eine offene Online-Sitzung', async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await page.addInitScript(() => {
+            window.__BBS_ONLINE_TRANSPORT__ = {
+                async connect(_roomCode, callbacks) {
+                    callbacks.onInfo?.('Stub-Transport');
+                    return {
+                        send() {},
+                        leave() {},
+                    };
+                },
+            };
+        });
+
+        await page.goto('/?online=1');
+        await page.evaluate((version) => {
+            localStorage.clear();
+            localStorage.setItem('roboArena_lastSeenVersion', version);
+        }, CURRENT_VERSION);
+        await page.reload();
+
+        await page.click('#nav-online');
+        await expect(page.locator('#online-view')).toHaveClass(/active-view/);
+        await page.click('#online-create-btn');
+
+        const hasSessionBefore = await page.evaluate(async () => {
+            const mod = await import('/js/ui/renderOnline.js');
+            return mod.getOnlineSession() !== null;
+        });
+        expect(hasSessionBefore).toBe(true);
+
+        await page.click('#new-game-btn');
+        await expect(page.locator('[data-app-dialog="confirm"]')).toBeVisible();
+        await page.click('[data-dialog-action="confirm"]');
+
+        await expect(page.locator('#market-view')).toHaveClass(/active-view/);
+        const sessionAfter = await page.evaluate(async () => {
+            const mod = await import('/js/ui/renderOnline.js');
+            return mod.getOnlineSession();
+        });
+        expect(sessionAfter).toBeNull();
+    });
+
+    for (const vp of [
+        { name: '360x640', width: 360, height: 640 },
+        { name: '390x844', width: 390, height: 844 },
+        { name: '1280x800', width: 1280, height: 800 },
+    ]) {
+        test(`Arena-Einblendung (${vp.name}): pointer-events none, 0 px² Überlappung mit Arena-Knöpfen, #new-game-btn ausgeblendet`, async ({ page }) => {
+            await page.setViewportSize({ width: vp.width, height: vp.height });
+            await page.goto('/');
+
+            const fullRobotSave = {
+                credits: 200,
+                inventory: [],
+                tools: [],
+                robot: {
+                    'L-Arm': {
+                        id: 'wpn001', instanceId: 'a-l', name: 'Rostiger Bohrer', type: 'Waffe', slot: 'Arm',
+                        category: 'Stich', cost: 20, rarity: 'gewöhnlich',
+                        stats: { damage: 8, cooldown: 2000, hp: 120 }, currentHP: 120,
+                    },
+                    'R-Arm': {
+                        id: 'wpn002', instanceId: 'a-r', name: 'Schwere Stahlkugel', type: 'Waffe', slot: 'Arm',
+                        category: 'Schlag', cost: 30, rarity: 'gewöhnlich',
+                        stats: { damage: 15, cooldown: 3000, hp: 150 }, currentHP: 150,
+                    },
+                    'Rumpf': {
+                        id: 'arm001', instanceId: 'a-t', name: 'Schrottplatten', type: 'Panzerung', slot: 'Rumpf',
+                        cost: 25, rarity: 'gewöhnlich', stats: { hp: 300 }, currentHP: 300,
+                    },
+                    'Beine': {
+                        id: 'leg001', instanceId: 'a-b', name: 'Rostige Servos', type: 'Antrieb', slot: 'Beine',
+                        cost: 15, rarity: 'gewöhnlich', stats: { hp: 140, dodge: 0.05, speed: 0.05 }, currentHP: 140,
+                    },
+                    'Energie': {
+                        id: 'pwr001', instanceId: 'a-e', name: 'Kleine Batterie', type: 'Energie', slot: 'Energie',
+                        cost: 10, rarity: 'gewöhnlich', stats: { hp: 100, energyGen: 4, maxEnergy: 30 }, currentHP: 100,
+                    },
+                },
+            };
+
+            await page.evaluate(({ version, save }) => {
+                localStorage.clear();
+                localStorage.setItem('roboArena_lastSeenVersion', version);
+                localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
+            }, { version: CURRENT_VERSION, save: fullRobotSave });
+
+            await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+            await page.reload();
+            await expect(page.locator('#workshop-view')).toHaveClass(/active-view/);
+
+            // Außerhalb der Arena: Toast hat pointer-events: none
+            const pointerOutside = await page.evaluate(async () => {
+                const { showToast } = await import('/js/ui/toast.js');
+                showToast('Test-Einblendung außerhalb der Arena');
+                const toast = document.getElementById('toast');
+                return getComputedStyle(toast).pointerEvents;
+            });
+            expect(pointerOutside).toBe('none');
+
+            // In die Arena wechseln
+            await page.click('#nav-arena');
+            await page.click('[data-dialog-action="confirm"]');
+            await expect(page.locator('#arena-view')).toHaveClass(/active-view/);
+            await page.clock.runFor(4500);
+
+            // #new-game-btn in der Arena ausgeblendet
+            await expect(page.locator('#new-game-btn')).toBeHidden();
+
+            // Toast in der Arena einblenden und Überlappung + pointer-events prüfen
+            const metrics = await page.evaluate(async () => {
+                const { showToast } = await import('/js/ui/toast.js');
+                showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!', { duration: 5000 });
+                const toast = document.getElementById('toast');
+                const tRect = toast.getBoundingClientRect();
+                const pointerEvents = getComputedStyle(toast).pointerEvents;
+
+                const buttons = [
+                    ...document.querySelectorAll('#arena-controls button'),
+                    document.getElementById('arena-surrender-btn'),
+                ].filter(Boolean);
+
+                const overlaps = buttons.map((btn) => {
+                    const bRect = btn.getBoundingClientRect();
+                    const ox = Math.max(0, Math.min(tRect.right, bRect.right) - Math.max(tRect.left, bRect.left));
+                    const oy = Math.max(0, Math.min(tRect.bottom, bRect.bottom) - Math.max(tRect.top, bRect.top));
+                    return {
+                        label: btn.id || btn.textContent.trim(),
+                        area: Math.round(ox * oy),
+                    };
+                });
+
+                return { pointerEvents, overlaps, buttonCount: buttons.length };
+            });
+
+            expect(metrics.buttonCount).toBeGreaterThanOrEqual(4);
+            expect(metrics.pointerEvents).toBe('none');
+            for (const o of metrics.overlaps) {
+                expect(o.area, `Überlappung mit ${o.label}`).toBe(0);
+            }
+        });
+    }
+
+    test('Gesperrter localStorage (werfender Getter): Start ohne pageerror, einmaliger Hinweis, spielbar', async ({ page }) => {
+        const pageErrors = [];
+        page.on('pageerror', (err) => pageErrors.push(err.message));
+
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.addInitScript(() => {
+            Object.defineProperty(window, 'localStorage', {
+                configurable: true,
+                get() {
+                    throw new DOMException('Access to localStorage is denied', 'SecurityError');
+                },
+            });
+        });
+
+        await page.goto('/');
+
+        await expect(page.locator('#market-view')).toHaveClass(/active-view/);
+        const cardCount = await page.locator('#market-items .card').count();
+        expect(cardCount).toBeGreaterThan(0);
+        expect(pageErrors).toEqual([]);
+
+        // Einmaliger Hinweis beim Start
+        const toast = page.locator('#toast');
+        await expect(toast).toBeVisible();
+        await expect(toast).toHaveAttribute('data-toast-tone', 'error');
+        await expect(toast).toContainText('Speichern fehlgeschlagen');
+
+        // Toast manuell ausblenden und Kauf ausführen -> funktioniert ohne zweiten Fehler-Toast und ohne pageerror
+        await page.evaluate(() => document.getElementById('toast')?.classList.add('hidden'));
+        await page.locator('#market-items .card button:not([disabled])').first().click();
+        await expect(page.locator('#confirm-buy-modal')).toBeVisible();
+        await page.click('#confirm-buy-btn');
+
+        const creditsAfterBuy = parseInt(await page.locator('#player-credits').innerText(), 10);
+        expect(creditsAfterBuy).toBeLessThan(100);
+        expect(pageErrors).toEqual([]);
+    });
+});

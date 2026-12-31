@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-    showAlert,
     showConfirm,
     openModalDialog,
     closeModalDialog,
@@ -176,13 +175,13 @@ describe('Custom Dialog Module (js/ui/dialog.js)', () => {
         globalThis.document = originalDocument;
     });
 
-    it('renders showAlert text via textContent (no HTML injection), sets ARIA, and resolves on click', async () => {
+    it('renders showConfirm text via textContent (no HTML injection), sets ARIA, and resolves once on double click', async () => {
         const trigger = fake.doc.createElement('button');
         fake.doc.body.appendChild(trigger);
         trigger.focus();
 
         const xss = '<img src=x onerror=alert(1)>';
-        const promise = showAlert({ title: 'Hinweis', message: xss, confirmText: 'Verstanden' });
+        const promise = showConfirm({ title: 'Hinweis', message: xss, confirmText: 'Verstanden' });
 
         expect(isDialogOpen()).toBe(true);
         const backdrop = fake.doc.body.children[fake.doc.body.children.length - 1];
@@ -202,7 +201,7 @@ describe('Custom Dialog Module (js/ui/dialog.js)', () => {
         // Double click resolves cleanly once
         confirmBtn.click();
         confirmBtn.click();
-        await promise;
+        await expect(promise).resolves.toBe(true);
 
         expect(isDialogOpen()).toBe(false);
         expect(fake.doc.activeElement).toBe(trigger);
@@ -270,6 +269,24 @@ describe('Custom Dialog Module (js/ui/dialog.js)', () => {
         expect(onCancel).toHaveBeenCalledTimes(1);
         expect(isDialogOpen()).toBe(false);
         expect(backdrop.classList.contains('hidden')).toBe(true);
+    });
+
+    it('removes previous backdrop click listener when reopening the same backdrop', () => {
+        const backdrop = fake.doc.createElement('div');
+        backdrop.classList.add('hidden');
+        const panel = fake.doc.createElement('div');
+        panel.classList.add('card');
+        const btn = fake.doc.createElement('button');
+        panel.appendChild(btn);
+        backdrop.appendChild(panel);
+        fake.doc.body.appendChild(backdrop);
+
+        const onCancel = vi.fn();
+        openModalDialog(backdrop, { onCancel, initialFocus: btn });
+        openModalDialog(backdrop, { onCancel, initialFocus: btn });
+
+        backdrop.click();
+        expect(onCancel).toHaveBeenCalledTimes(1);
     });
 
     it('showToast sets textContent, tone, aria-live, and auto-hides', () => {

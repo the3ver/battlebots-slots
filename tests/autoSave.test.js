@@ -51,6 +51,18 @@ describe('AutoSave Coordinator (js/services/autoSave.js)', () => {
         expect(onSaveError).toHaveBeenCalledTimes(2);
     });
 
+    it('catches throwing save() (e.g. blocked localStorage getter) and notifies once', () => {
+        const save = vi.fn(() => {
+            throw new DOMException('Blocked', 'SecurityError');
+        });
+        const onSaveError = vi.fn();
+        const autoSaver = createAutoSaver({ save, onSaveError });
+
+        expect(autoSaver.persist({ credits: 100 })).toEqual({ saved: false, notified: true });
+        expect(autoSaver.persist({ credits: 80 })).toEqual({ saved: false, notified: false });
+        expect(onSaveError).toHaveBeenCalledTimes(1);
+    });
+
     it('suspends saving while paused (corrupted-kept) and resumes saving after resume()', () => {
         const save = vi.fn(() => true);
         const onSaveError = vi.fn();
@@ -145,5 +157,110 @@ describe('Startup Save Resolution (resolveStartupSave)', () => {
         expect(confirmResetCorrupted).toHaveBeenCalledTimes(1);
         expect(clear).toHaveBeenCalledTimes(1);
         expect(outcome).toEqual({ status: 'corrupted-reset', player: null });
+    });
+
+    it('returns storage-unavailable without throwing when hasSave() throws SecurityError', async () => {
+        const confirmResetCorrupted = vi.fn();
+        const clear = vi.fn();
+
+        const outcome = await resolveStartupSave({
+            hasSave: () => {
+                throw new DOMException('Blocked', 'SecurityError');
+            },
+            load: () => null,
+            clear,
+            confirmResetCorrupted,
+        });
+
+        expect(outcome).toEqual({ status: 'storage-unavailable', player: null });
+        expect(confirmResetCorrupted).not.toHaveBeenCalled();
+        expect(clear).not.toHaveBeenCalled();
+    });
+
+    it('treats a save with an incomplete robot part (missing stats/currentHP) as corrupted', async () => {
+        const brokenPlayer = {
+            credits: 150,
+            inventory: [],
+            tools: [],
+            robot: {
+                'L-Arm': { id: 'wpn001', name: 'Kaputte Waffe', type: 'Waffe', slot: 'Arm' },
+                'R-Arm': null,
+                'Rumpf': null,
+                'Beine': null,
+                'Energie': null,
+            },
+        };
+        const confirmResetCorrupted = vi.fn(async () => false);
+        const clear = vi.fn();
+
+        const outcome = await resolveStartupSave({
+            hasSave: () => true,
+            load: () => brokenPlayer,
+            clear,
+            confirmResetCorrupted,
+        });
+
+        expect(confirmResetCorrupted).toHaveBeenCalledTimes(1);
+        expect(clear).not.toHaveBeenCalled();
+        expect(outcome).toEqual({ status: 'corrupted-kept', player: null });
+    });
+
+    it('loads older complete saves (parts without category, old HP) and preserves unknown top-level fields', async () => {
+        const legacyAndFuturePlayer = {
+            credits: 240,
+            inventory: [
+                {
+                    id: 'wpn001',
+                    instanceId: 'old-inv-1',
+                    name: 'Rostiger Bohrer',
+                    type: 'Waffe',
+                    slot: 'Arm',
+                    cost: 20,
+                    rarity: 'gewöhnlich',
+                    stats: { damage: 8, cooldown: 2000, hp: 30 },
+                    currentHP: 25,
+                },
+            ],
+            tools: [],
+            robot: {
+                'L-Arm': {
+                    id: 'wpn002',
+                    instanceId: 'old-wpn-1',
+                    name: 'Schwere Stahlkugel',
+                    type: 'Waffe',
+                    slot: 'Arm',
+                    cost: 30,
+                    rarity: 'gewöhnlich',
+                    stats: { damage: 15, cooldown: 3000, hp: 50 },
+                    currentHP: 50,
+                },
+                'R-Arm': null,
+                'Rumpf': {
+                    id: 'arm001',
+                    instanceId: 'old-arm-1',
+                    name: 'Schrottplatten',
+                    type: 'Panzerung',
+                    slot: 'Rumpf',
+                    cost: 25,
+                    rarity: 'gewöhnlich',
+                    stats: { hp: 120 },
+                    currentHP: 120,
+                },
+                'Beine': null,
+                'Energie': null,
+            },
+            arenaProgress: { tier: 2, defeatedBosses: ['boss-1'] },
+        };
+        const confirmResetCorrupted = vi.fn();
+
+        const outcome = await resolveStartupSave({
+            hasSave: () => true,
+            load: () => legacyAndFuturePlayer,
+            clear: vi.fn(),
+            confirmResetCorrupted,
+        });
+
+        expect(confirmResetCorrupted).not.toHaveBeenCalled();
+        expect(outcome).toEqual({ status: 'loaded', player: legacyAndFuturePlayer });
     });
 });

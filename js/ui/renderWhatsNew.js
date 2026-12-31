@@ -113,7 +113,11 @@ export function renderWhatsNewModal(changelog = CHANGELOG_HISTORY) {
 
     const handleDismiss = () => {
         closeWhatsNewModal();
-        setLastSeenVersion(CURRENT_VERSION);
+        try {
+            setLastSeenVersion(CURRENT_VERSION);
+        } catch {
+            // Ignore storage errors when localStorage is blocked
+        }
     };
 
     if (closeBtn) closeBtn.addEventListener('click', handleDismiss);
@@ -137,7 +141,11 @@ export function openWhatsNewModal() {
         const confirmBtn = document.getElementById('confirm-whats-new-btn');
         const handleDismiss = () => {
             closeWhatsNewModal();
-            setLastSeenVersion(CURRENT_VERSION);
+            try {
+                setLastSeenVersion(CURRENT_VERSION);
+            } catch {
+                // Ignore storage errors when localStorage is blocked
+            }
         };
         openModalDialog(modal, {
             initialFocus: confirmBtn,

@@ -7,7 +7,7 @@ import { ALL_PARTS } from './data/parts.js';
 import { CURRENT_VERSION } from './config/constants.js';
 import { gameState, createInitialPlayer, createInitialBattleState } from './state/gameState.js';
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew } from './services/storage.js';
-import { createAutoSaver, resolveStartupSave, SAVE_PAUSED_MESSAGE } from './services/autoSave.js';
+import { createAutoSaver, resolveStartupSave, isValidPlayerSave, SAVE_PAUSED_MESSAGE } from './services/autoSave.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
@@ -640,8 +640,13 @@ export function saveGame() {
 }
 
 export function loadGame() {
-    const loadedPlayer = loadPlayerData();
-    if (loadedPlayer) {
+    let loadedPlayer = null;
+    try {
+        loadedPlayer = loadPlayerData();
+    } catch {
+        return false;
+    }
+    if (loadedPlayer && isValidPlayerSave(loadedPlayer)) {
         gameState.player = loadedPlayer;
         showToast("Spielstand geladen!");
         navigateTo('workshop');
@@ -652,10 +657,12 @@ export function loadGame() {
 }
 
 export function startNewGame() {
+    if (gameState.currentView !== 'market') {
+        navigateTo('market');
+    }
     gameState.reset();
     refreshMarket();
     navigateTo('market');
-    renderAll();
 }
 
 export async function restoreOrStartGame() {
@@ -693,6 +700,13 @@ export async function restoreOrStartGame() {
         autoSaver.pause();
         startNewGame();
         showToast(SAVE_PAUSED_MESSAGE, { tone: 'warning', duration: 5000 });
+        return;
+    }
+
+    if (outcome.status === 'storage-unavailable') {
+        autoSaver.resume();
+        startNewGame();
+        autoSaver.notifySaveUnavailable();
         return;
     }
 
@@ -859,7 +873,11 @@ export async function initializeGame() {
                 defaultFocus: 'cancel',
             });
             if (confirmed) {
-                clearSavedGame();
+                try {
+                    clearSavedGame();
+                } catch {
+                    // Ignore storage clear errors when storage is blocked
+                }
                 autoSaver.resume();
                 autoSaver.resetErrorState();
                 startNewGame();
@@ -872,7 +890,13 @@ export async function initializeGame() {
     await restoreOrStartGame();
 
     // "Was gibt's Neues" prüfen und bei neuer Version anzeigen
-    if (shouldShowWhatsNew(CURRENT_VERSION)) {
+    let showWhatsNew = false;
+    try {
+        showWhatsNew = shouldShowWhatsNew(CURRENT_VERSION);
+    } catch {
+        showWhatsNew = false;
+    }
+    if (showWhatsNew) {
         openWhatsNewModal();
     }
 
