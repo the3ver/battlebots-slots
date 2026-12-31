@@ -106,16 +106,16 @@ test.describe('Battle Simulation Node vs Browser Parity', () => {
                         null,
                         { type: 'unknown' },
                         { type: 'attack', slot: 'nope' },
-                        { type: 'attack', slot: '__proto__' },
-                        { type: 'attack', slot: 'Rumpf' },
+                        { type: 'attack', slot: '__proto__', targetSlot: '__proto__' },
+                        { type: 'attack', slot: 'Rumpf', targetSlot: 'Rumpf' },
                         { type: 'attack', slot: 42 },
                         { type: 'dash' },
                         { type: 'dash' },
                     );
                     bInputs.push(
-                        { type: 'attack', slot: 'constructor' },
-                        { type: 'attack', slot: 'L-Arm' },
-                        { type: 'attack', slot: 'L-Arm' },
+                        { type: 'attack', slot: 'constructor', targetSlot: 'constructor' },
+                        { type: 'attack', slot: 'L-Arm', targetSlot: 'NichtVorhanden' },
+                        { type: 'attack', slot: 'L-Arm', targetSlot: 'Rumpf' },
                     );
                 }
 

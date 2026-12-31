@@ -3,6 +3,7 @@
  * Includes category filter chips and compact card layout
  */
 import { RARITY_CONFIG, TYPE_ICONS } from '../config/rarity.js';
+import { getCategoryStrengthInfo } from '../data/weaponEffectiveness.js';
 import { partViewerManager } from './partViewerManager.js';
 
 let activeCategoryFilter = 'ALL';
@@ -148,6 +149,11 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
             setText = `<div class="mt-1.5 text-[11px] text-emerald-400 font-bold tracking-wide flex items-center gap-1"><span>✨</span><span class="truncate">${item.setName}</span></div>`;
         }
 
+        const strengthInfo = item.type === 'Waffe' ? getCategoryStrengthInfo(item.category) : null;
+        const strengthBadge = strengthInfo
+            ? `<div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[10px] font-mono font-bold text-amber-300" data-weapon-strength="${strengthInfo.category}" title="${strengthInfo.summary}">🎯 ${strengthInfo.summary}</div>`
+            : '';
+
         const statsHTML = item.stats
             ? Object.entries(item.stats).map(([k, v]) => formatStatBadge(k, v)).join('')
             : '';
@@ -186,6 +192,7 @@ function renderFilteredItems(marketItems, player, onBuyRequest) {
 
                         <!-- Middle Row: Compact Inline Stats -->
                         ${statsHTML ? `<div class="flex flex-wrap gap-1.5 mt-2">${statsHTML}</div>` : ''}
+                        ${strengthBadge}
                     </div>
                 </div>
 

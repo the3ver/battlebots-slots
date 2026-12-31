@@ -3,6 +3,7 @@
  */
 import { RARITY_CONFIG, TYPE_ICONS, SLOT_POSITIONS } from '../config/rarity.js';
 import { SET_BONUSES } from '../data/setBonuses.js';
+import { getCategoryStrengthInfo } from '../data/weaponEffectiveness.js';
 import { calculateRepairCost, calculateSellPrice, getActiveSetBonuses } from '../services/workshop.js';
 import { partViewerManager } from './partViewerManager.js';
 
@@ -61,6 +62,11 @@ export function renderRobotSlots(player, handlers = {}) {
                 setText = `<div class="text-[10px] text-emerald-400 font-bold tracking-wide">✨ ${item.setName}</div>`;
             }
 
+            const strengthInfo = item.type === 'Waffe' ? getCategoryStrengthInfo(item.category) : null;
+            const strengthText = strengthInfo
+                ? `<div class="text-[9px] text-amber-300 font-mono font-bold truncate" data-weapon-strength="${strengthInfo.category}" title="${strengthInfo.summary}">🎯 +${strengthInfo.bonusPct}% ${strengthInfo.label}</div>`
+                : '';
+
             slotEl.innerHTML = `
                 <div class="slot-circle slot-filled" style="border-color: ${rarityConf.hex}; box-shadow: 0 0 12px ${rarityConf.hex}50;">
                     <div class="part-preview part-preview--slot" data-part-preview-placeholder aria-hidden="true">
@@ -70,6 +76,7 @@ export function renderRobotSlots(player, handlers = {}) {
                 <span class="slot-name-label ${rarityConf.color}">${item.name}</span>
                 <div class="card p-1.5 mt-1 w-full text-xs text-left rounded-lg shadow border border-gray-700/60 bg-gray-900/90">
                      ${setText}
+                     ${strengthText}
                      <div class="flex justify-between items-center text-[9px] text-gray-400 font-mono">
                         <span>HP</span>
                         <span>${Math.ceil(currentHP)}/${maxHP}</span>
@@ -162,6 +169,11 @@ export function renderInventory(player, handlers = {}) {
             setText = `<div class="mt-2 text-xs text-emerald-400 font-bold">✨ ${item.setName}</div>`;
         }
 
+        const strengthInfo = item.type === 'Waffe' ? getCategoryStrengthInfo(item.category) : null;
+        const strengthBadge = strengthInfo
+            ? `<div class="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[11px] font-mono font-bold text-amber-300" data-weapon-strength="${strengthInfo.category}" title="${strengthInfo.summary}">🎯 ${strengthInfo.summary}</div>`
+            : '';
+
         const statsHTML = item.stats
             ? Object.entries(item.stats).map(([key, val]) => {
                 let displayVal = val;
@@ -198,6 +210,7 @@ export function renderInventory(player, handlers = {}) {
                     ${statsHTML}
                 </div>
                 
+                ${strengthBadge}
                 ${specialText}
                 ${setText}
                 

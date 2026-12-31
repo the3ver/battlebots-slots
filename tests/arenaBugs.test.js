@@ -354,19 +354,26 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1, migrated to battleSim)',
             expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 5 + 3 + 4);
             expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 5 + 3 + 4, 5);
 
-            // Destroy torso (arm010) -> loses its +5 energyGen
-            sim.sides.a.parts['Rumpf'].currentHP = 0;
-            sim.sides.a.currentEnergy = 0;
-            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
-            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 3 + 4);
-            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 3 + 4, 5);
-
             // Destroy legs (leg009) -> loses its +3 energyGen
             sim.sides.a.parts['Beine'].currentHP = 0;
             sim.sides.a.currentEnergy = 0;
             for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
-            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 4);
-            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 4, 5);
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 5 + 4);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 5 + 4, 5);
+
+            // Destroy energy core (pwr001) -> loses its +4 energyGen
+            sim.sides.a.parts['Energie'].currentHP = 0;
+            sim.sides.a.currentEnergy = 0;
+            for (let i = 0; i < 1000 / TICK_MS; i++) step(sim, {});
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN + 5);
+            expect(sim.sides.a.currentEnergy).toBeCloseTo(BASE_ENERGY_REGEN + 5, 5);
+
+            // Destroy torso (arm010) -> loses its +5 energyGen on tick before battle ends
+            sim.sides.a.parts['Rumpf'].currentHP = 0;
+            sim.sides.a.currentEnergy = 0;
+            step(sim, {});
+            expect(sim.sides.a.energyRegen).toBe(BASE_ENERGY_REGEN);
+            expect(sim.ended).toBe(true);
         });
     });
 

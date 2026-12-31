@@ -10,6 +10,8 @@ import {
     getArenaControlsState,
     capturePartHpSnapshot,
     mapEventsToAnimations,
+    resolveValidTargetSlot,
+    isTargetStrongForSide,
 } from './arenaViewModel.js';
 import { mountArenaScene } from './arenaScene.js';
 
@@ -32,7 +34,7 @@ function escapeHtml(text) {
         .replace(/'/g, '&#39;');
 }
 
-export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, side = isPlayer ? 'a' : 'b') {
+export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, side = isPlayer ? 'a' : 'b', targetMeta = {}) {
     const role = isPlayer ? 'player' : 'opponent';
     const shortSlot = escapeHtml(getSlotShortLabel(slot));
     const safeSlot = escapeHtml(slot);
@@ -53,15 +55,29 @@ export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, s
     const currentHP = typeof part.currentHP === 'number' ? part.currentHP : maxHP;
     const hpPercentage = Math.max(0, Math.min(100, (currentHP / maxHP) * 100));
     const isDestroyed = currentHP <= 0;
+    const isTargetable = !isPlayer && !isDestroyed;
+    const isTargeted = Boolean(isTargetable && targetMeta.selectedTargetSlot === slot);
+    const isStrong = Boolean(isTargetable && targetMeta.isStrong);
     const rarityConf = RARITY_CONFIG[part.rarity] || { color: 'text-gray-300' };
     const fillColor = hpPercentage < 30 ? 'var(--color-danger)' : (isPlayer ? 'var(--color-emerald)' : '#f97316');
     const safeId = escapeHtml(part.instanceId);
     const safeName = escapeHtml(part.name);
+    const extraClasses = [
+        isDestroyed ? 'is-destroyed' : '',
+        isTargetable ? 'is-targetable' : '',
+        isTargeted ? 'is-targeted' : '',
+        isStrong ? 'is-strong-matchup' : '',
+    ].filter(Boolean).join(' ');
+
+    const badgesHtml = !isPlayer
+        ? `<span class="arena-part-badges"><span class="arena-part-badge arena-part-badge--target ${isTargeted ? '' : 'hidden'}">🎯</span><span class="arena-part-badge arena-part-badge--strong ${isStrong ? '' : 'hidden'}">stark</span></span>`
+        : '';
 
     return `
-        <div class="card arena-part-row ${isDestroyed ? 'is-destroyed' : ''}" id="part-${safeId}" data-side="${safeSide}" data-slot="${safeSlot}" data-role="${role}" data-part-state="${isDestroyed ? 'destroyed' : 'intact'}">
+        <div class="card arena-part-row ${extraClasses}" id="part-${safeId}" data-side="${safeSide}" data-slot="${safeSlot}" data-role="${role}" data-part-state="${isDestroyed ? 'destroyed' : 'intact'}" data-targeted="${isTargeted ? 'true' : 'false'}" data-strong="${isStrong ? 'true' : 'false'}">
             <div class="arena-part-top">
                 <span class="arena-part-slot">${shortSlot}</span>
+                ${badgesHtml}
                 <span class="hp-display arena-part-hp">${Math.ceil(currentHP)}/${maxHP}</span>
             </div>
             <div class="arena-part-title ${rarityConf.color}" title="${safeSlot}: ${safeName}">${safeName}</div>
@@ -80,24 +96,27 @@ function createArenaControlsHTML(controls) {
         const safeReason = escapeHtml(w.reason || '');
         const safeSlot = escapeHtml(w.slot);
         const reasonClass = w.reason ? `is-locked is-locked--${safeReason}` : 'is-ready';
+        const strongClass = w.strongAgainstTarget ? 'is-strong-target' : '';
         const costText = w.energyCost > 0 ? `${w.energyCost} E` : '0 E';
         return `
             <button
                 type="button"
-                class="btn arena-action-btn arena-weapon-btn ${reasonClass}"
+                class="btn arena-action-btn arena-weapon-btn ${reasonClass} ${strongClass}"
                 data-action="player-attack"
                 data-slot="${safeSlot}"
                 data-disabled-reason="${safeReason}"
+                data-strong-target="${w.strongAgainstTarget ? 'true' : 'false'}"
                 ${w.disabled ? 'disabled' : ''}
             >
                 <span id="cooldown-${safeSlot}" class="cooldown-overlay arena-btn-cooldown" style="height: ${100 - w.progressPct}%"></span>
                 <span class="arena-btn-content">
                     <span class="arena-btn-top">
                         <span class="arena-btn-name">${escapeHtml(w.name)}</span>
-                        <span class="arena-btn-cost">${costText}</span>
                     </span>
                     <span class="arena-btn-meta">
                         <span class="arena-btn-slot">${escapeHtml(getSlotShortLabel(w.slot))}</span>
+                        <span class="arena-btn-cost">${costText}</span>
+                        <span class="arena-btn-strong ${w.strongAgainstTarget ? '' : 'hidden'}">STARK</span>
                         <span class="arena-btn-status">${escapeHtml(w.reasonLabel)}</span>
                     </span>
                 </span>
@@ -178,6 +197,11 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
     const enemyState = sim.sides[enemySide];
     if (!ownState || !enemyState) return;
 
+    const rawSelectedTarget = options.selectedTargetSlot !== undefined
+        ? options.selectedTargetSlot
+        : (battleState?.selectedTargetSlot ?? null);
+    const selectedTargetSlot = resolveValidTargetSlot(sim, enemySide, rawSelectedTarget);
+
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.add('arena-mode');
     }
@@ -187,7 +211,10 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         .join('');
 
     opponentPartsEl.innerHTML = ROBOT_SLOTS
-        .map((slot) => createArenaPartHTML(enemyState.parts?.[slot] || null, null, slot, false, enemySide))
+        .map((slot) => createArenaPartHTML(enemyState.parts?.[slot] || null, null, slot, false, enemySide, {
+            selectedTargetSlot,
+            isStrong: isTargetStrongForSide(sim, ownSide, slot),
+        }))
         .join('');
 
     renderArenaSetBadges('player-arena-sets', ownState.setBonuses, true);
@@ -195,7 +222,7 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
 
     const controlsEl = document.getElementById('arena-controls');
     if (controlsEl) {
-        const controlsState = getArenaControlsState(sim, ownSide);
+        const controlsState = getArenaControlsState(sim, ownSide, selectedTargetSlot);
         controlsEl.innerHTML = createArenaControlsHTML(controlsState);
     }
 
@@ -214,6 +241,9 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         } else {
             activeArenaScene.syncFromSim(sim);
         }
+        activeArenaScene.setSelectedTarget(selectedTargetSlot, {
+            strong: isTargetStrongForSide(sim, ownSide, selectedTargetSlot),
+        });
     }
 
     lastHpSnapshot = capturePartHpSnapshot(sim);
@@ -299,6 +329,16 @@ function updateActionButtonDOM(button, btnState, overlaySelector) {
     button.classList.toggle('is-locked--cooldown', btnState.reason === 'cooldown');
     button.classList.toggle('is-locked--energy', btnState.reason === 'energy');
     button.classList.toggle('is-locked--missing', btnState.reason === 'missing');
+    if (typeof btnState.strongAgainstTarget === 'boolean') {
+        button.classList.toggle('is-strong-target', btnState.strongAgainstTarget);
+        if (button.dataset) {
+            button.dataset.strongTarget = btnState.strongAgainstTarget ? 'true' : 'false';
+        }
+        const strongEl = button.querySelector('.arena-btn-strong');
+        if (strongEl) {
+            strongEl.classList.toggle('hidden', !btnState.strongAgainstTarget);
+        }
+    }
 
     const statusEl = button.querySelector('.arena-btn-status');
     if (statusEl) {
@@ -311,12 +351,61 @@ function updateActionButtonDOM(button, btnState, overlaySelector) {
     }
 }
 
+export function updateArenaTargetUI(battleState, options = {}) {
+    const sim = resolveSimState(battleState);
+    if (!sim?.sides) return null;
+
+    const { ownSide, enemySide } = resolveArenaSides(options.ownSide ?? mountedOwnSide);
+    const rawTarget = options.selectedTargetSlot !== undefined
+        ? options.selectedTargetSlot
+        : (battleState?.selectedTargetSlot ?? null);
+    const validTarget = resolveValidTargetSlot(sim, enemySide, rawTarget);
+
+    if (typeof document !== 'undefined') {
+        const opponentList = document.getElementById('opponent-robot-parts');
+        if (opponentList && typeof opponentList.querySelectorAll === 'function') {
+            const rows = opponentList.querySelectorAll('.arena-part-row[data-slot]');
+            rows.forEach((row) => {
+                const slot = row.dataset.slot;
+                const part = sim.sides[enemySide]?.parts?.[slot];
+                const intact = Boolean(part && typeof part.currentHP === 'number' && part.currentHP > 0);
+                const isTargeted = Boolean(intact && validTarget === slot);
+                const isStrong = Boolean(intact && isTargetStrongForSide(sim, ownSide, slot));
+
+                row.classList.toggle('is-targetable', intact);
+                row.classList.toggle('is-targeted', isTargeted);
+                row.classList.toggle('is-strong-matchup', isStrong);
+                if (row.dataset) {
+                    row.dataset.targeted = isTargeted ? 'true' : 'false';
+                    row.dataset.strong = isStrong ? 'true' : 'false';
+                }
+                const targetBadge = row.querySelector('.arena-part-badge--target');
+                if (targetBadge) targetBadge.classList.toggle('hidden', !isTargeted);
+                const strongBadge = row.querySelector('.arena-part-badge--strong');
+                if (strongBadge) strongBadge.classList.toggle('hidden', !isStrong);
+            });
+        }
+    }
+
+    if (activeArenaScene?.setSelectedTarget) {
+        activeArenaScene.setSelectedTarget(validTarget, {
+            strong: isTargetStrongForSide(sim, ownSide, validTarget),
+        });
+    }
+
+    return validTarget;
+}
+
 export function updateCooldownsAndButtons(battleState, options = {}) {
     const sim = resolveSimState(battleState);
     if (!sim?.sides) return;
 
-    const { ownSide } = resolveArenaSides(options.ownSide ?? mountedOwnSide);
-    const controls = getArenaControlsState(sim, ownSide);
+    const { ownSide, enemySide } = resolveArenaSides(options.ownSide ?? mountedOwnSide);
+    const rawTarget = options.selectedTargetSlot !== undefined
+        ? options.selectedTargetSlot
+        : (battleState?.selectedTargetSlot ?? null);
+    const validTarget = resolveValidTargetSlot(sim, enemySide, rawTarget);
+    const controls = getArenaControlsState(sim, ownSide, validTarget);
 
     if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
         for (const w of controls.weapons) {

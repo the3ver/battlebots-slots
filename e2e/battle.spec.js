@@ -90,11 +90,12 @@ test.describe('Arena & Combat Flow', () => {
         await page.clock.runFor(100);
         await expect(attackButton).toBeDisabled();
 
-        // 10. Surrender (2-tap confirmation without browser dialog)
+        // 10. Surrender (2-tap confirmation without browser dialog, >= 400ms delay)
         const battleResultModal = page.locator('#battle-result-modal');
         await expect(battleResultModal).toBeHidden();
         await page.click('#arena-surrender-btn');
         await expect(battleResultModal).toBeHidden();
+        await page.clock.runFor(450);
         await page.click('#arena-surrender-btn');
         await expect(battleResultModal).toBeVisible();
         await expect(page.locator('#battle-result-title')).toContainText('Notausstieg');

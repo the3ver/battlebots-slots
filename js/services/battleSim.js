@@ -4,6 +4,7 @@
  * State is a plain JSON-serializable object with symmetric sides 'a' and 'b'.
  */
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
+import { AI_TUNING, getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
 import { getActiveSetBonuses } from './workshop.js';
 
 export const TICK_MS = 50;
@@ -375,7 +376,133 @@ function findPartEntry(parts, predicate) {
     return Object.entries(parts || {}).find(([, p]) => p && predicate(p)) || null;
 }
 
-function processAttack(state, attackerSide, weaponSlot, events) {
+function resolveAttackTarget(state, defender, requestedTargetSlot = null) {
+    if (
+        typeof requestedTargetSlot === 'string' &&
+        Object.prototype.hasOwnProperty.call(SLOT_RULES, requestedTargetSlot)
+    ) {
+        const requested = defender.parts?.[requestedTargetSlot];
+        if (requested && typeof requested.currentHP === 'number' && requested.currentHP > 0) {
+            return [requestedTargetSlot, requested];
+        }
+    }
+
+    const targetableEntries = Object.entries(defender.parts).filter(
+        ([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0
+    );
+    if (targetableEntries.length === 0) {
+        return null;
+    }
+
+    const targetIndex = Math.floor(nextRandom(state) * targetableEntries.length);
+    return targetableEntries[targetIndex];
+}
+
+function calculateAttackDamage(state, weapon, attacker, target, targetSlot) {
+    // Basisschaden berechnen (80% - 120%)
+    let damage = Math.round(weapon.stats.damage * (0.8 + nextRandom(state) * 0.4));
+
+    // Waffenkategorie-Stärke (kein Abzug sonst)
+    const categoryMultiplier = getCategoryMultiplier(weapon.category, targetSlot);
+    const strong = categoryMultiplier > 1;
+    if (categoryMultiplier !== 1) {
+        damage = Math.round(damage * categoryMultiplier);
+    }
+
+    // Rüstungsdurchdringung (armor_pierce)
+    if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
+        damage = Math.round(damage * weapon.special.value);
+    }
+
+    // Rampage: Schaden skaliert mit fehlenden HP des Angreifers
+    if (weapon.special?.effect === 'rampage') {
+        const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
+        const attackerTorso = attackerTorsoEntry?.[1];
+        if (attackerTorso && attackerTorso.stats?.hp) {
+            const missingHpPercent = 1 - (attackerTorso.currentHP / attackerTorso.stats.hp);
+            const damageMultiplier = 1 + (missingHpPercent * (weapon.special.value - 1));
+            damage = Math.round(damage * damageMultiplier);
+        }
+    }
+
+    return { damage, strong };
+}
+
+function applyDamageToPart(events, {
+    sourceSide,
+    sourceSlot,
+    targetSide,
+    targetState,
+    targetSlot,
+    target,
+    damage,
+    eventType = 'damage',
+    strong = undefined,
+}) {
+    if (!target || typeof target.currentHP !== 'number' || target.currentHP <= 0) return;
+
+    target.currentHP -= damage;
+
+    // Letztes Gefecht (last_stand)
+    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !targetState.lastStandUsed) {
+        target.currentHP = 1;
+        targetState.lastStandUsed = true;
+        const evt = {
+            type: 'last_stand',
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            damage,
+            text: 'Überlebt!',
+        };
+        if (strong !== undefined) evt.strong = strong;
+        events.push(evt);
+    } else if (
+        target.currentHP <= 0 &&
+        target.slot === 'Rumpf' &&
+        getBloodsuckerSetCount(targetState) >= 4 &&
+        !targetState.setReviveUsed
+    ) {
+        // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
+        targetState.setReviveUsed = true;
+        const maxTorsoHP = target.stats?.hp || 100;
+        const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
+        target.currentHP = reviveAmount;
+        events.push({
+            type: 'revive',
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            healAmount: reviveAmount,
+            text: '🩸 WIEDERBELEBT!',
+        });
+    } else {
+        const evt = {
+            type: eventType,
+            side: sourceSide,
+            slot: sourceSlot,
+            targetSide,
+            targetSlot,
+            targetInstanceId: target.instanceId,
+            damage,
+        };
+        if (strong !== undefined) evt.strong = strong;
+        events.push(evt);
+    }
+
+    if (target.currentHP <= 0) {
+        target.currentHP = 0;
+        if (target.slot === 'Energie') {
+            syncEnergyCaps(targetState);
+        }
+    }
+}
+
+function processAttack(state, attackerSide, weaponSlot, events, requestedTargetSlot = null) {
     if (typeof weaponSlot !== 'string') return;
     const defenderSide = attackerSide === 'a' ? 'b' : 'a';
     const attacker = state.sides[attackerSide];
@@ -426,111 +553,47 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     }
 
     // 2. Ziel ermitteln
-    const targetableEntries = Object.entries(defender.parts).filter(
-        ([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0
-    );
-    if (targetableEntries.length === 0) {
+    const targetEntry = resolveAttackTarget(state, defender, requestedTargetSlot);
+    if (!targetEntry) {
         return;
     }
+    const [targetSlot, target] = targetEntry;
 
-    const targetIndex = Math.floor(nextRandom(state) * targetableEntries.length);
-    const [targetSlot, target] = targetableEntries[targetIndex];
+    // 3. Schaden berechnen
+    const { damage, strong } = calculateAttackDamage(state, weapon, attacker, target, targetSlot);
 
-    // 3. Basisschaden berechnen (80% - 120%)
-    let damage = Math.round(weapon.stats.damage * (0.8 + nextRandom(state) * 0.4));
-
-    // Rüstungsdurchdringung (armor_pierce)
-    if (weapon.special?.effect === 'armor_pierce' && target.slot === 'Rumpf') {
-        damage = Math.round(damage * weapon.special.value);
-    }
-
-    // Rampage: Schaden skaliert mit fehlenden HP des Angreifers
-    if (weapon.special?.effect === 'rampage') {
-        const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
-        const attackerTorso = attackerTorsoEntry?.[1];
-        if (attackerTorso && attackerTorso.stats?.hp) {
-            const missingHpPercent = 1 - (attackerTorso.currentHP / attackerTorso.stats.hp);
-            const damageMultiplier = 1 + (missingHpPercent * (weapon.special.value - 1));
-            damage = Math.round(damage * damageMultiplier);
-        }
-    }
-
-    // 4. Schadensreflexion (damage_reflect)
+    // 4. Schadensreflexion (damage_reflect) — über denselben Schadensweg wie reguläre Treffer
     const reflectEntry = findPartEntry(defender.parts, p => p.special?.effect === 'damage_reflect');
     if (reflectEntry && reflectEntry[1].currentHP > 0) {
         const reflectDamage = Math.round(damage * reflectEntry[1].special.value);
         const attackerTorsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
         if (attackerTorsoEntry && reflectDamage > 0) {
             const [attackerTorsoSlot, attackerTorso] = attackerTorsoEntry;
-            attackerTorso.currentHP = Math.max(0, attackerTorso.currentHP - reflectDamage);
-            events.push({
-                type: 'reflect',
-                side: defenderSide,
-                slot: reflectEntry[0],
+            applyDamageToPart(events, {
+                sourceSide: defenderSide,
+                sourceSlot: reflectEntry[0],
                 targetSide: attackerSide,
+                targetState: attacker,
                 targetSlot: attackerTorsoSlot,
-                targetInstanceId: attackerTorso.instanceId,
+                target: attackerTorso,
                 damage: reflectDamage,
+                eventType: 'reflect',
             });
         }
     }
 
     // 5. Schaden zufügen
-    target.currentHP -= damage;
-
-    // Letztes Gefecht (last_stand)
-    if (target.currentHP <= 0 && target.special?.effect === 'last_stand' && !defender.lastStandUsed) {
-        target.currentHP = 1;
-        defender.lastStandUsed = true;
-        events.push({
-            type: 'last_stand',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            damage,
-            text: 'Überlebt!',
-        });
-    } else if (
-        target.currentHP <= 0 &&
-        target.slot === 'Rumpf' &&
-        getBloodsuckerSetCount(defender) >= 4 &&
-        !defender.setReviveUsed
-    ) {
-        // Unsterblichkeit (4 Teile Waffen des Blutsaugers): Einmalige sofortige Rumpf-Wiederbelebung auf 30% HP
-        defender.setReviveUsed = true;
-        const maxTorsoHP = target.stats?.hp || 100;
-        const reviveAmount = Math.max(1, Math.round(maxTorsoHP * 0.30));
-        target.currentHP = reviveAmount;
-        events.push({
-            type: 'revive',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            healAmount: reviveAmount,
-            text: '🩸 WIEDERBELEBT!',
-        });
-    } else {
-        events.push({
-            type: 'damage',
-            side: attackerSide,
-            slot: weaponSlot,
-            targetSide: defenderSide,
-            targetSlot,
-            targetInstanceId: target.instanceId,
-            damage,
-        });
-    }
-
-    if (target.currentHP <= 0) {
-        target.currentHP = 0;
-        if (target.slot === 'Energie') {
-            syncEnergyCaps(defender);
-        }
-    }
+    applyDamageToPart(events, {
+        sourceSide: attackerSide,
+        sourceSlot: weaponSlot,
+        targetSide: defenderSide,
+        targetState: defender,
+        targetSlot,
+        target,
+        damage,
+        eventType: 'damage',
+        strong,
+    });
 
     // 6. Lebensraub (lifesteal) & Durst (2 Teile Waffen des Blutsaugers: +10% Lebensraub)
     let lifestealRate = (weapon.special?.effect === 'lifesteal') ? (weapon.special.value || 0) : 0;
@@ -541,7 +604,7 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     if (lifestealRate > 0 && damage > 0) {
         const healAmount = Math.round(damage * lifestealRate);
         const torsoEntry = findPartEntry(attacker.parts, p => p.slot === 'Rumpf');
-        if (torsoEntry && torsoEntry[1].stats?.hp && healAmount > 0) {
+        if (torsoEntry && torsoEntry[1].stats?.hp && torsoEntry[1].currentHP > 0 && healAmount > 0) {
             const [torsoSlot, torso] = torsoEntry;
             torso.currentHP = Math.min(torso.stats.hp, torso.currentHP + healAmount);
             events.push({
@@ -584,24 +647,30 @@ function processAttack(state, attackerSide, weaponSlot, events) {
     }
 }
 
+function evaluateSideDefeat(parts) {
+    const isAlive = Object.values(parts).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    if (!isAlive) return 'destroyed';
+
+    const torso = parts['Rumpf'];
+    if (torso && typeof torso.currentHP === 'number' && torso.currentHP <= 0) {
+        return 'torso';
+    }
+
+    const hasWeapon = Object.values(parts).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
+    if (!hasWeapon) return 'tko';
+
+    return null;
+}
+
 export function checkEndCondition(partsA, partsB) {
     if (!partsA || !partsB) return null;
 
-    const isAAlive = Object.values(partsA).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
-    const isBAlive = Object.values(partsB).some(p => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+    const defeatA = evaluateSideDefeat(partsA);
+    const defeatB = evaluateSideDefeat(partsB);
 
-    // 1. Roboter komplett zerstört
-    if (!isAAlive && !isBAlive) return { winner: null, reason: 'draw' };
-    if (!isAAlive) return { winner: 'b', reason: 'destroyed' };
-    if (!isBAlive) return { winner: 'a', reason: 'destroyed' };
-
-    // 2. Waffen-Verfügbarkeit prüfen (T.K.O. / Wehrlosigkeit)
-    const aHasWeapon = Object.values(partsA).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
-    const bHasWeapon = Object.values(partsB).some(p => p?.type === 'Waffe' && typeof p.currentHP === 'number' && p.currentHP > 0);
-
-    if (!aHasWeapon && !bHasWeapon) return { winner: null, reason: 'draw' };
-    if (!bHasWeapon) return { winner: 'a', reason: 'tko' };
-    if (!aHasWeapon) return { winner: 'b', reason: 'tko' };
+    if (defeatA && defeatB) return { winner: null, reason: 'draw' };
+    if (defeatA) return { winner: 'b', reason: defeatA };
+    if (defeatB) return { winner: 'a', reason: defeatB };
 
     return null;
 }
@@ -612,6 +681,9 @@ export function mapSimResultForSide(result, side = 'a') {
     const won = result.winner === side;
     if (result.reason === 'tko') {
         return won ? 'win_tko' : 'loss_tko';
+    }
+    if (result.reason === 'torso') {
+        return won ? 'win_torso' : 'loss_torso';
     }
     return won ? 'win' : 'loss';
 }
@@ -660,7 +732,8 @@ function collectExecutableAttacks(state, side, list) {
 
         seenSlots.add(slot);
         availableEnergy -= energyCost;
-        executable.push({ type: 'attack', slot });
+        const targetSlot = typeof action.targetSlot === 'string' ? action.targetSlot : null;
+        executable.push({ type: 'attack', slot, targetSlot });
     }
 
     return executable;
@@ -721,17 +794,18 @@ export function step(state, inputs = {}) {
         for (let i = 0; i < maxLen; i++) {
             for (const side of order) {
                 if (i < queues[side].length) {
-                    processAttack(state, side, queues[side][i].slot, events);
+                    const action = queues[side][i];
+                    processAttack(state, side, action.slot, events, action.targetSlot);
                 }
             }
         }
     } else if (attacksA.length > 0) {
         for (const action of attacksA) {
-            processAttack(state, 'a', action.slot, events);
+            processAttack(state, 'a', action.slot, events, action.targetSlot);
         }
     } else if (attacksB.length > 0) {
         for (const action of attacksB) {
-            processAttack(state, 'b', action.slot, events);
+            processAttack(state, 'b', action.slot, events, action.targetSlot);
         }
     }
 
@@ -751,21 +825,138 @@ export function step(state, inputs = {}) {
 }
 
 /**
- * Pure AI policy: returns attack inputs for all weapons on `side` that are ready to fire.
+ * Pure deterministic hash roll in [0, 1) derived from seed, tick, side, and salt.
+ * Does not mutate state.rng and is symmetric across sides 'a' and 'b'.
+ */
+function aiRoll(seed, tick, side, salt) {
+    let h = (seed >>> 0) ^ Math.imul((tick + 1) >>> 0, 0x9E3779B1);
+    h ^= (side === 'b' ? 0x85EBCA6B : 0xC2B2AE35);
+    h ^= Math.imul((salt + 1) >>> 0, 0x27D4EB2F);
+    h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D) >>> 0;
+    h = Math.imul(h ^ (h >>> 12), 0x297A2D39) >>> 0;
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+function getIntactEntries(parts) {
+    return ROBOT_SLOTS
+        .map((slot) => [slot, parts?.[slot]])
+        .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+}
+
+export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
+    const intact = getIntactEntries(defenderParts);
+    if (intact.length === 0) return null;
+
+    const myWeapons = ['L-Arm', 'R-Arm']
+        .map((s) => attackerParts?.[s])
+        .filter((w) => w && w.type === 'Waffe' && typeof w.currentHP === 'number' && w.currentHP > 0 && w.stats);
+    if (myWeapons.length === 0) return intact[0][0];
+
+    const weaponDps = (w) => (w.stats.damage || 10) / ((w.stats.cooldown || 2000) / 1000);
+    const totalDpsFor = (slot) => myWeapons.reduce(
+        (sum, w) => sum + weaponDps(w) * getCategoryMultiplier(w.category, slot),
+        0
+    );
+
+    const torso = defenderParts?.['Rumpf'] && defenderParts['Rumpf'].currentHP > 0 ? defenderParts['Rumpf'] : null;
+    const arms = ['L-Arm', 'R-Arm']
+        .map((s) => [s, defenderParts?.[s]])
+        .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
+
+    const ttkTorso = torso ? torso.currentHP / Math.max(1, totalDpsFor('Rumpf')) : Infinity;
+    const armsTotalHp = arms.reduce((s, [, p]) => s + p.currentHP, 0);
+    // Disarming the first weapon halves enemy DPS, so Arms path is slightly more valuable than raw HP sum
+    const ttkArms = arms.length > 0 ? (armsTotalHp * 0.85) / Math.max(1, totalDpsFor(arms[0][0])) : Infinity;
+
+    const legs = defenderParts?.['Beine'] && defenderParts['Beine'].currentHP > 0 ? defenderParts['Beine'] : null;
+    if (legs && myWeapons.some((w) => isStrongAgainst(w.category, 'Beine'))) {
+        const ttkLegs = legs.currentHP / Math.max(1, totalDpsFor('Beine'));
+        if (ttkLegs < Math.min(ttkTorso, ttkArms) * 0.45 && (legs.stats?.dodge || 0) >= 0.12) {
+            return 'Beine';
+        }
+    }
+
+    const core = defenderParts?.['Energie'] && defenderParts['Energie'].currentHP > 0 ? defenderParts['Energie'] : null;
+    const enemyUsesEnergy = arms.some(([, w]) => (w.stats?.energyCost || 0) > 0);
+    if (core && enemyUsesEnergy && myWeapons.some((w) => isStrongAgainst(w.category, 'Energie'))) {
+        const ttkCore = core.currentHP / Math.max(1, totalDpsFor('Energie'));
+        if (ttkCore < Math.min(ttkTorso, ttkArms) * 0.45) {
+            return 'Energie';
+        }
+    }
+
+    if (ttkArms < ttkTorso && arms.length > 0) {
+        arms.sort((a, b) => a[1].currentHP - b[1].currentHP);
+        return arms[0][0];
+    }
+    if (torso) return 'Rumpf';
+    if (arms.length > 0) {
+        arms.sort((a, b) => a[1].currentHP - b[1].currentHP);
+        return arms[0][0];
+    }
+    return intact[0][0];
+}
+
+function hasIncomingThreat(state, attackerSide, defenderSide) {
+    const enemy = state.sides[defenderSide];
+    const self = state.sides[attackerSide];
+    if (!enemy?.parts) return false;
+
+    for (const slot of ['L-Arm', 'R-Arm']) {
+        const w = enemy.parts[slot];
+        if (!w || w.type !== 'Waffe' || !w.stats || typeof w.currentHP !== 'number' || w.currentHP <= 0) continue;
+        const cost = w.stats.energyCost || 0;
+        if (enemy.currentEnergy < cost) continue;
+        const cd = getEffectiveCooldown(w, enemy, self);
+        const last = enemy.lastAttackMs[slot];
+        const remaining = (last === null || last === undefined) ? 0 : Math.max(0, cd - (state.timeMs - last));
+        if (remaining <= 250) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Pure deterministic opponent AI policy for `side`.
+ * Uses focused category targeting and reactive dash with realistic imperfection
+ * (error rate & reaction delay).
+ *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
- * can wait its initial randomized start offset after countdown.
+ * waits its initial start offset after countdown.
  */
 export function chooseInputs(state, side, options = {}) {
     if (!state || state.ended) return [];
+    const defenderSide = side === 'a' ? 'b' : 'a';
     const attacker = state.sides?.[side];
-    const defender = state.sides?.[side === 'a' ? 'b' : 'a'];
+    const defender = state.sides?.[defenderSide];
     if (!attacker || !defender) return [];
 
     const startDelays = options?.startDelays || null;
     const actions = [];
     let availableEnergy = attacker.currentEnergy;
 
+    // 1. Reactive Dash
+    const legs = attacker.parts?.['Beine'];
+    const legsIntact = Boolean(legs && typeof legs.currentHP === 'number' && legs.currentHP > 0);
+    const dashReady = attacker.lastDashMs === null || (state.timeMs - attacker.lastDashMs) >= DASH_COOLDOWN_MS;
+    const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
+    if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
+        if (hasIncomingThreat(state, side, defenderSide)) {
+            if (aiRoll(state.seed, state.tick, side, 101) < AI_TUNING.dashChancePerTick) {
+                actions.push({ type: 'dash' });
+                availableEnergy -= DASH_ENERGY_COST;
+            }
+        }
+    }
+
+    // 2. Attacks
+    const intactDefender = getIntactEntries(defender.parts);
+    const focusedTarget = pickFocusedCategoryTarget(attacker.parts, defender.parts);
+
+    let slotIdx = 0;
     for (const [slot, item] of Object.entries(attacker.parts || {})) {
+        slotIdx++;
         if (!item || item.type !== 'Waffe' || typeof item.currentHP !== 'number' || item.currentHP <= 0 || !item.stats) {
             continue;
         }
@@ -775,13 +966,30 @@ export function chooseInputs(state, side, options = {}) {
 
         const cooldown = getEffectiveCooldown(item, attacker, defender);
         const lastAttack = attacker.lastAttackMs[slot];
-        const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= cooldown;
         const energyCost = item.stats.energyCost || 0;
 
-        if (ready && availableEnergy >= energyCost) {
-            actions.push({ type: 'attack', slot });
-            availableEnergy -= energyCost;
+        let extraDelayMs = 0;
+        if (lastAttack !== null && lastAttack !== undefined) {
+            extraDelayMs = Math.floor(aiRoll(state.seed, lastAttack, side, 200 + slotIdx) * (AI_TUNING.maxDelayTicks + 1)) * state.tickMs;
         }
+
+        const ready = lastAttack === null || lastAttack === undefined || (state.timeMs - lastAttack) >= (cooldown + extraDelayMs);
+        if (!ready || availableEnergy < energyCost) {
+            continue;
+        }
+
+        const action = { type: 'attack', slot };
+        const mistakeRoll = aiRoll(state.seed, state.tick, side, 300 + slotIdx);
+        if (mistakeRoll < AI_TUNING.mistakeRate && intactDefender.length > 1) {
+            const others = intactDefender.filter(([s]) => s !== focusedTarget);
+            const pick = Math.floor(aiRoll(state.seed, state.tick, side, 400 + slotIdx) * others.length);
+            action.targetSlot = others[pick][0];
+        } else if (focusedTarget) {
+            action.targetSlot = focusedTarget;
+        }
+
+        actions.push(action);
+        availableEnergy -= energyCost;
     }
 
     return actions;

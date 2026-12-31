@@ -535,9 +535,8 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             };
             const dummyBot = {
                 'L-Arm': { instanceId: 'd-w', type: 'Waffe', slot: 'Arm', stats: { damage: 900, cooldown: 2000, hp: 100 }, currentHP: 100 },
-                'Rumpf': { instanceId: 'd-t', slot: 'Rumpf', stats: { hp: 200 }, currentHP: 60 }, // < 50% total HP (160/300 -> wait: 60+100=160/300=53%; set 40 -> 140/300=46%)
+                'Rumpf': { instanceId: 'd-t', slot: 'Rumpf', stats: { hp: 400 }, currentHP: 140 }, // 240/500 = 48% (< 50%), survives 1 hit
             };
-            dummyBot['Rumpf'].currentHP = 40;
 
             const state = createBattle({ robotA: vampBot, robotB: dummyBot, seed: 11 });
             expect(state.sides.a.setBonuses['Waffen des Blutsaugers']).toBe(4);
@@ -553,7 +552,8 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             expect(healEvt).toBeDefined();
             expect(state.sides.a.parts['Rumpf'].currentHP).toBe(400 + healEvt.healAmount);
 
-            // Unsterblichkeit (4): lethal hit to vampire torso revives to 30% HP (150)
+            // Unsterblichkeit (4): lethal hit to vampire torso revives to 30% HP
+            const expectedReviveHp = Math.round(state.sides.a.parts['Rumpf'].stats.hp * 0.30);
             state.sides.a.parts['L-Arm'].currentHP = 0;
             state.sides.a.parts['Beine'].currentHP = 0;
             state.sides.a.parts['Energie'].currentHP = 0;
@@ -561,8 +561,8 @@ describe('Battle Simulation (js/services/battleSim.js)', () => {
             const e2 = step(state, { b: [{ type: 'attack', slot: 'L-Arm' }] });
             const reviveEvt = e2.find(e => e.type === 'revive');
             expect(reviveEvt).toBeDefined();
-            expect(reviveEvt.healAmount).toBe(150);
-            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(150);
+            expect(reviveEvt.healAmount).toBe(expectedReviveHp);
+            expect(state.sides.a.parts['Rumpf'].currentHP).toBe(expectedReviveHp);
             expect(state.sides.a.setReviveUsed).toBe(true);
         });
 

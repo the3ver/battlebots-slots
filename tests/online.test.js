@@ -132,7 +132,7 @@ describe('botPayload validation & serialization', () => {
 
         expect(res.ok).toBe(true);
         expect(res.robot['L-Arm'].name).toBe('Laser-Pistole');
-        expect(res.robot['L-Arm'].currentHP).toBe(50);
+        expect(res.robot['L-Arm'].currentHP).toBe(ALL_PARTS.find((p) => p.id === 'wpn005').stats.hp);
         expect(getRobotPower(res.robot)).toBe(70 + 60 + 10);
     });
 
@@ -154,7 +154,12 @@ describe('botPayload validation & serialization', () => {
     });
 
     it('validates incoming packet version and size', () => {
+        expect(PROTOCOL_VERSION).toBe(2);
         expect(validateIncomingPacket({ type: 'hello', v: PROTOCOL_VERSION }).ok).toBe(true);
+        expect(validateIncomingPacket({ type: 'hello', v: 1 })).toMatchObject({
+            ok: false,
+            versionMismatch: true,
+        });
         expect(validateIncomingPacket({ type: 'hello', v: PROTOCOL_VERSION + 1 })).toMatchObject({
             ok: false,
             versionMismatch: true,
@@ -221,7 +226,7 @@ describe('createOnlineSession', () => {
 
         expect(getRobotPower(host.getState().remoteBot)).toBe(getRobotPower(robotB));
         expect(getRobotPower(guest.getState().remoteBot)).toBe(getRobotPower(robotA));
-        expect(host.getState().localBot['L-Arm'].currentHP).toBe(30);
+        expect(host.getState().localBot['L-Arm'].currentHP).toBe(ALL_PARTS.find((p) => p.id === 'wpn001').stats.hp);
         expect(robotA['L-Arm'].currentHP).toBe(1);
 
         host.leave();

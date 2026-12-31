@@ -1,4 +1,6 @@
-export const ALL_PARTS = [
+import { getSlotHpMultiplier } from './weaponEffectiveness.js';
+
+const RAW_PARTS = [
     // --- Waffen ---
     { id: 'wpn001', name: 'Rostiger Bohrer', type: 'Waffe', slot: 'Arm', cost: 20, rarity: 'gewöhnlich', category: 'Stich', stats: { damage: 8, cooldown: 2000, hp: 30 } },
     { id: 'wpn002', name: 'Schwere Stahlkugel', type: 'Waffe', slot: 'Arm', cost: 30, rarity: 'gewöhnlich', category: 'Schlag', stats: { damage: 15, cooldown: 3000, hp: 50 } },
@@ -10,11 +12,11 @@ export const ALL_PARTS = [
     { id: 'wpn008', name: 'Flammenwerfer', type: 'Waffe', slot: 'Arm', cost: 110, rarity: 'selten', category: 'Energie', stats: { damage: 25, cooldown: 2000, hp: 70, energyCost: 15 } },
     { id: 'wpn009', name: 'Kettenklinge', type: 'Waffe', slot: 'Arm', cost: 120, rarity: 'super_selten', category: 'Klinge', stats: { damage: 30, cooldown: 2200, hp: 80 } },
     { id: 'wpn010', name: 'Plasma-Werfer', type: 'Waffe', slot: 'Arm', cost: 150, rarity: 'super_selten', category: 'Energie', stats: { damage: 45, cooldown: 3500, hp: 60, energyCost: 25 } },
-    { id: 'wpn011', name: 'Splittergranate', type: 'Waffe', slot: 'Arm', cost: 180, rarity: 'super_selten', category: 'Explosiv', stats: { damage: 60, cooldown: 4500, hp: 30 } },
+    { id: 'wpn011', name: 'Splittergranate', type: 'Waffe', slot: 'Arm', cost: 180, rarity: 'super_selten', category: 'Explosiv', stats: { damage: 60, cooldown: 4500, hp: 80 } },
     { id: 'wpn012', name: 'Schock-Hammer', type: 'Waffe', slot: 'Arm', cost: 210, rarity: 'super_selten', category: 'Schlag', stats: { damage: 55, cooldown: 4000, hp: 110 } },
     { id: 'wpn013', name: 'Ionen-Disruptor', type: 'Waffe', slot: 'Arm', cost: 300, rarity: 'episch', category: 'Energie', stats: { damage: 40, cooldown: 3000, hp: 100, energyCost: 20 }, special: { effect: 'energy_drain', value: 25, text: 'Stiehlt dem Gegner 25 Energie bei Treffer' } },
     { id: 'wpn014', name: 'Vibro-Klinge', type: 'Waffe', slot: 'Arm', cost: 350, rarity: 'episch', category: 'Klinge', stats: { damage: 65, cooldown: 2500, hp: 120 }, special: { effect: 'armor_pierce', value: 1.3, text: 'Verursacht 30% Bonusschaden an Rumpfteilen' } },
-    { id: 'wpn015', name: 'Railgun', type: 'Waffe', slot: 'Arm', cost: 380, rarity: 'episch', category: 'Stich', stats: { damage: 150, cooldown: 6000, hp: 50 } },
+    { id: 'wpn015', name: 'Railgun', type: 'Waffe', slot: 'Arm', cost: 380, rarity: 'episch', category: 'Stich', stats: { damage: 150, cooldown: 6000, hp: 90 } },
     { id: 'wpn016', name: 'Klinge des Kriegsherrn', type: 'Waffe', slot: 'Arm', cost: 450, rarity: 'legendär', category: 'Klinge', stats: { damage: 70, cooldown: 2800, hp: 150 }, special: { effect: 'lifesteal', value: 0.15, text: 'Heilt 15% des verursachten Schadens' } },
     { id: 'wpn017', name: 'Partikel-Kanone', type: 'Waffe', slot: 'Arm', cost: 580, rarity: 'legendär', category: 'Energie', stats: { damage: 50, cooldown: 3000, hp: 130, energyCost: 25 }, special: { effect: 'rampage', value: 1.5, text: 'Schaden skaliert mit fehlenden HP (bis zu +50%)' } },
     { id: 'wpn018', name: 'Vampirzähne', type: 'Waffe', slot: 'Arm', cost: 200, rarity: 'super_selten', category: 'Stich', stats: { damage: 50, cooldown: 2000, hp: 100 }, setName: "Waffen des Blutsaugers" },
@@ -70,3 +72,16 @@ export const ALL_PARTS = [
     { id: 'tool001', name: 'Plasmaschneider', type: 'Werkzeug', cost: 250, rarity: 'selten', special: { effect: 'repair_discount', value: 0.10, text: 'Reparaturen sind 10% billiger' } },
     { id: 'tool002', name: 'Nano-Reparaturset', type: 'Werkzeug', cost: 500, rarity: 'episch', special: { effect: 'repair_discount', value: 0.25, text: 'Reparaturen sind 25% billiger' } },
 ];
+
+export const ALL_PARTS = RAW_PARTS.map((part) => {
+    if (!part.stats || typeof part.stats.hp !== 'number') return part;
+    const mult = getSlotHpMultiplier(part.slot);
+    if (mult === 1) return part;
+    return {
+        ...part,
+        stats: {
+            ...part.stats,
+            hp: Math.round(part.stats.hp * mult),
+        },
+    };
+});

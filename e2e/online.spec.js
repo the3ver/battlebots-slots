@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { CURRENT_VERSION } from '../js/config/constants.js';
+import { ALL_PARTS } from '../js/data/parts.js';
+import { PROTOCOL_VERSION } from '../js/net/botPayload.js';
 
 /**
  * Node-seitiger Test-Transport-Hub, der zwei getrennte Playwright Browser-Kontexte
@@ -225,7 +227,7 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             await expect(guestPage.locator('#online-local-power')).toHaveText('Wert: 140 C');
             await expect(guestPage.locator('#online-remote-power')).toHaveText('Wert: 60 C');
             await expect(guestPage.locator('#online-remote-bot')).toContainText('Rostiger Bohrer');
-            await expect(guestPage.locator('#online-remote-bot')).toContainText('HP 30');
+            await expect(guestPage.locator('#online-remote-bot')).toContainText(`HP ${ALL_PARTS.find((p) => p.id === 'wpn001').stats.hp}`);
 
             // Eigener Spielstand (beschädigte HP) wurde nicht verändert
             const savedHostHP = await hostPage.evaluate(() => {
@@ -273,10 +275,10 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             // 2. Manipulierte Bot-Daten (falsches Teil / HTML-Injection-Versuch)
             await hostPage.click('#online-create-btn');
             await expect(hostPage.locator('#online-room-code')).not.toHaveText('------');
-            await hub.injectPacket('host', { type: 'hello', v: 1 });
+            await hub.injectPacket('host', { type: 'hello', v: PROTOCOL_VERSION });
             await hub.injectPacket('host', {
                 type: 'bot',
-                v: 1,
+                v: PROTOCOL_VERSION,
                 slots: {
                     'L-Arm': 'arm001', // Panzerung im Waffen-Slot
                     'Rumpf': '<img src=x onerror=window.__xss=1>',

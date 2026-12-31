@@ -302,6 +302,17 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
         return slotEls[side]?.[slot] || null;
     }
 
+    function setSelectedTarget(slot) {
+        for (const s of ROBOT_SLOTS) {
+            const el = slotEls[enemySide]?.[s];
+            if (el) {
+                const active = Boolean(slot && s === slot && !el.classList.contains('is-destroyed') && !el.classList.contains('is-empty'));
+                el.classList.toggle('is-targeted', active);
+                el.dataset.targeted = active ? 'true' : 'false';
+            }
+        }
+    }
+
     function pickPartAtClientPoint(clientX, clientY) {
         if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
             return null;
@@ -324,6 +335,7 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
         syncFromSim,
         playAnimation,
         getPartObject,
+        setSelectedTarget,
         pickPartAtClientPoint,
         destroy,
     };
@@ -684,10 +696,23 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
     assembleBot(ownSide, true);
     assembleBot(enemySide, false);
 
-    // --- Reusable Combat Effects (Beam + Impact/Explosion Rings) ---
+    // --- Reusable Combat Effects (Beam + Impact/Explosion Rings + Target Reticle) ---
     const beamGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 1, 8));
     beamGeo.rotateX(Math.PI / 2);
     const ringEffectGeo = trackGeo(new THREE.TorusGeometry(0.32, 0.055, 8, 20));
+    const reticleGeo = trackGeo(new THREE.TorusGeometry(0.42, 0.045, 8, 28));
+    const reticleMat = trackMat(new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.92,
+        depthTest: false,
+    }));
+    const targetReticle = new THREE.Mesh(reticleGeo, reticleMat);
+    targetReticle.visible = false;
+    targetReticle.renderOrder = 999;
+    scene.add(targetReticle);
+    let selectedTargetSlot = null;
+
     const tmpVecA = new THREE.Vector3();
     const tmpVecB = new THREE.Vector3();
     const tmpMid = new THREE.Vector3();
@@ -896,6 +921,20 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         }
     }
 
+    function updateTargetReticle(nowSec, reduced) {
+        const entry = selectedTargetSlot ? bots[enemySide]?.slots?.[selectedTargetSlot] : null;
+        if (!entry || entry.destroyed) {
+            targetReticle.visible = false;
+            return;
+        }
+        getSlotWorldPos(enemySide, selectedTargetSlot, tmpVecA);
+        targetReticle.position.copy(tmpVecA);
+        targetReticle.lookAt(camera.position);
+        const pulse = reduced ? 1 : (1 + Math.sin(nowSec * 6.5) * 0.1);
+        targetReticle.scale.set(pulse, pulse, pulse);
+        targetReticle.visible = true;
+    }
+
     function renderSingleFrame(dt = 0, nowMs = performance.now()) {
         if (disposed) return;
         updateCameraAndSize();
@@ -903,6 +942,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         const nowSec = nowMs * 0.001;
         applyBotFrame(bots[ownSide], dt, nowSec, reduced);
         applyBotFrame(bots[enemySide], dt, nowSec, reduced);
+        updateTargetReticle(nowSec, reduced);
         updateEffects(dt, reduced);
         renderer.render(scene, camera);
     }
@@ -1102,6 +1142,13 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         return bots[side]?.slots?.[slot]?.slotGroup || null;
     }
 
+    function setSelectedTarget(slot) {
+        selectedTargetSlot = typeof slot === 'string' ? slot : null;
+        if (!disposed && isReducedMotionFn()) {
+            renderSingleFrame(0, performance.now());
+        }
+    }
+
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
 
@@ -1153,6 +1200,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         syncFromSim,
         playAnimation,
         getPartObject,
+        setSelectedTarget,
         pickPartAtClientPoint,
         onMotionChange,
         destroy,
@@ -1176,6 +1224,7 @@ export function mountArenaScene(container, sim, options = {}) {
             syncFromSim() {},
             playAnimations() {},
             getPartObject: () => null,
+            setSelectedTarget() {},
             pickPartAtClientPoint: () => null,
             destroy() {},
         };
@@ -1189,6 +1238,8 @@ export function mountArenaScene(container, sim, options = {}) {
     let activeRenderer = null;
     const pendingAnimations = [];
     let latestSim = sim;
+    let currentTargetSlot = null;
+    let currentTargetStrong = false;
 
     const motionQuery = queryReducedMotion();
     const isReducedMotion = () => Boolean(motionQuery?.matches);
@@ -1205,6 +1256,29 @@ export function mountArenaScene(container, sim, options = {}) {
     container.dataset.renderMode = 'loading';
     createNameplatesLayer(container, ownSide, enemySide);
     const calloutLayer = createStageCalloutLayer(container);
+    const targetPill = document.createElement('div');
+    targetPill.className = 'arena-target-pill hidden';
+    targetPill.dataset.targetSlot = '';
+    targetPill.dataset.targetStrong = 'false';
+    container.appendChild(targetPill);
+
+    function syncTargetPill() {
+        if (!targetPill) return;
+        if (!currentTargetSlot) {
+            targetPill.classList.add('hidden');
+            targetPill.dataset.targetSlot = '';
+            targetPill.dataset.targetStrong = 'false';
+            targetPill.textContent = '';
+            return;
+        }
+        targetPill.classList.remove('hidden');
+        targetPill.dataset.targetSlot = currentTargetSlot;
+        targetPill.dataset.targetStrong = currentTargetStrong ? 'true' : 'false';
+        targetPill.classList.toggle('is-strong', currentTargetStrong);
+        targetPill.textContent = currentTargetStrong
+            ? `🎯 Ziel: ${getSlotShortLabel(currentTargetSlot)} · stark`
+            : `🎯 Ziel: ${getSlotShortLabel(currentTargetSlot)}`;
+    }
     const calloutTimers = new Set();
     const activeCallouts = { left: [], right: [] };
 
@@ -1263,8 +1337,16 @@ export function mountArenaScene(container, sim, options = {}) {
         let priority = false;
 
         if (anim.type === 'hit') {
-            text = anim.special === 'last_stand' ? (anim.text || 'Überlebt!') : `-${anim.damage}`;
-            tone = anim.special === 'last_stand' ? 'cyan' : (anim.reflected ? 'purple' : 'damage');
+            if (anim.special === 'last_stand') {
+                text = anim.text || 'Überlebt!';
+                tone = 'cyan';
+            } else if (anim.strong) {
+                text = `-${anim.damage} STARK!`;
+                tone = 'strong';
+            } else {
+                text = `-${anim.damage}`;
+                tone = anim.reflected ? 'purple' : 'damage';
+            }
         } else if (anim.type === 'dodge') {
             text = anim.text || 'Ausgewichen!';
             tone = 'cyan';
@@ -1300,6 +1382,9 @@ export function mountArenaScene(container, sim, options = {}) {
     function flushPending() {
         if (!activeRenderer || destroyed) return;
         activeRenderer.syncFromSim(latestSim);
+        if (activeRenderer.setSelectedTarget) {
+            activeRenderer.setSelectedTarget(currentTargetSlot);
+        }
         while (pendingAnimations.length > 0) {
             const anim = pendingAnimations.shift();
             activeRenderer.playAnimation(anim);
@@ -1330,7 +1415,8 @@ export function mountArenaScene(container, sim, options = {}) {
                     activateFallback2D();
                 }
             })
-            .catch(() => {
+            .catch((err) => {
+                console.warn('[arenaScene] 3D-Initialisierung fehlgeschlagen, wechsle auf 2D-Rückfall:', err);
                 activateFallback2D();
             });
     }
@@ -1358,6 +1444,14 @@ export function mountArenaScene(container, sim, options = {}) {
         },
         getPartObject(side, slot) {
             return activeRenderer ? activeRenderer.getPartObject(side, slot) : null;
+        },
+        setSelectedTarget(slot, opts = {}) {
+            currentTargetSlot = typeof slot === 'string' ? slot : null;
+            currentTargetStrong = Boolean(currentTargetSlot && opts.strong);
+            syncTargetPill();
+            if (activeRenderer?.setSelectedTarget) {
+                activeRenderer.setSelectedTarget(currentTargetSlot);
+            }
         },
         pickPartAtClientPoint(clientX, clientY) {
             return activeRenderer ? activeRenderer.pickPartAtClientPoint(clientX, clientY) : null;
