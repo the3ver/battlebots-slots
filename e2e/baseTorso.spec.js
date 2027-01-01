@@ -17,6 +17,12 @@ async function shot(page, name) {
     await page.setViewportSize(before);
 }
 
+/** Für die Bilder: Toast ablaufen lassen, Roboter-Slots nach oben. */
+async function showSlots(page) {
+    await page.clock.runFor(5000);
+    await page.locator('#robot-slots-visual').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+}
+
 /** Neuer Spieler: leerer Speicher, Neuigkeiten weggeklickt. */
 async function newPlayer(page, path = '/') {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -63,6 +69,7 @@ test('Neuer Spieler kämpft mit nur einer Waffe und kauft danach einen Rumpf', a
     await expect(torsoSlot).toContainText('Fest eingebaut');
     await expect(torsoSlot).toContainText('ab 180 HP');
     await expect(torsoSlot.locator('button')).toHaveCount(0);
+    await showSlots(page);
     await shot(page, '1-werkstatt-basis-rumpf');
 
     await page.click('#nav-arena');
@@ -89,6 +96,7 @@ test('Neuer Spieler kämpft mit nur einer Waffe und kauft danach einen Rumpf', a
     await equipEverything(page);
     await expect(torsoSlot).toContainText(torso.name);
     await expect(torsoSlot).not.toContainText('Basis-Rumpf');
+    await showSlots(page);
     await shot(page, '4-werkstatt-gekaufter-rumpf');
 
     // Nach dem Ablegen ist der Basis-Rumpf wieder da
