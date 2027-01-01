@@ -11,6 +11,7 @@ import { gameState, createInitialPlayer, createInitialBattleState } from './stat
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldShowWhatsNew } from './services/storage.js';
 import { createAutoSaver, resolveStartupSave, isValidPlayerSave, SAVE_PAUSED_MESSAGE } from './services/autoSave.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
+import { currentRobot } from './services/catalog.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
     generateOpponent,
@@ -496,7 +497,7 @@ function initAiStartDelays(sim, rng = Math.random) {
 function launchBattleWithOpponent(opponent, battleMeta = null) {
     gameState.opponent = opponent;
     const sim = createBattle({
-        robotA: gameState.player.robot,
+        robotA: currentRobot(gameState.player.robot),
         robotB: gameState.opponent,
         seed: createBattleSeed(),
     });

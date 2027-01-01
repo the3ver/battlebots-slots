@@ -5,13 +5,21 @@ import { RARITY_CONFIG, TYPE_ICONS, SLOT_POSITIONS } from '../config/rarity.js';
 import { SET_BONUSES } from '../data/setBonuses.js';
 import { getCategoryStrengthInfo } from '../data/weaponEffectiveness.js';
 import { calculateRepairCost, calculateSellPrice, getActiveSetBonuses } from '../services/workshop.js';
+import { currentPart, currentRobot } from '../services/catalog.js';
 import { partViewerManager } from './partViewerManager.js';
 
 export function renderWorkshop(player, handlers = {}) {
-    renderRobotSlots(player, handlers);
-    renderInventory(player, handlers);
-    renderWorkshopTools(player);
-    renderActiveSetBonuses(player);
+    // Display copy with today's values; the handlers act on the saved player by instanceId
+    const view = {
+        ...player,
+        robot: currentRobot(player?.robot),
+        inventory: (player?.inventory || []).map(currentPart),
+        tools: (player?.tools || []).map(currentPart),
+    };
+    renderRobotSlots(view, handlers);
+    renderInventory(view, handlers);
+    renderWorkshopTools(view);
+    renderActiveSetBonuses(view);
 }
 
 export function unmountWorkshopPreviews() {

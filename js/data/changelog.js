@@ -26,7 +26,17 @@ export const CHANGELOG_HISTORY = [
             {
                 icon: '🧾',
                 title: "Deine alten Teile",
-                description: "Beim Verkaufen und Reparieren zählt der niedrigere Preis: der, den du bezahlt hast, oder der heutige. Für die Bot-Stärke und den Gegner zählt der heutige."
+                description: "Beim Verkaufen und Reparieren zählt der niedrigere Preis: der, den du bezahlt hast, oder der heutige. Für die Bot-Stärke und den Gegner zählt der heutige. Ihre Kampfwerte sind überall die heutigen, HP und Schäden bleiben."
+            },
+            {
+                icon: '📡',
+                title: "Online nur mit gleichem Stand",
+                description: "Online verbinden sich nur noch Spieler mit 1.6.0 oder neuer untereinander, damit beide denselben Bot mit denselben Werten sehen. Lade die Seite neu, falls die Verbindung abgelehnt wird."
+            },
+            {
+                icon: '🔋',
+                title: "Energie des Gegners lesbar",
+                description: "Am Telefon schneidet ein langer Gegnername die Energiezahl nicht mehr ab."
             }
         ]
     },

@@ -850,9 +850,14 @@ body.arena-mode .cyber-nav {
     font-size: 0.72rem;
     font-weight: 800;
     white-space: nowrap;
+    /* Lange Gegnernamen werden gekürzt, die Energiezahl bleibt ganz */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .arena-energy-value {
+    flex-shrink: 0;
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 700;

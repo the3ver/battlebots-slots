@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
-import { calculateRepairCost, calculateSellPrice, equipAll } from '../js/services/workshop.js';
+import { calculateRepairCost, calculateSellPrice, equipAll, repairItem, sellItem } from '../js/services/workshop.js';
 import { getRobotPower } from '../js/services/battleEngine.js';
 import { buyMarketItem } from '../js/services/market.js';
 import { createInitialPlayer } from '../js/state/gameState.js';
@@ -70,5 +70,19 @@ describe('Spielstand mit alten Preisen', () => {
         expect(isValidPlayerSave(player)).toBe(true);
         equipAll(player);
         expect(player.robot.Energie.id).toBe('pwr011');
+    });
+});
+
+// isValidPlayerSave lässt Teile ohne Preis durch
+describe.each(['wpn005', 'gibt-es-nicht'])('Teil %s ohne gespeicherten Preis', (id) => {
+    const bare = () => ({ id, name: 'X', type: 'Waffe', slot: 'Arm', instanceId: 'i', stats: { hp: 100 }, currentHP: 50 });
+
+    it('lässt sich reparieren und verkaufen, Credits bleiben eine Zahl', () => {
+        const player = { ...createInitialPlayer(), inventory: [bare()] };
+        expect(Number.isFinite(calculateRepairCost(player.inventory[0]))).toBe(true);
+        expect(repairItem(player, 'i').success).toBe(true);
+        expect(sellItem(player, 'i').success).toBe(true);
+        expect(Number.isFinite(player.credits)).toBe(true);
+        expect(isValidPlayerSave(player)).toBe(true);
     });
 });

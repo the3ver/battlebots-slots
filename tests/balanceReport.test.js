@@ -3,7 +3,7 @@ import { meanInterval, shareInterval, quantileInterval, judgeWinShare, familyZ }
 import { applyOverrides, buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from '../scripts/balanceOverrides.mjs';
 import { buildsForBudget, budgetsForPart, measurePartInBudget, summarizeParts } from '../scripts/balanceParts.mjs';
 import { budgetsWith, comparisonBudgets } from '../scripts/balanceReportData.mjs';
-import { describeEffect } from '../scripts/balanceReportRender.mjs';
+import { describeEffect, partShares } from '../scripts/balanceReportRender.mjs';
 import { PROPOSALS } from '../scripts/balanceProposals.mjs';
 import { createPool, defaultPoolSize } from '../scripts/balancePool.mjs';
 import { chooseStrategyInputs } from '../scripts/balanceStrategies.mjs';
@@ -193,6 +193,14 @@ describe('Wirkung eines Vorschlags', () => {
         const effect = describeEffect({ checks: [check('a', '1'), check('b', '9', false)] }, base);
         expect(effect).toMatchObject({ passed: 1, total: 2 });
         expect(effect.changed.map((c) => c.name)).toEqual(['b']);
+    });
+});
+
+describe('Siegquote geänderter Teile', () => {
+    it('zeigt "–", wenn die Ist-Messung fehlt', () => {
+        const row = { part: { id: 'wpn001', name: 'Bohrer' }, mean: 0.5, half: 0.02, fights: 100 };
+        expect(partShares({ parts: [row], partsBefore: [] })).toEqual(['Bohrer: 50,0 ±2,0 % (Ist –)']);
+        expect(partShares({ parts: [row], partsBefore: [row] })).toEqual(['Bohrer: 50,0 ±2,0 % (Ist 50,0 ±2,0 %)']);
     });
 });
 

@@ -185,6 +185,15 @@ function proposalSummary({ proposals }) {
     }));
 }
 
+/** Win share of each changed part of a proposal, next to the unchanged game. */
+export function partShares(variant) {
+    const before = new Map(variant.partsBefore.map((row) => [row.part.id, row]));
+    return variant.parts.map((row) => {
+        const was = before.get(row.part.id);
+        return `${row.part.name}: ${share(row)} % (Ist ${was ? `${share(was)} %` : '–'})`;
+    });
+}
+
 function proposalSection({ proposals }) {
     const base = proposals[0];
     const n = base.bosses[0].fights;
@@ -198,8 +207,7 @@ function proposalSection({ proposals }) {
     ]);
     const details = proposals.slice(1).map((v) => {
         const e = describeEffect(v, base);
-        const before = new Map(v.partsBefore.map((row) => [row.part.id, row]));
-        const shares = v.parts.map((row) => `${row.part.name}: ${share(row)} % (Ist ${share(before.get(row.part.id))} %)`);
+        const shares = partShares(v);
         return [
             `<details><summary><b>${v.id}</b> ${v.title}: ${e.passed}/${e.total}, ${e.changed.length} Werte geändert</summary>`,
             '',

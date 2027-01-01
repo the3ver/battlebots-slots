@@ -9,6 +9,8 @@ function makePart(id, overrides = {}) {
         instanceId: `e2e-${id}-${Math.random().toString(36).slice(2, 7)}`,
         currentHP: base.stats?.hp ?? 50,
         ...overrides,
+        // Verstärkte Teile brauchen eine eigene ID: Katalog-Teile kämpfen mit den Katalogwerten
+        ...(overrides.stats && { id: `e2e-${id}` }),
     };
 }
 

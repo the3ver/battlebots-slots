@@ -30,3 +30,34 @@ test('Spielstand mit alten Preisen lädt, der Verkauf zählt den niedrigeren Pre
     await expect(page.locator('#player-credits')).toHaveText('188');
     expect(errors).toEqual([]);
 });
+
+test('Partikel-Kanone aus 1.5.0 trifft in Werkstatt und Kampf mit dem heutigen Wert', async ({ page }) => {
+    const cannon = owned('wpn017', 580);
+    cannon.stats.damage = 50;
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await page.goto('/');
+    await page.evaluate(({ version, save }) => {
+        localStorage.clear();
+        localStorage.setItem('roboArena_lastSeenVersion', version);
+        localStorage.setItem('roboArenaSave_v1', JSON.stringify(save));
+    }, {
+        version: CURRENT_VERSION,
+        save: {
+            credits: 100, tools: [], inventory: [{ ...cannon, instanceId: 'spare' }],
+            robot: { 'L-Arm': cannon, 'R-Arm': null, Rumpf: owned('arm006', 90), Beine: null, Energie: owned('pwr004', 80) },
+        },
+    });
+    await page.reload();
+
+    await expect(page.locator('#inventory-items')).toContainText(/DAMAGE\s*65/);
+    await page.click('#nav-arena');
+    await page.click('#ladder-start-battle-btn');
+    const damage = await page.evaluate(async () => {
+        const { gameState } = await import('/js/state/gameState.js');
+        return gameState.battleState.sim.sides.a.parts['L-Arm'].stats.damage;
+    });
+    expect(damage).toBe(65);
+    // Gespeichert bleibt, was gespeichert war
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('roboArenaSave_v1')));
+    expect(stored.robot['L-Arm'].stats.damage).toBe(50);
+});
