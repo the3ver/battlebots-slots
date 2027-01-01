@@ -11,7 +11,7 @@ const TASKS = {
     mirror: (t) => measureMatchupBySpec(t.spec),
     boss: (t) => measureBossArena(t.arenaId, t.totalFights, t.options),
     progression: (t) => runProgressionBatch(t.startSeed, t.count, t.options),
-    part: (t) => measurePartInBudget(t.partId, t.budget, t.pairs),
+    part: (t) => measurePartInBudget(t.partId, t.budget, t.pairs, t.salt),
 };
 
 export function runTask(task) {

@@ -3,7 +3,7 @@ import { ARENAS } from '../js/data/arenas.js';
 import { formatFights } from './balanceLadder.mjs';
 import { PART_BUDGETS } from './balanceParts.mjs';
 import { damagePerSecond } from './balanceReportData.mjs';
-import { quantileInterval, shareInterval } from './balanceStats.mjs';
+import { familyZ, quantileInterval, shareInterval } from './balanceStats.mjs';
 
 const num = (v, digits = 1) => v.toFixed(digits).replace('.', ',');
 const table = (header, rows) => [
@@ -25,12 +25,30 @@ const seconds = (values) => {
 };
 const FIXED_LABEL = { null: 'automatisch' };
 
-function partsSection({ parts }) {
+const share = (r) => `${num(r.mean * 100)} ±${num(r.half * 100)}`;
+
+function confirmationTable({ parts, confirmed }) {
+    const first = new Map(parts.map((r) => [r.part.id, r]));
+    return table(
+        ['Teil', 'Preis', 'erste Messung %', 'erstes Urteil', 'Nachmessung %', 'Kämpfe', 'gesichert'],
+        [...confirmed].sort((a, b) => b.mean - a.mean).map((r) => {
+            const before = first.get(r.part.id);
+            return [
+                `${r.part.name} (${r.part.id})`, String(r.part.cost), share(before),
+                before.verdict || `nur unkorrigiert ${before.uncorrected}`,
+                share(r), String(r.fights), r.verdict || 'nein',
+            ];
+        }),
+    );
+}
+
+function partsSection(data) {
+    const { parts, confirmed } = data;
     const rows = [...parts].sort((a, b) => a.part.slot.localeCompare(b.part.slot) || b.mean - a.mean);
     return [
         '## 1. Siegquote je Teil bei gleichem Gesamtwert',
         '',
-        `Zufällige volle Bots (2 Waffen, Rumpf, Beine, Energie) mit gleichem Gesamtwert (±5 %) in den Preisstufen ${PART_BUDGETS.join(', ')} C, beide Seiten als "Mensch" gespielt, je Paar zweimal mit getauschten Seiten. Ein Teil zählt in den Stufen, in denen es 2,5 bis 40 % des Werts kostet. Energiewaffen nur mit ausreichendem Kern. ± = 95-%-Intervall über die Paare. "stark" / "schwach" nur, wenn das ganze Intervall über 57 % bzw. unter 43 % liegt. Spalten je Stufe sind Einzelwerte mit etwa dreimal so breitem Intervall.`,
+        `Zufällige volle Bots (2 Waffen, Rumpf, Beine, Energie) mit gleichem Gesamtwert (±5 %) in den Preisstufen ${PART_BUDGETS.join(', ')} C, beide Seiten als "Mensch" gespielt, je Paar zweimal mit getauschten Seiten. Ein Teil zählt in den Stufen, in denen es 2,5 bis 40 % des Werts kostet. Energiewaffen nur mit ausreichendem Kern. ± = 95-%-Intervall über die Paare. "stark" / "schwach" nur, wenn das Intervall ganz über 57 % bzw. unter 43 % liegt, und zwar nach Bonferroni-Korrektur für alle ${parts.length} verglichenen Teile (z = ${num(familyZ(parts.length), 2)} statt 1,96). Spalten je Stufe sind Einzelwerte, ihr Intervall ist um etwa die Wurzel aus der Zahl der Stufen breiter (1,4 bis 2,2).`,
         '',
         table(
             ['Teil', 'Slot', 'Preis', 'Siege %', '±', 'Kämpfe', 'Urteil', ...PART_BUDGETS.map(String)],
@@ -40,6 +58,12 @@ function partsSection({ parts }) {
                 ...PART_BUDGETS.map((b) => (r.byBudget[b] === undefined ? '–' : num(r.byBudget[b] * 100, 0))),
             ]),
         ),
+        '',
+        '### Nachmessung der auffälligen Teile',
+        '',
+        `Alle Teile, deren unkorrigiertes Intervall außerhalb liegt, mit neuen Paaren und Seeds (nicht mit der ersten Messung zusammengelegt). "gesichert": auch die Nachmessung liegt nach Bonferroni-Korrektur für diese ${confirmed.length} Teile außerhalb.`,
+        '',
+        confirmationTable(data),
     ].join('\n');
 }
 
@@ -117,19 +141,20 @@ function ladderSection({ boss5, ladder, fights }) {
 
 function knowledgeSection({ knowledge }) {
     const label = { full: 'wie im Spiel', blind: 'ohne Abklingzeiten', nodash: 'dasht nie' };
-    const main = knowledge[0].main.totalFights;
+    const human = { full: 'kennt Gegner-Timer', blind: 'ohne Gegner-Timer' };
+    const decidedMain = (k) => k.main.strat1Wins + k.main.strat2Wins;
     const rows = knowledge.map((k) => [
-        `KI ${label[k.ai]}, Mensch ${label[k.human]}`,
-        rate(k.main.strat1Pct, main),
+        `KI ${label[k.ai]}, Mensch ${human[k.human]}`,
+        rate(k.main.strat1Pct, decidedMain(k)),
         ...k.bosses.map((b) => rate(b.matching.winPct, decided(b.matching))),
         ...k.bosses.map((b) => rate(b.unsuitable.winPct, decided(b.unsuitable))),
     ]);
     return [
         '## 5. Was die Gegner-KI weiß',
         '',
-        'Die Arena zeigt vom Gegner HP und Energie, Abklingbalken nur für die eigene Seite (`updateCooldownsAndButtons(bs, { ownSide: \'a\' })` in js/main.js). `hasIncomingThreat` in js/services/battleSim.js liest dagegen `enemy.lastAttackMs` und `getEffectiveCooldown` und löst den Dash aus, wenn eine Spielerwaffe in höchstens 250 ms bereit ist. Die Zielwahl (`pickFocusedCategoryTarget`) nutzt nur sichtbare Werte. Der simulierte "Mensch" (scripts/balanceStrategies.mjs) liest dieselben Zeiten der KI. "ohne Abklingzeiten": Jede intakte, bezahlbare Gegnerwaffe gilt als schussbereit, der Dash kommt also nach eigenem Takt. Ein Mensch kann die Zeiten aus den Angriffsanimationen schätzen, aber nicht ablesen: Ein realer Spieler liegt zwischen "Mensch wie im Spiel" und "Mensch ohne Abklingzeiten".',
+        'Die Arena zeigt vom Gegner HP und Energie, Abklingbalken nur für die eigene Seite (`updateCooldownsAndButtons(bs, { ownSide: \'a\' })` in js/main.js). `hasIncomingThreat` in js/services/battleSim.js liest dagegen `enemy.lastAttackMs` und `getEffectiveCooldown` und löst den Dash aus, wenn eine Spielerwaffe in höchstens 250 ms bereit ist. Die Zielwahl (`pickFocusedCategoryTarget`) nutzt nur sichtbare Werte. Der simulierte "Mensch" (scripts/balanceStrategies.mjs) liest dieselben Zeiten der KI. "ohne Abklingzeiten": Jede intakte, bezahlbare Gegnerwaffe gilt als schussbereit, der Dash kommt also nach eigenem Takt. Ein Mensch kann die Zeiten aus den Angriffsanimationen schätzen, aber nicht ablesen: Ein realer Spieler liegt zwischen "Mensch kennt Gegner-Timer" (so messen alle Zielprüfungen) und "Mensch ohne Gegner-Timer".',
         '',
-        `Siege % des Spielers (±95 %; Mensch gegen KI: ${main} Kämpfe, Boss: feste Aufbauten).`,
+        `Siege % des Spielers aus entschiedenen Kämpfen (±95 %; Mensch gegen KI: ${knowledge[0].main.totalFights} Kämpfe, Boss: feste Aufbauten).`,
         '',
         table(['Wissen', 'Mensch vs KI', ...ARENAS.map((a) => `B${a.id} passend`), ...ARENAS.map((a) => `B${a.id} unpassend`)], rows),
     ].join('\n');
@@ -201,15 +226,15 @@ function proposalSection({ proposals }) {
 }
 
 export function summaryLines(data) {
-    const named = (verdict) => data.parts.filter((p) => p.verdict === verdict)
+    const named = (verdict) => data.confirmed.filter((p) => p.verdict === verdict)
         .sort((a, b) => Math.abs(b.mean - 0.5) - Math.abs(a.mean - 0.5));
-    const list = (rows) => rows.slice(0, 5).map((r) => `${r.part.name} ${num(r.mean * 100, 0)} %`).join(', ') || 'keines';
+    const list = (rows) => rows.map((r) => `${r.part.name} ${num(r.mean * 100, 0)} %`).join(', ') || 'keines';
     const wrong = (id, target) => data.wrongWeapon[id - 1].targets.find((t) => t.fixedTarget === target).result;
     const [full, blind] = data.knowledge;
     const bossMedians = data.bossBuilds.map((b) => num(quantileInterval(b.matching.durations, 0.5).value, 0));
     return [
-        `Zu stark für den Preis (${named('stark').length} Teile): ${list(named('stark'))}.`,
-        `Zu schwach für den Preis (${named('schwach').length} Teile): ${list(named('schwach'))}.`,
+        `Gesichert zu stark für den Preis (${named('stark').length} Teile): ${list(named('stark'))}.`,
+        `Gesichert zu schwach für den Preis (${named('schwach').length} Teile): ${list(named('schwach'))}.`,
         `Kampfdauer Boss 1 bis 5 (Median, passende Waffe): ${bossMedians.join(' / ')} s.`,
         `Boss 3 mit falscher Waffe: ${num(wrong(3, null).unsuitable.winPct)} % Siege, Boss 4: ${num(wrong(4, null).unsuitable.winPct)} % (Boss 4 mit Ziel L-Arm: ${num(wrong(4, 'L-Arm').unsuitable.winPct)} %, passend dann ${num(wrong(4, 'L-Arm').matching.winPct)} %).`,
         `Bis Boss 5: Median ${formatFights(data.boss5.median)}, P90 ${formatFights(data.boss5.p90)}, je Seed-Block ${data.boss5.blockMedians.map(formatFights).join(' / ')} (Ziel 30 bis 60).`,
@@ -235,7 +260,10 @@ export function renderReport(data) {
         ladderSection(data),
         '',
         knowledgeSection(data),
-        ...(data.proposals ? ['', proposalSection(data)] : []),
+        '',
+        data.proposals
+            ? proposalSection(data)
+            : 'Vorschläge und ihre Wirkung auf alle Ziele (Abschnitt 6) misst erst `npm run balance:report -- --vorschlaege`.',
         '',
     ].join('\n');
 }

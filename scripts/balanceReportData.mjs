@@ -4,27 +4,32 @@ import { ARENAS } from '../js/data/arenas.js';
 import { ROBOT_SLOTS } from '../js/services/battleSim.js';
 import { BOSS_MATCHUP_BUILDS, summarizeProgressionRuns, summarizeSeedBlocks } from './balanceLadder.mjs';
 import { budgetsForPart, summarizeParts } from './balanceParts.mjs';
+import { applyOverrides } from './balanceOverrides.mjs';
 import { runBalanceSuite, runSeedBlocks, SEED_BLOCK_RUNS } from './balanceSuite.mjs';
 import { PROPOSALS } from './balanceProposals.mjs';
 
 // Sized for about a minute on 6 workers, --scale multiplies them
 const PAIRS_PER_PART_AND_BUDGET = 50;
+const PAIRS_TO_CONFIRM = 250; // fresh pairs for parts the first round flags
 const BOSS_FIGHTS = 300;
 const TARGET_FIGHTS = 300; // per boss loadout and fixed target
 const HUMAN_VS_AI_FIGHTS = 1200;
 
-const build = (label, [l, r, torso, legs, core]) =>
-    ({ label, parts: { 'L-Arm': l, 'R-Arm': r, Rumpf: torso, Beine: legs, Energie: core } });
-
-// Right and wrong weapon category with (almost) the same damage per second and otherwise
-// the same parts, as measured for PR #24
-export const EQUAL_DPS_BUILDS = {
-    1: { matching: build('Schlag', ['wpn002', 'wpn002', 'arm002', 'leg001', 'pwr001']), unsuitable: build('Stich', ['wpn004', 'wpn004', 'arm002', 'leg001', 'pwr001']) },
-    2: { matching: build('Energie', ['wpn005', 'wpn005', 'arm004', 'leg004', 'pwr004']), unsuitable: build('Stich', ['wpn006', 'wpn006', 'arm004', 'leg004', 'pwr004']) },
-    3: { matching: build('Stich', ['wpn006', 'wpn006', 'arm008', 'leg007', 'pwr006']), unsuitable: build('Klinge', ['wpn009', 'wpn003', 'arm008', 'leg007', 'pwr006']) },
-    4: { matching: build('Stich', ['wpn015', 'wpn006', 'arm009', 'leg008', 'pwr008']), unsuitable: build('Energie', ['wpn017', 'wpn017', 'arm009', 'leg008', 'pwr008']) },
-    5: { matching: build('Klinge', ['wpn016', 'wpn014', 'arm011', 'leg010', 'pwr010']), unsuitable: build('Stich', ['wpn015', 'wpn018', 'arm011', 'leg010', 'pwr010']) },
+// Wrong weapon category with (almost) the damage per second of the right one from
+// BOSS_MATCHUP_BUILDS, otherwise the same parts, as measured for PR #24
+const WRONG_WEAPONS = {
+    1: ['Stich', 'wpn004', 'wpn004'],
+    2: ['Stich', 'wpn006', 'wpn006'],
+    3: ['Klinge', 'wpn009', 'wpn003'],
+    4: ['Energie', 'wpn017', 'wpn017'],
+    5: ['Stich', 'wpn015', 'wpn018'],
 };
+
+export const EQUAL_DPS_BUILDS = Object.fromEntries(Object.entries(WRONG_WEAPONS).map(([arenaId, [label, left, right]]) => {
+    const { matching } = BOSS_MATCHUP_BUILDS[arenaId];
+    const unsuitable = { label, parts: { ...matching.parts, 'L-Arm': left, 'R-Arm': right } };
+    return [arenaId, { matching, unsuitable }];
+}));
 
 export function damagePerSecond({ parts }) {
     return ['L-Arm', 'R-Arm'].reduce((sum, slot) => {
@@ -36,11 +41,33 @@ export function damagePerSecond({ parts }) {
 const bossTask = (pool, arenaId, totalFights, options, overrides) =>
     pool.run({ type: 'boss', arenaId, totalFights, options, overrides });
 
+/** The price steps of a part at the price the overrides give it. */
+export function budgetsWith(partId, overrides) {
+    const restore = applyOverrides(overrides);
+    try {
+        return budgetsForPart(ALL_PARTS.find((p) => p.id === partId));
+    } finally {
+        restore();
+    }
+}
+
+function partCells(pool, part, pairs, { salt, overrides } = {}) {
+    return budgetsWith(part.id, overrides).map((budget) =>
+        pool.run({ type: 'part', partId: part.id, budget, pairs, salt, overrides }));
+}
+
+/**
+ * First round over all parts; whatever looks too strong or weak there is measured again
+ * with fresh pairs, which are not pooled with the first ones.
+ */
 async function measureParts(pool, scale) {
-    const pairs = Math.round(PAIRS_PER_PART_AND_BUDGET * scale);
-    const cells = await Promise.all(ALL_PARTS.filter((p) => p.type !== 'Werkzeug').flatMap((part) =>
-        budgetsForPart(part).map((budget) => pool.run({ type: 'part', partId: part.id, budget, pairs }))));
-    return summarizeParts(cells);
+    const round = async (parts, pairs, salt) => Promise.all(parts.flatMap((part) =>
+        partCells(pool, part, Math.round(pairs * scale), { salt })));
+    const combat = ALL_PARTS.filter((p) => p.type !== 'Werkzeug');
+    const rows = summarizeParts(await round(combat, PAIRS_PER_PART_AND_BUDGET));
+    const suspects = rows.filter((r) => r.uncorrected).map((r) => r.part);
+    const confirmed = summarizeParts(await round(suspects, PAIRS_TO_CONFIRM, 'nachmessung'));
+    return { rows, confirmed };
 }
 
 async function measureKnowledge(pool, scale) {
@@ -86,7 +113,7 @@ async function measureBossPairs(pool, arenaId, scale, overrides) {
 
 async function measureProposals(pool, scale) {
     const variants = [{ id: 'Ist', title: 'Ist-Stand', overrides: {} }, ...PROPOSALS];
-    const pairs = Math.round(PAIRS_PER_PART_AND_BUDGET * scale);
+    const pairs = Math.round(PAIRS_TO_CONFIRM * scale);
     const results = [];
     // One after the other: each variant already fills the pool
     for (const variant of variants) {
@@ -94,8 +121,8 @@ async function measureProposals(pool, scale) {
         const [suite, bosses, cells] = await Promise.all([
             runBalanceSuite(pool, { overrides: variant.overrides }),
             Promise.all([3, 4].map((id) => measureBossPairs(pool, id, scale, variant.overrides))),
-            Promise.all(ALL_PARTS.filter((p) => changed.includes(p.id)).flatMap((part) => budgetsForPart(part)
-                .map((budget) => pool.run({ type: 'part', partId: part.id, budget, pairs, overrides: variant.overrides })))),
+            Promise.all(ALL_PARTS.filter((p) => changed.includes(p.id))
+                .flatMap((part) => partCells(pool, part, pairs, { overrides: variant.overrides }))),
         ]);
         results.push({ ...variant, checks: suite.checks, boss5: suite.boss5, bosses, parts: summarizeParts(cells) });
     }
@@ -105,7 +132,7 @@ async function measureProposals(pool, scale) {
 export async function collectReport(pool, { scale = 1, proposals = false } = {}) {
     const runsPerBlock = Math.round(SEED_BLOCK_RUNS * scale);
     const bossFights = Math.round(BOSS_FIGHTS * scale);
-    const [parts, blocks, bossBuilds, wrongWeapon, knowledge] = await Promise.all([
+    const [partRounds, blocks, bossBuilds, wrongWeapon, knowledge] = await Promise.all([
         measureParts(pool, scale),
         runSeedBlocks(pool, { runsPerBlock, options: { log: true } }),
         Promise.all(ARENAS.map((a) => bossTask(pool, a.id, bossFights, { builds: BOSS_MATCHUP_BUILDS[a.id] }))),
@@ -115,7 +142,8 @@ export async function collectReport(pool, { scale = 1, proposals = false } = {})
     const runs = blocks.flat();
     return {
         scale,
-        parts,
+        parts: partRounds.rows,
+        confirmed: partRounds.confirmed,
         bossBuilds,
         bossFights,
         wrongWeapon,

@@ -28,13 +28,17 @@ function findPart(id) {
     return part;
 }
 
-/** Applies the overrides and returns a function that restores the previous values. */
-export function applyOverrides(overrides = {}) {
-    const undo = [];
+// Writes the values into the shared game data and notes in `undo` how to take each back
+function write(overrides, undo) {
     for (const [id, changes] of Object.entries(overrides.parts || {})) {
         const part = findPart(id);
         const { stats, cost, special } = part;
-        undo.push(() => Object.assign(part, { stats, cost, ...(special ? { special } : {}) }));
+        const hadSpecial = 'special' in part;
+        undo.push(() => {
+            Object.assign(part, { stats, cost });
+            if (hadSpecial) part.special = special;
+            else delete part.special;
+        });
         part.stats = { ...stats };
         for (const [key, value] of Object.entries(changes)) {
             if (key === 'cost') part.cost = value;
@@ -58,11 +62,26 @@ export function applyOverrides(overrides = {}) {
             throw new Error('winsRequired can only be lowered');
         }
     }
+}
+
+/**
+ * Applies the overrides and returns a function that restores the previous values.
+ * Invalid overrides change nothing.
+ */
+export function applyOverrides(overrides = {}) {
+    const undo = [];
+    const revert = () => undo.splice(0).reverse().forEach((fn) => fn());
+    try {
+        write(overrides, undo);
+    } catch (error) {
+        revert();
+        throw error;
+    }
     const previous = active;
     active = overrides;
     setStrategyKnowledge(overrides);
     return () => {
-        undo.reverse().forEach((fn) => fn());
+        revert();
         active = previous;
         setStrategyKnowledge(previous);
     };

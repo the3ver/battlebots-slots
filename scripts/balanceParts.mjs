@@ -81,10 +81,17 @@ function randomFrom(seed) {
     };
 }
 
-/** One score per robot pair: share of the decided fights won by the robot with the part. */
-export function measurePartInBudget(partId, budget, pairs) {
-    // Costs may be overridden, so they are part of the key
-    const key = `${budget}:${ALL_PARTS.map((p) => p.cost).join()}`;
+// Everything buildsForBudget reads: overrides may change any of it
+const buildSetKey = (budget) => `${budget}:${ALL_PARTS
+    .map((p) => [p.cost, p.stats?.energyCost, p.stats?.cooldown, p.stats?.energyGen].join('/'))
+    .join()}`;
+
+/**
+ * One score per robot pair: share of the decided fights won by the robot with the part.
+ * Another `salt` draws other robot pairs and fights.
+ */
+export function measurePartInBudget(partId, budget, pairs, salt = '') {
+    const key = buildSetKey(budget);
     const builds = cached(key, () => buildsForBudget(budget));
     const [own, other] = cached(`${key}:${partId}`, () => {
         const has = builds.filter((b) => b.includes(partId));
@@ -93,7 +100,7 @@ export function measurePartInBudget(partId, budget, pairs) {
     const scores = [];
     if (own.length === 0 || other.length === 0) return { partId, budget, scores, fights: 0, draws: 0 };
 
-    const random = randomFrom(hashSeed(`${partId}:${budget}`));
+    const random = randomFrom(hashSeed(`${partId}:${budget}${salt && `:${salt}`}`));
     const pick = (list) => list[Math.floor(random() * list.length)];
     let draws = 0;
     for (let i = 0; i < pairs; i++) {
@@ -110,8 +117,8 @@ export function measurePartInBudget(partId, budget, pairs) {
 }
 
 /** Cells of all budgets to one row per part. */
-export function summarizeParts(cells, parts = ALL_PARTS) {
-    return parts
+export function summarizeParts(cells, parts = ALL_PARTS, { comparisons } = {}) {
+    const rows = parts
         .map((part) => {
             const own = cells.filter((c) => c.partId === part.id && c.scores.length > 0);
             const total = meanInterval(own.flatMap((c) => c.scores));
@@ -121,8 +128,14 @@ export function summarizeParts(cells, parts = ALL_PARTS) {
                 fights: own.reduce((s, c) => s + c.fights, 0),
                 draws: own.reduce((s, c) => s + c.draws, 0),
                 byBudget: Object.fromEntries(own.map((c) => [c.budget, meanInterval(c.scores).mean])),
-                verdict: judgeWinShare(total),
             };
         })
         .filter((row) => row.n > 0);
+    // Without a given number every measured part is one comparison
+    const family = comparisons ?? rows.length;
+    return rows.map((row) => ({
+        ...row,
+        uncorrected: judgeWinShare(row),
+        verdict: judgeWinShare(row, { comparisons: family }),
+    }));
 }

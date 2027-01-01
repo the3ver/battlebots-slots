@@ -1,10 +1,11 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { meanInterval, shareInterval, quantileInterval, judgeWinShare } from '../scripts/balanceStats.mjs';
+import { meanInterval, shareInterval, quantileInterval, judgeWinShare, familyZ } from '../scripts/balanceStats.mjs';
 import { applyOverrides, buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from '../scripts/balanceOverrides.mjs';
 import { buildsForBudget, budgetsForPart, measurePartInBudget, summarizeParts } from '../scripts/balanceParts.mjs';
+import { budgetsWith } from '../scripts/balanceReportData.mjs';
 import { describeEffect } from '../scripts/balanceReportRender.mjs';
 import { PROPOSALS } from '../scripts/balanceProposals.mjs';
-import { defaultPoolSize } from '../scripts/balancePool.mjs';
+import { createPool, defaultPoolSize } from '../scripts/balancePool.mjs';
 import { chooseStrategyInputs } from '../scripts/balanceStrategies.mjs';
 import { buildRobotFromIds } from '../scripts/balanceLadder.mjs';
 import { createBattle, step } from '../js/services/battleSim.js';
@@ -35,6 +36,20 @@ describe('Statistik', () => {
         expect(quantileInterval(values, 0.9).value).toBe(91);
     });
 
+    it('lässt Unsicherheit stehen, wenn alle Paare gleich ausgehen', () => {
+        for (const value of [0, 0.5, 1]) {
+            expect(meanInterval(Array(100).fill(value)).half).toBeGreaterThan(0.01);
+        }
+    });
+
+    it('verlangt bei vielen verglichenen Teilen ein breiteres Intervall (Bonferroni)', () => {
+        expect(familyZ(1)).toBeCloseTo(1.96, 2);
+        expect(familyZ(59)).toBeCloseTo(3.34, 2);
+        const row = { mean: 0.65, half: 0.05 };
+        expect(judgeWinShare(row)).toBe('stark');
+        expect(judgeWinShare(row, { comparisons: 59 })).toBe('');
+    });
+
     it('urteilt nur, wenn das ganze Intervall außerhalb des Bands liegt', () => {
         expect(judgeWinShare({ mean: 0.65, half: 0.05 })).toBe('stark');
         expect(judgeWinShare({ mean: 0.6, half: 0.05 })).toBe('');
@@ -43,6 +58,25 @@ describe('Statistik', () => {
 });
 
 describe('Überschreibungen zur Laufzeit', () => {
+    it('nimmt alles zurück, wenn ein späterer Wert ungültig ist', () => {
+        const before = JSON.stringify([ALL_PARTS, RARITY_CONFIG]);
+        const invalid = [
+            { parts: { wpn017: { damage: 65 } }, winsRequired: { 5: 9 } },
+            { parts: { wpn017: { damage: 65, damge: 1 } } },
+            { marketWeight: { episch: 8 }, bossParts: { 3: { 'R-Arm': 'wpn999' } } },
+        ];
+        for (const overrides of invalid) {
+            expect(() => applyOverrides(overrides)).toThrow();
+            expect(JSON.stringify([ALL_PARTS, RARITY_CONFIG])).toBe(before);
+        }
+    });
+
+    it('entfernt eine Sonderwirkung wieder, die das Teil vorher nicht hatte', () => {
+        restore = applyOverrides({ parts: { wpn002: { special: 0.5 } } });
+        restore();
+        expect('special' in part('wpn002')).toBe(false);
+    });
+
     it('ändert Teile, Boss, Markt, Belohnung und Siege und stellt alles wieder her', () => {
         const before = JSON.stringify([ALL_PARTS, RARITY_CONFIG]);
         restore = applyOverrides({
@@ -108,9 +142,34 @@ describe('Siegquote je Teil', () => {
         expect(builds.some((b) => b.includes('wpn005') && b.includes('pwr001'))).toBe(false);
     });
 
+    it('bildet den Satz der Bots neu, wenn Energiewerte überschrieben sind', () => {
+        // The laser needs more than the small battery delivers; without energy cost it does not
+        const usesLaserOnBattery = () => {
+            const scores = measurePartInBudget('wpn005', 320, 40).scores;
+            return JSON.stringify(scores);
+        };
+        const before = usesLaserOnBattery();
+        restore = applyOverrides({ parts: { wpn005: { energyCost: 0 } } });
+        const overridden = usesLaserOnBattery();
+        restore();
+        restore = applyOverrides({ parts: { wpn005: { energyCost: 0 } } });
+        expect(overridden).not.toBe(before);
+        expect(usesLaserOnBattery()).toBe(overridden);
+    });
+
+    it('misst mit anderem Seed andere Kämpfe', () => {
+        const first = measurePartInBudget('wpn002', 320, 30);
+        expect(measurePartInBudget('wpn002', 320, 30, 'nachmessung').scores).not.toEqual(first.scores);
+    });
+
     it('misst ein Teil nur in Preisstufen, in die es passt', () => {
         expect(budgetsForPart(part('wpn017'))).toEqual([2050]);
         expect(budgetsForPart(part('wpn001'))).toEqual([150, 320, 650]);
+    });
+
+    it('wählt die Preisstufen nach dem überschriebenen Preis', () => {
+        expect(budgetsWith('pwr012', { parts: { pwr012: { cost: 200 } } })).toEqual([650, 1150, 2050]);
+        expect(part('pwr012').cost).toBe(800);
     });
 
     it('ist bei gleichem Seed gleich und fasst die Stufen zusammen', () => {
@@ -130,6 +189,31 @@ describe('Wirkung eines Vorschlags', () => {
         expect(effect).toMatchObject({ passed: 1, total: 2 });
         expect(effect.changed.map((c) => c.name)).toEqual(['b']);
     });
+});
+
+describe('Worker-Pool', () => {
+    const fake = (code) => new URL(`data:text/javascript,${encodeURIComponent(code)}`);
+
+    it('bricht ab, wenn ein Worker endet, statt zu hängen', async () => {
+        const workerUrl = fake("import { parentPort } from 'node:worker_threads'; parentPort.on('message', () => process.exit(0));");
+        const pool = createPool(1, { workerUrl });
+        await expect(pool.run({})).rejects.toThrow('worker exited');
+        await expect(pool.run({})).rejects.toThrow('worker exited');
+        await pool.close();
+    }, 5000);
+
+    it('wirft nicht, wenn nach einem Fehler noch eine Antwort kommt', async () => {
+        const workerUrl = fake(`import { parentPort } from 'node:worker_threads';
+            parentPort.on('message', ({ id }) => {
+                if (id === 0) throw new Error('kaputt');
+                setTimeout(() => parentPort.postMessage({ id, result: 1 }), 100);
+            });`);
+        const pool = createPool(2, { workerUrl });
+        const results = await Promise.allSettled([pool.run({}), pool.run({})]);
+        expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await pool.close();
+    }, 5000);
 });
 
 describe('Pool-Größe', () => {

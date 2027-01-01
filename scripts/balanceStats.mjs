@@ -7,6 +7,11 @@ export function meanInterval(scores) {
     if (n === 0) return { n: 0, mean: null, half: null };
     const mean = scores.reduce((s, v) => s + v, 0) / n;
     const variance = n > 1 ? scores.reduce((s, v) => s + (v - mean) ** 2, 0) / (n - 1) : 0;
+    if (variance === 0) {
+        // All scores alike says nothing about the spread: take the Wilson interval of that share
+        const { low, high } = shareInterval(mean * n, n);
+        return { n, mean, half: (high - low) / 2 };
+    }
     return { n, mean, half: Z * Math.sqrt(variance / n) };
 }
 
@@ -29,10 +34,33 @@ export function quantileInterval(values, q) {
     return { n, value: at(Math.floor(n * q)), low: at(Math.floor(n * q - spread)), high: at(Math.ceil(n * q + spread)) };
 }
 
-/** 'stark' or 'schwach' only if the whole interval lies outside the tolerated band. */
-export function judgeWinShare({ mean, half }, { low = 0.43, high = 0.57 } = {}) {
+// P(|X| > z) of a standard normal variable, Abramowitz-Stegun 26.2.17
+function twoSidedTail(z) {
+    const t = 1 / (1 + 0.2316419 * z);
+    const poly = t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+    return 2 * poly * Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+}
+
+/** z of a 95 % interval that holds for all `comparisons` at once (Bonferroni). */
+export function familyZ(comparisons) {
+    let low = 0;
+    let high = 10;
+    for (let i = 0; i < 50; i++) {
+        const mid = (low + high) / 2;
+        if (twoSidedTail(mid) > 0.05 / Math.max(1, comparisons)) low = mid;
+        else high = mid;
+    }
+    return high;
+}
+
+/**
+ * 'stark' or 'schwach' only if the whole interval lies outside the tolerated band.
+ * `half` is a 95 % half width; it is widened for the number of things compared.
+ */
+export function judgeWinShare({ mean, half }, { low = 0.43, high = 0.57, comparisons = 1 } = {}) {
     if (mean === null) return '';
-    if (mean - half > high) return 'stark';
-    if (mean + half < low) return 'schwach';
+    const margin = half * (comparisons > 1 ? familyZ(comparisons) / Z : 1);
+    if (mean - margin > high) return 'stark';
+    if (mean + margin < low) return 'schwach';
     return '';
 }
