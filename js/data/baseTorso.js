@@ -14,6 +14,8 @@ export const BASE_TORSO = Object.freeze({
     stats: Object.freeze({ hp: 60 }),
 });
 
+export const BASE_TORSO_NOTE = 'Fest eingebaut';
+
 /** Der Bot, wie er antritt: ohne heilen Rumpf mit dem Basis-Rumpf. `robot` bleibt unverändert. */
 export function withBaseTorso(robot) {
     if (robot?.Rumpf && robot.Rumpf.currentHP !== 0) return robot;

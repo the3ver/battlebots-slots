@@ -1,10 +1,11 @@
 import { ALL_PARTS } from '../data/parts.js';
+import { BASE_TORSO } from '../data/baseTorso.js';
 import { PART_SPECS } from './partSpecs.js';
 import { createMaterialSet } from './materials.js';
 import { buildFromRecipe } from './primitives.js';
 import { SLOT_CONVENTIONS, getSlotKey } from './conventions.js';
 
-const PARTS_BY_ID = new Map(ALL_PARTS.map((p) => [p.id, p]));
+const PARTS_BY_ID = new Map([...ALL_PARTS, BASE_TORSO].map((p) => [p.id, p]));
 
 export function hasPartModel(partId) {
     return Object.prototype.hasOwnProperty.call(PART_SPECS, partId);

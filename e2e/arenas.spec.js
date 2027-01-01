@@ -294,7 +294,7 @@ test.describe('Schwarzmarkt-Angebot nach einem Kampf', () => {
         {
             name: 'Bosskampf',
             robot: strongBot,
-            wins: 3,
+            wins: 5,
             start: '#ladder-start-boss-btn',
             title: 'Sieg',
             finish: (page) => winCurrentFight(page),

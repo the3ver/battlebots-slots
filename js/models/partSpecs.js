@@ -278,6 +278,18 @@ export const PART_SPECS = Object.freeze({
     // ==================== PANZERUNG (Rumpf) ====================
 
     // Schrottplatten: asymmetrische aufgenietete Bleche & Streben
+    // Basis-Rumpf: nacktes Trägergestell ohne Panzerplatten
+    arm000: [
+        { t: 'box', args: [0.16, 0.86, 0.16], pos: [0, 0, 0], mat: 'dark' },
+        { t: 'mirrorX', offset: [0.30, 0, 0], items: [
+            { t: 'box', args: [0.08, 0.80, 0.08], mat: 'secondary' },
+        ] },
+        { t: 'box', args: [0.68, 0.08, 0.10], pos: [0, 0.38, 0], mat: 'primary' },
+        { t: 'box', args: [0.68, 0.08, 0.10], pos: [0, 0.02, 0], mat: 'primary' },
+        { t: 'box', args: [0.68, 0.08, 0.10], pos: [0, -0.38, 0], mat: 'primary' },
+        { t: 'cyl', args: [0.07, 0.07, 0.20, 8], pos: [0, 0.16, 0.14], rot: [H, 0, 0], mat: 'accent' },
+    ],
+
     arm001: [
         { t: 'box', args: [0.76, 0.86, 0.56], pos: [0, 0, 0], mat: 'dark' },
         { t: 'box', args: [0.46, 0.44, 0.10], pos: [-0.18, 0.16, 0.31], rot: [0, 0, 0.14], mat: 'primary' },

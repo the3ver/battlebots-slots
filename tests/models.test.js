@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from '../js/vendor/three.module.min.js';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { BASE_TORSO } from '../js/data/baseTorso.js';
 import {
     PART_SPECS,
     SLOT_CONVENTIONS,
@@ -19,7 +20,7 @@ import { createMaterialSet } from '../js/models/materials.js';
 
 describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
     it('jede Teile-ID aus ALL_PARTS besitzt ein 3D-Modell', () => {
-        const missing = getMissingPartModels(ALL_PARTS);
+        const missing = getMissingPartModels([...ALL_PARTS, BASE_TORSO]);
         expect(missing).toEqual([]);
         for (const part of ALL_PARTS) {
             expect(hasPartModel(part.id), `Modell fehlt für ${part.id} (${part.name})`).toBe(true);
@@ -33,7 +34,7 @@ describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
     });
 
     it('jedes Modell-Rezept ist eine nicht-leere Liste aus gültigen Deskriptoren', () => {
-        const partIds = new Set(ALL_PARTS.map((p) => p.id));
+        const partIds = new Set([...ALL_PARTS, BASE_TORSO].map((p) => p.id));
         for (const [id, recipe] of Object.entries(PART_SPECS)) {
             expect(partIds.has(id), `Verwaistes Modell-Rezept ${id}`).toBe(true);
             expect(Array.isArray(recipe) && recipe.length > 0, `Leeres Rezept für ${id}`).toBe(true);
@@ -67,7 +68,7 @@ describe('3D-Bauteilmodelle (Daten-Vollständigkeit & Konventionen)', () => {
         const clipped = [];
         const undersized = [];
 
-        for (const part of ALL_PARTS) {
+        for (const part of [...ALL_PARTS, BASE_TORSO]) {
             const model = createPartModel(THREE, part.id, { partData: part });
             const { pivot, camera } = createViewerRig(THREE, model.group, 1);
 
