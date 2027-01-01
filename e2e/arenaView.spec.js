@@ -65,7 +65,7 @@ function instrumentWebGLTracking(page) {
 }
 
 async function advanceCountdown(page) {
-    // runArenaCountdown uses chained timeouts: 1000, 1000, 1000, 700, 300 ms
+    // runCountdown (ui/arenaCombat.js) uses chained timeouts: 1000, 1000, 1000, 700, 300 ms
     for (const stepMs of [1000, 1000, 1000, 750, 350]) {
         await page.clock.fastForward(stepMs);
     }
