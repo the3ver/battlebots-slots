@@ -6,6 +6,7 @@
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
 import { AI_TUNING, getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
 import { getActiveSetBonuses } from './workshop.js';
+import { withBaseTorso } from '../data/baseTorso.js';
 
 export const TICK_MS = 50;
 export const DASH_ENERGY_COST = 8;
@@ -136,7 +137,7 @@ function calculateEnergyRegen(parts) {
 }
 
 function createSideState(robot, sideLabel) {
-    const parts = validateAndNormalizeParts(robot, sideLabel);
+    const parts = withBaseTorso(validateAndNormalizeParts(robot, sideLabel));
     const setBonuses = getActiveSetBonuses(parts);
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) -> senkt Waffen-Abklingzeit

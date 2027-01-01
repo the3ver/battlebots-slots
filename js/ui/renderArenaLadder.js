@@ -240,7 +240,7 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
                     </div>
                     ${!battleReady && !deadEnd.isDeadEnd ? `
                         <p class="text-[11px] text-amber-300 mt-2">
-                            Hinweis: Zum Kämpfen brauchst du eine intakte Waffe. Repariere oder kaufe eine; reichen die Credits nicht, verkaufe vorher Teile in der Werkstatt. Einen kaputten Rumpf kannst du reparieren oder ablegen.
+                            Hinweis: Zum Kämpfen brauchst du eine intakte Waffe. Repariere oder kaufe eine; reichen die Credits nicht, verkaufe vorher Teile in der Werkstatt.
                         </p>
                     ` : ''}
                 </div>

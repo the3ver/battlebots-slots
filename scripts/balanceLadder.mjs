@@ -18,6 +18,7 @@ import {
     applyEmergencyRecovery,
     isRobotBattleReady,
 } from '../js/services/progression.js';
+import { applyBattleDamage } from '../js/data/baseTorso.js';
 import { chooseStrategyInputs, createAiStartDelays } from './balanceStrategies.mjs';
 import { buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from './balanceOverrides.mjs';
 
@@ -328,13 +329,9 @@ function freeMoneyForWeapon(player) {
     sellSpares(player);
 }
 
-// Not battle ready: drop a torso that cannot be repaired, repair or buy a weapon and
-// sell everything else for it if the credits alone do not reach
+// Not battle ready: repair or buy a weapon and sell everything else for it if the credits
+// alone do not reach
 function buyBare(player, market) {
-    if (player.robot.Rumpf && player.robot.Rumpf.currentHP <= 0) {
-        unequipItem(player, 'Rumpf');
-        sellSpares(player);
-    }
     if (isRobotBattleReady(player.robot)) return;
     repairEquipped(player);
     if (isRobotBattleReady(player.robot)) return;
@@ -483,13 +480,9 @@ export function simulateSingleProgressionRun(seed, { log = false } = {}) {
         lossStreak = isWinResult(result) ? 0 : lossStreak + 1;
         if (log) fightLog.push({ arenaId, isBoss: fightBoss, won: isWinResult(result), durationSec: sim.timeMs / 1000 });
         const simPartsA = sim.sides.a.parts;
-        for (const slot of Object.keys(player.robot)) {
-            if (player.robot[slot]) {
-                player.robot[slot].currentHP = simPartsA[slot] ? simPartsA[slot].currentHP : 0;
-            }
-        }
+        applyBattleDamage(player.robot, simPartsA);
 
-        const playerCurrentHP = Object.values(player.robot).reduce((s, p) => s + (p ? p.currentHP : 0), 0);
+        const playerCurrentHP = Object.values(simPartsA).reduce((s, p) => s + (p ? p.currentHP : 0), 0);
         const playerStartHP = sim.sides.a.startHP;
         const rewardMult = getArenaRewardMultiplier(arenaId, player.progression) * getRewardFactor(arenaId);
         const rewards = calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, { rewardMultiplier: rewardMult });

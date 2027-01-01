@@ -6,6 +6,7 @@
 import { ALL_PARTS } from '../data/parts.js';
 import { uuid } from '../utils/helpers.js';
 import { listPrice } from './pricing.js';
+import { withBaseTorso } from '../data/baseTorso.js';
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
@@ -44,7 +45,8 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     };
 
     // 1. Zähle die vom Spieler ausgerüsteten Slots & Waffen
-    const playerSlots = Object.keys(playerRobot || {}).filter(s => playerRobot[s] !== null);
+    // Der Rumpf zählt immer mit: ohne gekauften tritt der Basis-Rumpf an
+    const playerSlots = Object.values(withBaseTorso(playerRobot)).filter(Boolean);
     const playerWeaponCount = (playerRobot?.['L-Arm'] ? 1 : 0) + (playerRobot?.['R-Arm'] ? 1 : 0);
     const playerHasLegs = !!playerRobot?.['Beine'];
     const playerHasEnergy = !!playerRobot?.['Energie'];

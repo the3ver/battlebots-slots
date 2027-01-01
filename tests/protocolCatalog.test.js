@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { BASE_TORSO } from '../js/data/baseTorso.js';
 import { PROTOCOL_VERSION, validateIncomingPacket } from '../js/net/botPayload.js';
 import { rulesFingerprint, runFixedFights } from './helpers/fixedFights.js';
 
@@ -11,6 +12,8 @@ import { rulesFingerprint, runFixedFights } from './helpers/fixedFights.js';
 const BY_PROTOCOL = {
     3: { catalog: 'ae70a35b47ae6930' },
     4: { catalog: 'ae70a35b47ae6930', rules: '7940c30b' },
+    // 5: Basis-Rumpf (js/data/baseTorso.js) in jedem Kampf ohne heilen Rumpf
+    5: { catalog: 'ae70a35b47ae6930', rules: '7940c30b', baseTorsoHp: 60 },
 };
 
 const fingerprint = () => createHash('sha256').update(JSON.stringify(ALL_PARTS.map((p) =>
@@ -33,8 +36,12 @@ describe('Protokollversion und Katalog', () => {
             .toBe(BY_PROTOCOL[PROTOCOL_VERSION]?.rules);
     });
 
-    it('lehnt 1.6.0 (Protokoll 3) mit der vorhandenen Meldung ab', () => {
-        expect(validateIncomingPacket({ type: 'hello', v: 3 }))
+    it('der Basis-Rumpf ändert sich nur zusammen mit PROTOCOL_VERSION', () => {
+        expect(BASE_TORSO.stats.hp).toBe(BY_PROTOCOL[PROTOCOL_VERSION]?.baseTorsoHp);
+    });
+
+    it.each([3, 4])('lehnt Protokoll %i mit der vorhandenen Meldung ab', (v) => {
+        expect(validateIncomingPacket({ type: 'hello', v }))
             .toEqual({ ok: false, reason: 'Unterschiedliche Protokollversion', versionMismatch: true });
     });
 });

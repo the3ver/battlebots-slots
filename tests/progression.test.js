@@ -221,9 +221,8 @@ describe('Keine Sackgasse (Dead-End Erkennung & Notfall-Hilfe)', () => {
         expect(rec.success).toBe(true);
         expect(isRobotBattleReady(player.robot)).toBe(true);
         expect(player.robot['L-Arm'].currentHP).toBe(player.robot['L-Arm'].stats.hp);
-        // The broken Rumpf stays broken and moves to the inventory
-        expect(player.robot['Rumpf']).toBeNull();
-        expect(player.inventory.find((p) => p.id === 'arm001').currentHP).toBe(0);
+        // The broken Rumpf stays equipped and broken, the Basis-Rumpf steps in
+        expect(player.robot['Rumpf']).toMatchObject({ id: 'arm001', currentHP: 0 });
     });
 
     it('grants only an emergency weapon when player has 0 credits and no parts at all', () => {

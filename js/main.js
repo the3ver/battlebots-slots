@@ -12,6 +12,7 @@ import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame, shouldSho
 import { createAutoSaver, resolveStartupSave, isValidPlayerSave, SAVE_PAUSED_MESSAGE } from './services/autoSave.js';
 import { generateMarketItems, buyMarketItem } from './services/market.js';
 import { currentRobot } from './services/catalog.js';
+import { applyBattleDamage } from './data/baseTorso.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
     generateOpponent,
@@ -476,7 +477,7 @@ export function startBattle(options = {}) {
             renderAll();
             return;
         }
-        showToast("Du brauchst mindestens eine intakte Waffe (und intakten Rumpf) zum Kämpfen!", { tone: 'warning' });
+        showToast("Du brauchst mindestens eine intakte Waffe zum Kämpfen!", { tone: 'warning' });
         navigateTo('workshop');
         return;
     }
@@ -561,14 +562,10 @@ export function endBattle(result) {
     let rewards = null;
     let progressionOutcome = null;
     commitPlayerChange((player) => {
-        Object.keys(player.robot).forEach(slot => {
-            if (player.robot[slot]) {
-                const finalPart = simPartsA[slot];
-                player.robot[slot].currentHP = finalPart ? finalPart.currentHP : 0;
-            }
-        });
+        applyBattleDamage(player.robot, simPartsA);
 
-        const playerCurrentHP = Object.values(player.robot).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
+        // Wie startHP aus den Teilen des Kampfs, also mit Basis-Rumpf
+        const playerCurrentHP = Object.values(simPartsA).reduce((sum, p) => sum + (p ? p.currentHP : 0), 0);
         const playerStartHP = bs.sim?.sides?.a?.startHP ?? playerCurrentHP;
         const rewardMultiplier = getArenaRewardMultiplier(battleMeta.arenaId, player.progression);
         rewards = calculateBattleRewards(result, gameState.opponent, playerStartHP, playerCurrentHP, { rewardMultiplier });
