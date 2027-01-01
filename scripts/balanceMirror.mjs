@@ -6,6 +6,7 @@ import { createBattle, step } from '../js/services/battleSim.js';
 import { chooseStrategyInputs, createAiStartDelays } from './balanceStrategies.mjs';
 
 export const FIGHTS_PER_MAIN_PAIR = 1200; // 600 normal + 600 side-swapped (400 per price tier)
+export const FIGHTS_PER_SIDE_PAIR = 1200; // both mirror matchups, target "Seite A/B"
 export const FIGHTS_PER_TIER = 400;       // 200 normal + 200 side-swapped per tier
 const MAX_TICKS = 4000;                   // 200s safety cap
 
