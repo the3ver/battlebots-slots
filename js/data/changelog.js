@@ -11,7 +11,7 @@ export const CHANGELOG_HISTORY = [
             {
                 icon: '🔊',
                 title: "Kämpfe zum Hören",
-                description: "Jede Waffenart klingt anders. Du hörst Treffer, Fehlschläge, zerstörte Teile, den Countdown, Sieg und Niederlage, und auch deinen Einkauf."
+                description: "Jede Waffenart klingt anders. Du hörst Treffer, Fehlschläge, zerstörte Teile, den Countdown, Sieg, Niederlage und Unentschieden, und auch deinen Einkauf."
             },
             {
                 icon: '🔇',

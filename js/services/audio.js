@@ -3,6 +3,8 @@
  * Ton darf das Spiel nie stören: Ohne Web Audio, ohne localStorage und bei jedem Fehler bleibt es stumm.
  */
 
+import { isWinResult } from './battleEngine.js';
+
 // Eigener Schlüssel, unabhängig vom Spielstand.
 export const MUTE_STORAGE_KEY = 'roboArena_muted';
 export const MAX_VOICES = 4;
@@ -44,6 +46,7 @@ export const SOUNDS = Object.freeze({
             tone('triangle', 233, 185, 0.38, 0.3, 0.36),
         ],
     },
+    draw: { priority: 4, layers: [tone('triangle', 440, 440, 0.16, 0.3), tone('triangle', 440, 440, 0.28, 0.3, 0.2)] },
     buy: { priority: 3, layers: [tone('sine', 880, 880, 0.08, 0.22), tone('sine', 1320, 1320, 0.14, 0.22, 0.08)] },
 });
 
@@ -54,6 +57,12 @@ const ATTACK_SOUND_BY_CATEGORY = {
     Energie: 'attack_energie',
     Explosiv: 'attack_explosiv',
 };
+
+/** Klang zum Kampfergebnis (mapSimResultForSide oder 'surrender'); Aufgeben zählt als Niederlage. */
+export function soundForResult(result) {
+    if (result === 'draw') return 'draw';
+    return isWinResult(result) ? 'victory' : 'defeat';
+}
 
 export function soundDuration(name) {
     return Math.max(...SOUNDS[name].layers.map((layer) => layer.at + layer.duration));
@@ -277,8 +286,8 @@ export function createAudioService({
         playBattle(animations, sim) {
             soundsForAnimations(animations, sim).forEach(({ name, delay }) => play(name, delay));
         },
-        playResult(won) {
-            play(won ? 'victory' : 'defeat', END_DELAY_S);
+        playResult(result) {
+            play(soundForResult(result), END_DELAY_S);
         },
         /** Bindet Freischaltung und Tab-Wechsel an das Dokument. */
         attach() {

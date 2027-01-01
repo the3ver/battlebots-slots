@@ -3,6 +3,8 @@ import {
     createAudioService, createLimiterCurve, soundsForAnimations, soundDuration,
     SOUNDS, MAX_VOICES, MUTE_STORAGE_KEY,
 } from '../js/services/audio.js';
+import { mapSimResultForSide } from '../js/services/battleSim.js';
+import { ALL_PARTS } from '../js/data/parts.js';
 
 function createStorageMock() {
     const store = new Map();
@@ -85,7 +87,7 @@ describe('Ton', () => {
         expect(audio.isMuted()).toBe(true);
 
         const silent = createAudioService({ storage: null, AudioContextClass: undefined, doc: undefined });
-        expect(() => { silent.attach(); silent.unlock(); silent.setMuted(false); silent.playResult(true); }).not.toThrow();
+        expect(() => { silent.attach(); silent.unlock(); silent.setMuted(false); silent.playResult('win'); }).not.toThrow();
         expect(silent.play('hit')).toBe(false);
 
         const Broken = class { constructor() { throw new Error('no audio device'); } };
@@ -143,6 +145,34 @@ describe('Ton', () => {
             { type: 'heal', side: 'a', slot: 'Rumpf' },
         ], sim).map((s) => s.name);
         expect(names).toEqual(['attack_energie', 'hit', 'attack_klinge', 'miss', 'destroyed']);
+    });
+
+    it('hat für jedes Kampfergebnis den passenden Klang', () => {
+        const outcomes = [null, 'a', 'b'].flatMap((winner) =>
+            ['destroyed', 'tko', 'torso'].map((reason) => mapSimResultForSide({ winner, reason }, 'a')));
+        const expected = {
+            draw: 'draw',
+            win: 'victory', win_tko: 'victory', win_torso: 'victory',
+            loss: 'defeat', loss_tko: 'defeat', loss_torso: 'defeat',
+            surrender: 'defeat', // kommt nicht aus der Simulation, sondern vom Knopf
+        };
+        expect(new Set([...outcomes, 'surrender'])).toEqual(new Set(Object.keys(expected)));
+        for (const [result, sound] of Object.entries(expected)) {
+            const { audio, heard } = setup();
+            audio.unlock();
+            audio.playResult(result);
+            expect(heard(), result).toEqual([sound]);
+        }
+    });
+
+    it('hat für jede Waffenkategorie aus ALL_PARTS einen eigenen Angriffsklang', () => {
+        const categories = [...new Set(ALL_PARTS.filter((p) => p.type === 'Waffe').map((p) => p.category))];
+        const sounds = categories.map((category) => {
+            const sim = { sides: { a: { parts: { 'L-Arm': { category } } } } };
+            return soundsForAnimations([{ type: 'attack', side: 'a', slot: 'L-Arm' }], sim)[0].name;
+        });
+        // Eine Kategorie ohne Eintrag liefe auf den Rückfall und teilte sich den Klang mit 'Schlag'.
+        expect(new Set(sounds).size, sounds.join(', ')).toBe(categories.length);
     });
 
     it('bleibt kurz und leise genug', () => {

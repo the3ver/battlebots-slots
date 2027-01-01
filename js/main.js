@@ -704,7 +704,7 @@ export function endBattle(result) {
         return { success: true };
     }, { render: false });
 
-    audio.playResult(isWinResult(result));
+    audio.playResult(result);
 
     // Markt-Angebot nach jedem Gefecht erneuern
     gameState.marketItems = createMarketOffer();
