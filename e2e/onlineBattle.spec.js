@@ -8,9 +8,21 @@ import { createPlaywrightTransportHub } from './transportHub.js';
 const STRONG = { 'L-Arm': 'wpn014', 'R-Arm': 'wpn015', Rumpf: 'arm004', Beine: 'leg004', Energie: 'pwr004' };
 const WEAK = { 'L-Arm': 'wpn001', 'R-Arm': null, Rumpf: 'arm001', Beine: 'leg001', Energie: null };
 
-// PROOF=<ordner> speichert Bilder beider Seiten.
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+
+// PROOF=<ordner> speichert Bilder, jeweils in Handy- und Desktopgröße.
 const PROOF = process.env.PROOF;
-const shot = (page, name) => (PROOF ? page.screenshot({ path: `${PROOF}/${name}.png` }) : null);
+async function shot(page, name) {
+    if (!PROOF) return;
+    const before = page.viewportSize();
+    for (const viewport of [PHONE, DESKTOP]) {
+        await page.setViewportSize(viewport);
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: `${PROOF}/${name}-${viewport.width}.png` });
+    }
+    await page.setViewportSize(before);
+}
 
 function save(ids) {
     const robot = Object.fromEntries(Object.entries(ids).map(([slot, id]) => {
@@ -34,9 +46,6 @@ async function openLobby(page, ids, viewport) {
     await page.reload();
     await page.click('#nav-online');
 }
-
-const PHONE = { width: 390, height: 844 };
-const DESKTOP = { width: 1280, height: 800 };
 
 async function setup(browser, { hubOptions, hostViewport = PHONE, guestViewport = DESKTOP } = {}) {
     const hub = createPlaywrightTransportHub(hubOptions);
@@ -97,7 +106,7 @@ async function fightToEnd(pages, { pauseMs = 100 } = {}) {
             }
         }
         for (const page of pages) await expect(resultTitle(page)).toBeVisible({ timeout: pauseMs });
-    }).toPass({ timeout: 40000, intervals: [50] });
+    }).toPass({ timeout: 60000, intervals: [50] });
 }
 
 const partHp = (page, list) => page.locator(`#${list}-robot-parts .arena-part-row`)
@@ -117,12 +126,15 @@ async function expectSameOutcome({ hub, host, guest }) {
 const hasNoScroll = (page) => page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight);
 
 test.describe('Online-Kampf (Aufgabe 11)', () => {
+    // Echte Zeit: Countdown und Kämpfe in zwei Fenstern, auf langsamen Rechnern über 30 s.
+    test.describe.configure({ timeout: 90000 });
+
     test('zwei Spieler kämpfen mit Klicks bis zum Ende, Revanche, Verlassen', async ({ browser }) => {
         const match = await setup(browser);
         const { host, guest } = match;
         await expect(host.locator('#online-remote-power')).toContainText('Wert:');
-        await shot(host, 'warteraum-handy');
-        await shot(guest, 'warteraum-desktop');
+        await shot(host, 'warteraum-gastgeber');
+        await shot(guest, 'warteraum-gast');
 
         await startFight(match);
         await expect(host.locator('#arena-combat-badge')).toHaveText('Online-Kampf');
@@ -136,13 +148,13 @@ test.describe('Online-Kampf (Aufgabe 11)', () => {
         await expect(weaponButton(guest)).toContainText(/Befehl läuft|Lädt/);
         await weaponButton(host).click();
         await expect(weaponButton(host)).toContainText('Lädt');
-        await shot(host, 'kampf-handy');
-        await shot(guest, 'kampf-desktop');
+        await shot(host, 'kampf-gastgeber');
+        await shot(guest, 'kampf-gast');
 
         await fightToEnd([host, guest]);
         await expectSameOutcome(match);
-        await shot(host, 'ergebnis-handy');
-        await shot(guest, 'ergebnis-desktop');
+        await shot(host, 'ergebnis-gastgeber');
+        await shot(guest, 'ergebnis-gast');
 
         // Revanche braucht beide.
         await host.click('#online-rematch-btn');
@@ -183,7 +195,7 @@ test.describe('Online-Kampf (Aufgabe 11)', () => {
 
         await hub.simulateDisconnect('guest');
         await expect(host.locator('#arena-net-overlay')).toContainText(/noch 1[0-5] s/);
-        await shot(host, 'abbruch-handy');
+        await shot(host, 'abbruch-gastgeber');
         await expect(host.locator('#arena-net-overlay')).toContainText(/noch 1[0-2] s/);
         await hub.simulateReconnect('guest');
         await expect(host.locator('#arena-net-overlay')).toBeHidden();
