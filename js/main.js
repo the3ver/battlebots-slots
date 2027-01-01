@@ -42,19 +42,11 @@ import { showConfirm, openModalDialog, closeModalDialog, isDialogOpen } from './
 import { renderMarket, renderBuyPreview, clearBuyPreview, unmountMarketPreviews } from './ui/renderMarket.js';
 import { renderWorkshop, unmountWorkshopPreviews } from './ui/renderWorkshop.js';
 import { openWhatsNewModal, closeWhatsNewModal } from './ui/renderWhatsNew.js';
-import {
-    renderArena,
-    updateEnergyBars,
-    updatePartUI,
-    updateArenaTargetUI,
-    updateCooldownsAndButtons,
-    applyArenaEvents,
-    getArenaScene,
-    unmountArena,
-} from './ui/renderArena.js';
+import { renderArena, unmountArena } from './ui/renderArena.js';
+import { createArenaCombat } from './ui/arenaCombat.js';
+import { describeBattleResult } from './ui/resultText.js';
 import { renderArenaLadder, renderBattleResultProgress } from './ui/renderArenaLadder.js';
 import { emergencyBannerHtml } from './ui/emergencyBanner.js';
-import { resolveValidTargetSlot } from './ui/arenaViewModel.js';
 import { createAudioService } from './services/audio.js';
 import { bindSoundToggles } from './ui/soundToggle.js';
 
@@ -115,6 +107,20 @@ const newGameBtn = document.getElementById('new-game-btn');
 
 const audio = createAudioService();
 
+function currentBattle() {
+    const bs = gameState.battleState;
+    if (!bs?.sim || (!bs.active && !bs.inCountdown)) return null;
+    return {
+        state: bs,
+        ownSide: 'a',
+        active: bs.active,
+        push: (action) => bs.pendingInputs.a.push(action),
+        surrender: () => endBattle('surrender'),
+    };
+}
+
+const combat = createArenaCombat({ audio, getBattle: currentBattle, onTakeOver: () => updateNavState() });
+
 const autoSaver = createAutoSaver({
     save: savePlayerData,
     onSaveError: (message) => showToast(message, { tone: 'error', duration: 5000 }),
@@ -122,7 +128,7 @@ const autoSaver = createAutoSaver({
 
 // --- NAVIGATION & ROUTING ---
 export function updateNavState() {
-    const battleActive = (gameState.battleState?.active || gameState.battleState?.inCountdown) || false;
+    const battleActive = (gameState.battleState?.active || gameState.battleState?.inCountdown) || combat.isTakenOver();
     if (navButtons.market) {
         navButtons.market.disabled = battleActive;
         navButtons.market.classList.toggle('opacity-40', battleActive);
@@ -137,6 +143,13 @@ export function updateNavState() {
         navButtons.online.disabled = battleActive;
         navButtons.online.classList.toggle('opacity-40', battleActive);
         navButtons.online.classList.toggle('cursor-not-allowed', battleActive);
+    }
+    // Im normalen Kampf bleibt "Kämpfen!" wie bisher, online würde es den Raum verlassen.
+    if (navButtons.arena) {
+        const locked = combat.isTakenOver();
+        navButtons.arena.disabled = locked;
+        navButtons.arena.classList.toggle('opacity-40', locked);
+        navButtons.arena.classList.toggle('cursor-not-allowed', locked);
     }
     if (newGameBtn) {
         newGameBtn.disabled = battleActive;
@@ -158,7 +171,8 @@ function leaveOnlineSession() {
 }
 
 export function navigateTo(viewName) {
-    if ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena') {
+    // Aus dem Online-Kampf führen nur "Aufgeben" und "Kampf verlassen".
+    if (combat.isTakenOver() || ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena')) {
         showToast("Gefecht läuft! Beende den Kampf oder nutze den Notausstieg.");
         return;
     }
@@ -264,7 +278,7 @@ export function renderAll() {
     } else if (gameState.currentView === 'online') {
         loadOnlineModule().then(({ renderOnline }) => {
             if (gameState.currentView === 'online') {
-                renderOnline(() => gameState.player);
+                renderOnline(() => gameState.player, { combat, audio });
             }
         });
     }
@@ -401,81 +415,7 @@ async function handleSellItem(instanceId, price) {
 }
 
 // --- ARENA & KAMPF LOGIK ---
-const SURRENDER_CONFIRM_MIN_DELAY_MS = 400;
-let countdownTimerId = null;
-let surrenderConfirmTimerId = null;
-let surrenderArmed = false;
-let surrenderArmedAt = 0;
 let onBattleResultClose = null;
-
-function resetSurrenderConfirm() {
-    if (surrenderConfirmTimerId) {
-        clearTimeout(surrenderConfirmTimerId);
-        surrenderConfirmTimerId = null;
-    }
-    surrenderArmed = false;
-    surrenderArmedAt = 0;
-    const btn = document.getElementById('arena-surrender-btn');
-    if (btn) {
-        btn.dataset.confirmArmed = 'false';
-        btn.classList.remove('is-armed');
-        btn.textContent = '🏳️ Aufgeben';
-    }
-}
-
-export function runArenaCountdown(onComplete) {
-    const overlay = document.getElementById('arena-countdown-overlay');
-    const numberEl = document.getElementById('countdown-number');
-    const subtextEl = document.getElementById('countdown-subtext');
-
-    if (!overlay || !numberEl) {
-        if (onComplete) onComplete();
-        return;
-    }
-
-    if (countdownTimerId) {
-        clearTimeout(countdownTimerId);
-        countdownTimerId = null;
-    }
-
-    overlay.classList.remove('hidden');
-    overlay.style.opacity = '1';
-
-    const steps = [
-        { num: '3', text: 'SYSTEME WERDEN GELADEN...' },
-        { num: '2', text: 'ENERGIE-KONDENSATOREN AKTIV...' },
-        { num: '1', text: 'WAFFENSYSTEME ENTSICHERT...' },
-        { num: 'KÄMPFEN!', text: 'FEUER FREI!' }
-    ];
-
-    let currentStep = 0;
-
-    const setStep = (step) => {
-        numberEl.innerText = step.num;
-        if (subtextEl) subtextEl.innerText = step.text;
-        numberEl.classList.remove('countdown-anim');
-        void numberEl.offsetWidth; // Force reflow
-        numberEl.classList.add('countdown-anim');
-        audio.play(step === steps[steps.length - 1] ? 'countdown_go' : 'countdown');
-    };
-
-    const nextStep = () => {
-        if (currentStep < steps.length) {
-            setStep(steps[currentStep]);
-            currentStep++;
-            const delay = currentStep === steps.length ? 700 : 1000;
-            countdownTimerId = setTimeout(nextStep, delay);
-        } else {
-            overlay.style.opacity = '0';
-            setTimeout(() => {
-                overlay.classList.add('hidden');
-                if (onComplete) onComplete();
-            }, 300);
-        }
-    };
-
-    nextStep();
-}
 
 const MAX_FRAME_DELTA_MS = 250;
 
@@ -513,11 +453,11 @@ function launchBattleWithOpponent(opponent, battleMeta = null) {
         lastFrameTime: 0,
     };
 
-    resetSurrenderConfirm();
+    combat.resetSurrender();
     updateNavState();
     renderArena(gameState.battleState, gameState.player.robot, gameState.opponent);
 
-    runArenaCountdown(() => {
+    combat.runCountdown(() => {
         const battleStartTime = performance.now();
         gameState.battleState.inCountdown = false;
         gameState.battleState.active = true;
@@ -582,43 +522,9 @@ export function startBattle(options = {}) {
     });
 }
 
-function applyBattleEventsToUI(events, sim) {
-    return applyArenaEvents(events, sim, {
-        ownSide: 'a',
-        onRevive: () => {
-            showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
-        },
-    });
-}
-
-export function toggleArenaTarget(slot) {
-    const bs = gameState.battleState;
-    if (!bs?.sim || (!bs.active && !bs.inCountdown)) return null;
-    const valid = resolveValidTargetSlot(bs.sim, 'b', slot);
-    if (!valid) return bs.selectedTargetSlot ?? null;
-
-    bs.selectedTargetSlot = bs.selectedTargetSlot === valid ? null : valid;
-    updateArenaTargetUI(bs, { ownSide: 'a' });
-    updateCooldownsAndButtons(bs, { ownSide: 'a' });
-    return bs.selectedTargetSlot;
-}
-
-export function playerAttack(slot) {
-    const bs = gameState.battleState;
-    if (!bs?.active || !bs.sim) return;
-    const validTarget = resolveValidTargetSlot(bs.sim, 'b', bs.selectedTargetSlot);
-    const action = { type: 'attack', slot };
-    if (validTarget) {
-        action.targetSlot = validTarget;
-    }
-    bs.pendingInputs.a.push(action);
-}
-
-export function playerDash() {
-    const bs = gameState.battleState;
-    if (!bs?.active || !bs.sim) return;
-    bs.pendingInputs.a.push({ type: 'dash' });
-}
+export const toggleArenaTarget = (slot) => combat.toggleTarget(slot);
+export const playerAttack = (slot) => combat.attack(slot);
+export const playerDash = () => combat.dash();
 
 export function gameLoop(timestamp) {
     const bs = gameState.battleState;
@@ -634,49 +540,27 @@ export function gameLoop(timestamp) {
         const aInputs = bs.pendingInputs.a.splice(0);
         const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays });
         const events = step(bs.sim, { a: aInputs, b: bInputs });
-        audio.playBattle(applyBattleEventsToUI(events, bs.sim), bs.sim);
+        combat.playEvents(events, bs.sim, 'a');
 
         if (bs.sim.ended) {
-            updateEnergyBars(bs.sim);
-            Object.values(bs.sim.sides.a.parts || {}).forEach(updatePartUI);
-            Object.values(bs.sim.sides.b.parts || {}).forEach(updatePartUI);
-            bs.selectedTargetSlot = resolveValidTargetSlot(bs.sim, 'b', bs.selectedTargetSlot);
-            updateArenaTargetUI(bs, { ownSide: 'a' });
-            updateCooldownsAndButtons(bs, { ownSide: 'a' });
+            combat.refresh(bs, 'a');
             endBattle(mapSimResultForSide(bs.sim.result, 'a'));
             return;
         }
     }
 
-    updateEnergyBars(bs.sim);
-
-    // Update HP/Status overlays of parts
-    Object.values(bs.sim.sides.a.parts || {}).forEach(updatePartUI);
-    Object.values(bs.sim.sides.b.parts || {}).forEach(updatePartUI);
-
-    // Clear target if destroyed & refresh target/strength indicators
-    bs.selectedTargetSlot = resolveValidTargetSlot(bs.sim, 'b', bs.selectedTargetSlot);
-    updateArenaTargetUI(bs, { ownSide: 'a' });
-
-    // Update Cooldowns & Buttons
-    updateCooldownsAndButtons(bs, { ownSide: 'a' });
-
+    combat.refresh(bs, 'a');
     requestAnimationFrame(gameLoop);
 }
 
 export function endBattle(result) {
-    resetSurrenderConfirm();
+    combat.resetSurrender();
     const bs = gameState.battleState;
     bs.active = false;
     bs.inCountdown = false;
     bs.pendingInputs = { a: [], b: [] };
 
-    if (countdownTimerId) {
-        clearTimeout(countdownTimerId);
-        countdownTimerId = null;
-    }
-    const overlay = document.getElementById('arena-countdown-overlay');
-    if (overlay) overlay.classList.add('hidden');
+    combat.cancelCountdown();
 
     // HP-Stand auf Spieler-Roboter übertragen, Belohnung & Leiter-Fortschritt gutschreiben
     const simPartsA = bs.sim?.sides?.a?.parts || {};
@@ -711,46 +595,12 @@ export function endBattle(result) {
     gameState.marketItems = createMarketOffer();
 
     if (battleResultTitle) {
-        if (isWinResult(result)) {
-            if (result === 'win_torso') {
-                battleResultTitle.innerText = "🏆 Sieg – Rumpf zerstört!";
-                if (battleResultBase) battleResultBase.innerText = `Gegner-Rumpf zerstört: ${rewards.baseReward} C`;
-            } else if (result === 'win_tko') {
-                battleResultTitle.innerText = "🏆 Sieg durch T.K.O.!";
-                if (battleResultBase) battleResultBase.innerText = `Gegner entwaffnet: ${rewards.baseReward} C`;
-            } else {
-                battleResultTitle.innerText = "🏆 Sieg!";
-                if (battleResultBase) battleResultBase.innerText = `Basis-Prämie: ${rewards.baseReward} C`;
-            }
-            battleResultTitle.className = "text-xl md:text-2xl font-black mb-3 text-emerald-400";
-            if (battleResultBonus) battleResultBonus.innerText = `Effizienz-Bonus: +${rewards.bonusReward} C`;
-        } else if (result === 'draw') {
-            battleResultTitle.innerText = "🤝 Unentschieden";
-            battleResultTitle.className = "text-xl md:text-2xl font-black mb-3 text-amber-400";
-            const aTorsoDown = (bs.sim?.sides?.a?.parts?.['Rumpf']?.currentHP ?? 1) <= 0;
-            const bTorsoDown = (bs.sim?.sides?.b?.parts?.['Rumpf']?.currentHP ?? 1) <= 0;
-            const drawReason = (aTorsoDown && bTorsoDown)
-                ? 'Beide Rümpfe zerstört'
-                : (aTorsoDown || bTorsoDown ? 'Gleichzeitiges K.O.' : 'Beide entwaffnet');
-            if (battleResultBase) battleResultBase.innerText = `${drawReason} (Trostprämie): ${rewards.baseReward} C`;
-            if (battleResultBonus) battleResultBonus.innerText = ``;
-        } else {
-            // 'loss', 'loss_tko', 'loss_torso', 'surrender'
-            if (result === 'surrender') {
-                battleResultTitle.innerText = "🏳️ Notausstieg";
-                if (battleResultBase) battleResultBase.innerText = `Aufgegeben (Teile gerettet): ${rewards.baseReward} C`;
-            } else if (result === 'loss_torso') {
-                battleResultTitle.innerText = "💥 Niederlage – Rumpf zerstört";
-                if (battleResultBase) battleResultBase.innerText = `Dein Rumpf wurde zerstört (Teilnahme-Prämie): ${rewards.baseReward} C`;
-            } else if (result === 'loss_tko') {
-                battleResultTitle.innerText = "💥 Entwaffnet (T.K.O.)";
-                if (battleResultBase) battleResultBase.innerText = `Alle Waffen zerstört (Teilnahme-Prämie): ${rewards.baseReward} C`;
-            } else {
-                battleResultTitle.innerText = "💥 Zerstört";
-                if (battleResultBase) battleResultBase.innerText = `Teilnahme-Prämie: ${rewards.baseReward} C`;
-            }
-            battleResultTitle.className = "text-xl md:text-2xl font-black mb-3 text-red-400";
-            if (battleResultBonus) battleResultBonus.innerText = ``;
+        const text = describeBattleResult(result, bs.sim);
+        battleResultTitle.innerText = text.title;
+        battleResultTitle.className = `text-xl md:text-2xl font-black mb-3 ${text.toneClass}`;
+        if (battleResultBase) battleResultBase.innerText = `${text.reason}: ${rewards.baseReward} C`;
+        if (battleResultBonus) {
+            battleResultBonus.innerText = isWinResult(result) ? `Effizienz-Bonus: +${rewards.bonusReward} C` : '';
         }
     }
 
@@ -885,36 +735,7 @@ export async function initializeGame() {
     audio.attach();
     bindSoundToggles(audio);
 
-    // Event Delegation für Spieler-Aktionen (Angriff & Ausweich-Dash)
-    document.addEventListener('click', (event) => {
-        if (gameState.currentView !== 'arena') return;
-
-        const attackBtn = event.target.closest('button[data-action="player-attack"]');
-        if (attackBtn && !attackBtn.disabled && attackBtn.dataset.slot) {
-            playerAttack(attackBtn.dataset.slot);
-            return;
-        }
-
-        const dashBtn = event.target.closest('button[data-action="player-dash"]');
-        if (dashBtn && !dashBtn.disabled) {
-            playerDash();
-            return;
-        }
-
-        const opponentPartRow = event.target.closest('#opponent-robot-parts .arena-part-row[data-slot]');
-        if (opponentPartRow && opponentPartRow.dataset.slot) {
-            toggleArenaTarget(opponentPartRow.dataset.slot);
-            return;
-        }
-
-        const stageEl = event.target.closest('#arena-stage');
-        if (stageEl) {
-            const hit = getArenaScene()?.pickPartAtClientPoint(event.clientX, event.clientY);
-            if (hit && hit.side === 'b' && hit.slot) {
-                toggleArenaTarget(hit.slot);
-            }
-        }
-    });
+    combat.bind();
 
     // Navigation & Arena Action Buttons
     if (navButtons.market) navButtons.market.addEventListener('click', () => {
@@ -937,29 +758,6 @@ export async function initializeGame() {
             if (isDialogOpen()) return;
             if (gameState.battleState?.active || gameState.battleState?.inCountdown) return;
             navigateTo('arena');
-        });
-    }
-
-    const arenaSurrenderBtn = document.getElementById('arena-surrender-btn');
-    if (arenaSurrenderBtn) {
-        arenaSurrenderBtn.dataset.confirmArmed = 'false';
-        arenaSurrenderBtn.addEventListener('click', () => {
-            if (!gameState.battleState.active) return;
-            if (!surrenderArmed) {
-                surrenderArmed = true;
-                surrenderArmedAt = Date.now();
-                arenaSurrenderBtn.dataset.confirmArmed = 'true';
-                arenaSurrenderBtn.classList.add('is-armed');
-                arenaSurrenderBtn.textContent = '⚠️ Wirklich aufgeben?';
-                if (surrenderConfirmTimerId) clearTimeout(surrenderConfirmTimerId);
-                surrenderConfirmTimerId = setTimeout(resetSurrenderConfirm, 3500);
-                return;
-            }
-            if (Date.now() - surrenderArmedAt < SURRENDER_CONFIRM_MIN_DELAY_MS) {
-                return;
-            }
-            resetSurrenderConfirm();
-            endBattle('surrender');
         });
     }
 
