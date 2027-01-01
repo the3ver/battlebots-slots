@@ -11,6 +11,7 @@ import { step, ROBOT_SLOTS } from '../services/battleSim.js';
 export const INPUT_DELAY_TICKS = 4; // 200 ms
 export const CHECKSUM_INTERVAL_TICKS = 20; // 1 s
 export const MAX_FRAMES_PER_MESSAGE = 64;
+const SUM_HISTORY_TICKS = 10 * CHECKSUM_INTERVAL_TICKS;
 const ARM_STATES = 2 + ROBOT_SLOTS.length; // 0: kein Angriff, 1: ohne Ziel, 2..: Zielslot
 const DASH_AND_ARMS = 2 * ARM_STATES * ARM_STATES;
 export const FRAME_LIMIT = 2 * DASH_AND_ARMS;
@@ -54,7 +55,8 @@ export function checksumState(state) {
     return h >>> 0;
 }
 
-export function createLockstep({ sim, ownSide, delay = INPUT_DELAY_TICKS }) {
+export function createLockstep({ sim, ownSide }) {
+    const delay = INPUT_DELAY_TICKS;
     const peerSide = ownSide === 'a' ? 'b' : 'a';
     const own = new Map();
     const remote = new Map();
@@ -107,6 +109,8 @@ export function createLockstep({ sim, ownSide, delay = INPUT_DELAY_TICKS }) {
             events = step(sim, { a: frames.a.actions, b: frames.b.actions });
         }
         remote.delete(tick);
+        // Ausgeführt und schon bestätigt: wird nie wieder gebraucht.
+        if (tick <= peerAck) own.delete(tick);
 
         ownLast = tick + delay;
         own.set(ownLast, sim.ended ? 0 : encodeFrame(queued));
@@ -116,6 +120,8 @@ export function createLockstep({ sim, ownSide, delay = INPUT_DELAY_TICKS }) {
             finalSum = checksumState(sim);
         } else if (isSumTick(tick)) {
             ownSums.set(tick, checksumState(sim));
+            // Ältere Summen nimmt receiveSum nicht mehr an.
+            ownSums.delete(tick - SUM_HISTORY_TICKS - CHECKSUM_INTERVAL_TICKS);
             compare(tick);
         }
         checkFinal();
@@ -123,6 +129,9 @@ export function createLockstep({ sim, ownSide, delay = INPUT_DELAY_TICKS }) {
     }
 
     return {
+        get bufferSizes() {
+            return { own: own.size, remote: remote.size, ownSums: ownSums.size, remoteSums: remoteSums.size };
+        },
         press(action) {
             if (!sim.ended) queued.push(action);
         },
@@ -167,7 +176,7 @@ export function createLockstep({ sim, ownSide, delay = INPUT_DELAY_TICKS }) {
         },
         receiveSum(tick, sum) {
             if (!isSumTick(tick) || !Number.isInteger(sum)) return;
-            if (tick > sim.tick + 2 * delay || tick < sim.tick - 10 * CHECKSUM_INTERVAL_TICKS) return;
+            if (tick > sim.tick + 2 * delay || tick < sim.tick - SUM_HISTORY_TICKS) return;
             remoteSums.set(tick, sum);
             compare(tick);
         },

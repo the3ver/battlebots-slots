@@ -29,8 +29,30 @@ export function createPlaywrightTransportHub({ delayMs = 0, jitterMs = 0, tamper
 
     async function attachContext(context, peerId) {
         const page = await context.newPage();
+        const base = peerId;
+        let loads = 0;
+        let document_ = null;
 
-        await page.exposeFunction('__bbsHubConnect', async (roomCode) => {
+        /** Wie bei Trystero: Eine neu geladene Seite ist ein neuer Peer, der alte geht. */
+        async function newDocument(documentId) {
+            if (documentId === document_) return;
+            document_ = documentId;
+            if (++loads === 1) return;
+            const old = peers.get(peerId);
+            if (old) {
+                old.detached = true;
+                const room = rooms.get(old.roomCode);
+                room?.delete(peerId);
+                for (const otherId of room ?? []) {
+                    const other = peers.get(otherId);
+                    if (other && !other.detached) await deliver(other.page, 'peerLeave', peerId);
+                }
+            }
+            peerId = `${base}-${loads}`;
+        }
+
+        await page.exposeFunction('__bbsHubConnect', async (roomCode, documentId) => {
+            await newDocument(documentId);
             const room = getRoom(roomCode);
             const existingIds = [...room].filter(id => id !== peerId && !peers.get(id)?.detached);
             peers.set(peerId, { roomCode, page, detached: false });
@@ -84,6 +106,7 @@ export function createPlaywrightTransportHub({ delayMs = 0, jitterMs = 0, tamper
 
         await page.addInitScript(() => {
             let activeCallbacks = null;
+            const documentId = Math.random().toString(36).slice(2);
             window.__BBS_HUB_DISPATCH__ = (eventName, ...args) => {
                 if (!activeCallbacks) return;
                 if (eventName === 'peerJoin') activeCallbacks.onPeerJoin?.(...args);
@@ -94,7 +117,7 @@ export function createPlaywrightTransportHub({ delayMs = 0, jitterMs = 0, tamper
                 async connect(roomCode, callbacks) {
                     activeCallbacks = callbacks;
                     callbacks.onInfo?.('Test-Transport');
-                    await window.__bbsHubConnect(roomCode);
+                    await window.__bbsHubConnect(roomCode, documentId);
                     return {
                         send(packet, targetPeerId) {
                             window.__bbsHubSend(roomCode, packet, targetPeerId ?? null);

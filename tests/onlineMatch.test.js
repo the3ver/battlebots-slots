@@ -12,13 +12,24 @@ const WEAK = { 'L-Arm': part('wpn001'), 'R-Arm': null, Rumpf: part('arm001'), Be
 let hub;
 let players;
 
-async function createPlayer(name, robot) {
+/** sessionStorage eines Tabs: übersteht das Neuladen. */
+function memoryStorage() {
+    const values = new Map();
+    return {
+        getItem: (key) => values.get(key) ?? null,
+        setItem: (key, value) => values.set(key, String(value)),
+        removeItem: (key) => values.delete(key),
+    };
+}
+
+async function createPlayer(name, robot, storage = memoryStorage()) {
     const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+    const eventTarget = new EventTarget();
     const transport = hub.createTransport(name);
     const session = createOnlineSession({
-        transport, getLocalRobot: () => robot, doc, eventTarget: null, storage: null,
+        transport, getLocalRobot: () => robot, doc, eventTarget, storage,
     });
-    const player = { name, session, doc, ends: [], seeds: [] };
+    const player = { name, session, doc, ends: [], seeds: [], eventTarget, storage, robot };
     player.match = createOnlineMatch({
         session,
         isHidden: () => doc.visibilityState === 'hidden',
@@ -26,6 +37,17 @@ async function createPlayer(name, robot) {
         onEnd: (outcome) => player.ends.push(outcome),
     });
     return player;
+}
+
+/** Seite neu laden und mit dem vorbelegten Raumcode wieder beitreten. */
+async function reload(i, code) {
+    const old = players[i];
+    old.eventTarget.dispatchEvent(new Event('pagehide'));
+    old.match.dispose();
+    players[i] = await createPlayer(`${old.name}-neu`, old.robot, old.storage);
+    await run(1000);
+    await players[i].session.join(code);
+    await run(500);
 }
 
 const run = (ms) => vi.advanceTimersByTimeAsync(ms);
@@ -82,7 +104,7 @@ describe('Online-Kampf', () => {
         expect(players.map((p) => p.match.phase)).toEqual(['countdown', 'countdown']);
         expect(players[0].seeds).toEqual(players[1].seeds);
         const [host, guest] = players.map((p) => p.match.battle);
-        expect([host.ownSide, guest.ownSide]).toEqual(['a', 'b']);
+        expect([host.ownSide, guest.ownSide].sort()).toEqual(['a', 'b']);
         expect(host.sim).toEqual(guest.sim);
         // Voll repariert, obwohl die gespeicherten Teile 1 HP haben.
         expect(host.sim.sides.b.parts.Rumpf.currentHP).toBe(host.sim.sides.b.parts.Rumpf.stats.hp);
@@ -223,6 +245,79 @@ describe('Online-Kampf', () => {
         for (let i = 0; i < 2000; i++) players[1].session.send({ type: 'unsinn' });
         await run(100);
         expect(players[0].ends).toEqual([{ result: null, message: ABORT_MESSAGES.invalid }]);
+    });
+
+    it.each([['Gastgeber', 0], ['Gast', 1]])('%s lädt neu, tritt wieder bei: Kampf und Revanche laufen durch', async (_, i) => {
+        const code = await connect();
+        await startFight();
+        await reload(i, code);
+        expect(players[1 - i].ends.at(-1)).toEqual({ result: null, message: ABORT_MESSAGES.reload });
+
+        for (let round = 0; round < 2; round++) {
+            await startFight();
+            const [one, two] = players.map((p) => p.match.battle);
+            expect([one.ownSide, two.ownSide].sort()).toEqual(['a', 'b']);
+            expect(one.sim.seed).toBe(two.sim.seed);
+            await fightToEnd();
+            expect(results().map((r) => r?.split('_')[0]).sort()).toEqual(['loss', 'win']);
+        }
+    });
+
+    it('gleiche Seed-Beiträge: beide ziehen neu, statt dieselbe Seite zu nehmen', async () => {
+        await connect();
+        const draws = [[7, 11], [7, 12]];
+        players.forEach((p, i) => {
+            p.match.dispose();
+            p.match = createOnlineMatch({ session: p.session, randomUint32: () => draws[i].shift() });
+        });
+        players.forEach((p) => p.match.ready());
+        await run(1000);
+        expect(players.map((p) => p.match.phase)).toEqual(['countdown', 'countdown']);
+        expect(players.map((p) => p.match.battle.ownSide)).toEqual(['a', 'b']);
+    });
+
+    it('kurze Pausen im Wechsel zählen zum Gesamtbudget', async () => {
+        await connect(WEAK, WEAK);
+        await startFight();
+        const pause = async (hidden, ms) => {
+            players[1].doc.visibilityState = hidden ? 'hidden' : 'visible';
+            players[1].match.visibilityChanged();
+            await run(ms);
+        };
+        // 400 ms versteckt, 100 ms sichtbar: 180 s Pause sind nach 225 s erreicht.
+        for (let i = 0; i < 520 && players[0].ends.length === 0; i++) {
+            await pause(true, 400);
+            await pause(false, 100);
+        }
+        expect(players[0].ends).toEqual([{ result: null, message: ABORT_MESSAGES.stall }]);
+    }, 30000);
+
+    it('Netzschwanken zählt nicht zum Pausenbudget', async () => {
+        await connect(WEAK, WEAK);
+        const send = players[1].session.send;
+        let held = [];
+        let holding = false;
+        players[1].session.send = (packet) => (holding ? held.push(packet) : send(packet));
+        players[1].match.dispose();
+        players[1].match = createOnlineMatch({ session: players[1].session });
+        await startFight();
+        // Immer wieder 400 ms Funkloch, zusammen weit über 180 s Laufzeit.
+        for (let i = 0; i < 600; i++) {
+            holding = true;
+            await run(400);
+            holding = false;
+            held.forEach(send);
+            held = [];
+            await run(100);
+        }
+        expect(players[0].ends).toEqual([]);
+    }, 30000);
+
+    it('meldet die noch nicht ausgeführten eigenen Eingaben', async () => {
+        await connect();
+        await startFight();
+        players[0].match.press({ type: 'dash' });
+        expect(players[0].match.pendingActions()).toEqual([{ type: 'dash' }]);
     });
 
     it('Gegner verlässt den Raum: Ende ohne Wertung', async () => {

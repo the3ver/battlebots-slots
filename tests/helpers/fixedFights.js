@@ -4,7 +4,11 @@
  */
 import { ALL_PARTS } from '../../js/data/parts.js';
 import { createBattle, step, ROBOT_SLOTS } from '../../js/services/battleSim.js';
-import { encodeFrame, decodeFrame, INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS } from '../../js/net/lockstep.js';
+import {
+    createLockstep, checksumState, encodeFrame, decodeFrame, FRAME_LIMIT, INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS,
+} from '../../js/net/lockstep.js';
+import { createLocalOnlineBotCopy } from '../../js/net/botPayload.js';
+import { battleRobot } from '../../js/net/onlineMatch.js';
 
 const bySlot = (slot) => ALL_PARTS.filter((p) => p.slot === slot && p.type !== 'Werkzeug');
 const arms = bySlot('Arm');
@@ -58,9 +62,38 @@ function fights() {
     return rounds;
 }
 
+/**
+ * Was außerhalb der Simulation auf beiden Seiten gleich sein muss: Nummern der Eingaben,
+ * Prüfsumme über den Kampfzustand (Bot-Aufbau wie online) und der Ausgang beim Aufgeben.
+ */
+function protocolRules() {
+    const frames = Array.from({ length: FRAME_LIMIT }, (_, frame) => decodeFrame(frame));
+    const online = (side, parts) => battleRobot(
+        createLocalOnlineBotCopy(Object.fromEntries(ROBOT_SLOTS.map((slot, i) => [slot, parts[i]]))), side,
+    );
+    const builds = fixedBuilds();
+    const surrenders = [['a'], ['b'], ['a', 'b']].map((who) => {
+        const sim = createBattle({ robotA: online('a', builds[0]), robotB: online('b', builds[1]), seed: 1 });
+        const sumAtStart = checksumState(sim);
+        const sides = ['a', 'b'].map((side) => createLockstep({ sim: structuredClone(sim), ownSide: side }));
+        sides.forEach((lockstep, i) => {
+            if (who.includes(['a', 'b'][i])) lockstep.press({ type: 'surrender' });
+        });
+        // Nur Seite a rechnet, b liefert ihre Eingaben.
+        for (let tick = 0; tick <= 2 * INPUT_DELAY_TICKS; tick++) {
+            sides[1].advance();
+            sides[0].receive(sides[1].outgoing());
+            sides[1].receive(sides[0].outgoing());
+            sides[0].advance();
+        }
+        return [sumAtStart, sides[0].final()];
+    });
+    return [frames, frames.map(({ actions }) => encodeFrame(actions)), surrenders];
+}
+
 /** Alle festen Kämpfe: Zwischenstände jede Sekunde und Endstand, dazu alle Ereignisarten. */
 export function runFixedFights() {
-    const states = [[INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS]];
+    const states = [[INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS], protocolRules()];
     const eventTypes = new Set();
     fights().forEach(({ a, b, focusB }, n) => {
         const state = createBattle({ robotA: robot(a, 'a'), robotB: robot(b, 'b'), seed: 1000 + n });

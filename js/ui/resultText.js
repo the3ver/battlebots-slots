@@ -23,3 +23,29 @@ export function describeBattleResult(result, sim) {
     const toneClass = String(result).startsWith('win') ? 'text-emerald-400' : 'text-red-400';
     return { title, toneClass, reason };
 }
+
+const ONLINE_REASONS = {
+    win: 'Gegner zerstört',
+    win_torso: 'Gegner-Rumpf zerstört',
+    win_tko: 'Gegner entwaffnet (T.K.O.)',
+    loss: 'Dein Bot wurde zerstört',
+    loss_torso: 'Dein Rumpf wurde zerstört',
+    loss_tko: 'Entwaffnet (T.K.O.)',
+};
+
+/** Online steht Sieg, Niederlage oder Unentschieden als Wort in der Überschrift, der Grund darunter. */
+export function describeOnlineResult(result, surrendered, sim) {
+    if (result === 'draw') {
+        const reason = surrendered ? 'Beide haben aufgegeben' : drawReason(sim);
+        return { title: '🤝 Unentschieden', toneClass: 'text-amber-400', reason };
+    }
+    if (result.startsWith('win')) {
+        const reason = surrendered ? 'Gegner hat aufgegeben' : ONLINE_REASONS[result];
+        return { title: '🏆 Sieg', toneClass: 'text-emerald-400', reason };
+    }
+    return {
+        title: surrendered ? '🏳️ Niederlage' : '💥 Niederlage',
+        toneClass: 'text-red-400',
+        reason: surrendered ? 'Du hast aufgegeben' : ONLINE_REASONS[result],
+    };
+}

@@ -130,6 +130,34 @@ describe('Lockstep', () => {
         ]) expect(lockstep.receive(bad)).toBe(false);
     });
 
+    it('Puffer bleiben auch in langen Kämpfen klein', () => {
+        const sides = [newSide('a', 1), newSide('b', 1)];
+        let mail = [[], []];
+        const max = { own: 0, remote: 0, ownSums: 0, remoteSums: 0 };
+        // Niemand greift an, der Kampf endet nicht. Schnelle Zustellung: Die Bestätigung eilt dem Tick voraus.
+        for (let now = 0; now < 4000; now++) {
+            sides.forEach(({ lockstep }, i) => {
+                lockstep.advance();
+                mail[1 - i].push({ at: now + 1, in: lockstep.outgoing(), sum: lockstep.latestSum() });
+            });
+            mail = mail.map((queue, i) => queue.filter((message) => {
+                if (message.at > now) return true;
+                sides[i].lockstep.receive(message.in);
+                if (message.sum) sides[i].lockstep.receiveSum(message.sum.tick, message.sum.sum);
+                return false;
+            }));
+            for (const { lockstep } of sides) {
+                for (const [key, size] of Object.entries(lockstep.bufferSizes)) max[key] = Math.max(max[key], size);
+            }
+        }
+        expect(sides[0].sim.tick).toBeGreaterThan(3000);
+        expect(sides[0].lockstep.desync).toBe(false);
+        expect(max.own).toBeLessThanOrEqual(4 * INPUT_DELAY_TICKS);
+        expect(max.remote).toBeLessThanOrEqual(2 * INPUT_DELAY_TICKS);
+        expect(max.ownSums).toBeLessThanOrEqual(11);
+        expect(max.remoteSums).toBeLessThanOrEqual(11);
+    });
+
     it('ein falscher Endstand beendet ohne Bestätigung', () => {
         const [a, b] = playOverBadNetwork(3);
         const lie = b.lockstep.final();

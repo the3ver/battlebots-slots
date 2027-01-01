@@ -66,6 +66,7 @@ async function setup(browser, { hubOptions, hostViewport = PHONE, guestViewport 
 
     return {
         hub,
+        code,
         host,
         guest,
         async done() {
@@ -113,12 +114,14 @@ const partHp = (page, list) => page.locator(`#${list}-robot-parts .arena-part-ro
     .evaluateAll((rows) => rows.map((row) => row.querySelector('.hp-display')?.textContent ?? '-'));
 
 async function expectSameOutcome({ hub, host, guest }) {
-    await expect(resultTitle(host)).toContainText('Sieg');
-    await expect(resultTitle(guest)).toHaveText(/Niederlage|Entwaffnet/);
+    await expect(resultTitle(host)).toHaveText('🏆 Sieg');
+    await expect(resultTitle(guest)).toHaveText('💥 Niederlage');
+    await expect(host.locator('#online-result-reason')).toHaveText(/Gegner/);
+    await expect(guest.locator('#online-result-reason')).toHaveText(/Dein|Entwaffnet/);
     expect(await partHp(host, 'player')).toEqual(await partHp(guest, 'opponent'));
     expect(await partHp(host, 'opponent')).toEqual(await partHp(guest, 'player'));
     // Beide haben denselben Endstand [Tick, Prüfsumme] gemeldet.
-    const ends = ['host', 'guest'].map((id) => hub.sent.filter((m) => m.from === id && m.packet.e).at(-1).packet);
+    const ends = ['host', 'guest'].map((id) => hub.sent.filter((m) => m.from.startsWith(id) && m.packet.e).at(-1).packet);
     expect(ends[0].e).toEqual(ends[1].e);
     expect(ends[0].r).toBe(ends[1].r);
 }
@@ -216,10 +219,34 @@ test.describe('Online-Kampf (Aufgabe 11)', () => {
         await expect(guest.locator('#arena-surrender-btn')).toHaveText('⚠️ Wirklich aufgeben?');
         await guest.waitForTimeout(450);
         await guest.click('#arena-surrender-btn');
-        await expect(resultTitle(guest)).toHaveText('🏳️ Aufgegeben – Niederlage');
-        await expect(resultTitle(host)).toHaveText('🏆 Sieg – Gegner hat aufgegeben');
+        await expect(resultTitle(guest)).toHaveText('🏳️ Niederlage');
+        await expect(guest.locator('#online-result-reason')).toHaveText('Du hast aufgegeben');
+        await expect(resultTitle(host)).toHaveText('🏆 Sieg');
+        await expect(host.locator('#online-result-reason')).toHaveText('Gegner hat aufgegeben');
         await match.done();
     });
+
+    for (const [who, reloader, stayer] of [['Gastgeber', 'host', 'guest'], ['Gast', 'guest', 'host']]) {
+        test(`${who} lädt mitten im Kampf neu und tritt wieder bei: neuer Kampf bis zum Ergebnis`, async ({ browser }) => {
+            const match = await setup(browser);
+            await startFight(match);
+
+            await match[reloader].reload();
+            await match[reloader].click('#nav-online');
+            await expect(match[reloader].locator('#online-code-input')).toHaveValue(match.code);
+            await match[reloader].click('#online-join-btn');
+            await expect(resultTitle(match[stayer])).toHaveText('Ende ohne Wertung');
+            await expect(match[stayer].locator('#online-result-reason')).toContainText('neu geladen');
+
+            await match[stayer].click('#online-rematch-btn');
+            await expect(match[reloader].locator('#online-ready-status')).toHaveText('Gegner ist bereit.');
+            await match[reloader].click('#online-ready-btn');
+            await waitForFight(match);
+            await fightToEnd([match.host, match.guest]);
+            await expectSameOutcome(match);
+            await match.done();
+        });
+    }
 
     test('Abbruch ohne Rückkehr: nach 15 s Ende ohne Wertung', async ({ browser }) => {
         const match = await setup(browser);

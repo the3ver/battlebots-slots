@@ -5,7 +5,8 @@
  *
  * Nachrichten (nur vom gebundenen Partner, das prüft die Sitzung):
  *   ready { n }                          bereit, n ist der eigene Seed-Beitrag
- * Aus beiden Beiträgen entsteht die Kampf-ID r (zugleich der Seed).
+ * Aus beiden Beiträgen entsteht die Kampf-ID r (zugleich der Seed): der kleinere Beitrag zuerst,
+ * sein Besitzer ist Seite 'a'. Die Rolle taugt dafür nicht, nach dem Neuladen sind beide 'guest'.
  *   in    { r, s, p, f, i, k, c, e, ok } Eingaben ab Tick f, Bestätigung k, Pause p,
  *                                        Prüfsumme c und Endstand e je [Tick, Summe]
  *   abort { r, why }                    Ende ohne Wertung
@@ -37,7 +38,8 @@ export const ABORT_MESSAGES = Object.freeze({
 const isUint32 = (n) => Number.isInteger(n) && n >= 0 && n <= 0xFFFFFFFF;
 const hasWeapon = (robot) => Boolean(robot?.['L-Arm'] || robot?.['R-Arm']);
 
-function battleRobot(robot, side) {
+/** Beide Seiten bauen den Bot gleich auf, die Prüfsumme läuft auch über die instanceId. */
+export function battleRobot(robot, side) {
     return Object.fromEntries(ROBOT_SLOTS.map((slot) => {
         const part = robot?.[slot];
         return [slot, part ? { ...part, instanceId: `${side}-${slot}-${part.id}` } : null];
@@ -68,6 +70,7 @@ export function createOnlineMatch({
     let lastSent = 0;
     let lastProgress = 0;
     let pausedTotal = 0;
+    let pausedInGap = 0; // davon seit dem letzten Tick schon gezählt
     let accumulator = 0;
     let sendSeq = 0;
     let peerSeq = 0;
@@ -146,7 +149,7 @@ export function createOnlineMatch({
     function start() {
         if (running() || myNonce === null || peerNonce === null || !canFight()) return;
         const s = sessionState();
-        const ownSide = s.role === 'host' ? 'a' : 'b';
+        const ownSide = myNonce < peerNonce ? 'a' : 'b';
         const id = ownSide === 'a' ? `${myNonce}:${peerNonce}` : `${peerNonce}:${myNonce}`;
         usedPeerNonces.add(peerNonce);
         peerNonce = null;
@@ -160,6 +163,7 @@ export function createOnlineMatch({
         outcome = null;
         aborted = null;
         pausedTotal = 0;
+        pausedInGap = 0;
         accumulator = 0;
         peerSeq = 0;
         peerPaused = false;
@@ -216,7 +220,14 @@ export function createOnlineMatch({
         let ticked = false;
         if (phase === 'fight') {
             const stalledMs = time - lastProgress;
-            if (stalledMs >= STALL_LIMIT_MS || (stalledMs >= WAIT_NOTICE_MS && pausedTotal + stalledMs >= PAUSE_BUDGET_MS)) {
+            // Pausen zählen ab der ersten Millisekunde, Netzwarten erst ab spürbarer Länge.
+            if (isHidden() || peerPaused) {
+                const counted = Math.min(elapsed, stalledMs - pausedInGap);
+                pausedTotal += counted;
+                pausedInGap += counted;
+            }
+            const netWait = stalledMs >= WAIT_NOTICE_MS ? stalledMs - pausedInGap : 0;
+            if (stalledMs >= STALL_LIMIT_MS || pausedTotal + netWait >= PAUSE_BUDGET_MS) {
                 abort('stall');
                 return;
             }
@@ -227,7 +238,8 @@ export function createOnlineMatch({
                     if (!events) break;
                     accumulator -= TICK_MS;
                     const gap = now() - lastProgress;
-                    if (gap >= WAIT_NOTICE_MS) pausedTotal += gap;
+                    if (gap >= WAIT_NOTICE_MS) pausedTotal += gap - pausedInGap;
+                    pausedInGap = 0;
                     lastProgress = now();
                     ticked = true;
                     onTick(events, battle);
@@ -282,12 +294,26 @@ export function createOnlineMatch({
         }
     }
 
+    /** Eigener Seed-Beitrag, nie gleich dem des Gegners: Sonst nähmen beide dieselbe Seite. */
+    function drawNonce() {
+        let nonce = randomUint32();
+        while (nonce === peerNonce) nonce = randomUint32();
+        return nonce;
+    }
+
     function onMessage(packet) {
         if (!takeToken()) return;
         if (packet.type === 'ready') {
             if (!isUint32(packet.n) || usedPeerNonces.has(packet.n) || peerNonce === packet.n) return;
-            peerNonce = packet.n;
-            start();
+            if (packet.n === myNonce && !running()) {
+                // Gleichzeitig gleich gezogen: Der Gegner sieht dasselbe und zieht auch neu.
+                usedPeerNonces.add(packet.n);
+                myNonce = drawNonce();
+                sendReady();
+            } else {
+                peerNonce = packet.n;
+                start();
+            }
             onChange();
         } else if (packet.type === 'in') {
             onInputs(packet);
@@ -340,7 +366,7 @@ export function createOnlineMatch({
         },
         ready() {
             if (running() || myNonce !== null || !canFight()) return;
-            myNonce = randomUint32();
+            myNonce = drawNonce();
             sendReady();
             start();
             onChange();
@@ -352,6 +378,8 @@ export function createOnlineMatch({
             lastDrive = now();
             onChange();
         },
+        /** Eigene Eingaben, deren Tick noch aussteht. */
+        pendingActions: () => battle?.lockstep.pendingActions() ?? [],
         /** Eingabe für den nächsten freien Tick. */
         press(action) {
             if (phase !== 'fight') return;

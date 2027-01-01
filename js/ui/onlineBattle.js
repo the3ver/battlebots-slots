@@ -5,7 +5,7 @@
  */
 import { createOnlineMatch } from '../net/onlineMatch.js';
 import { unmountArena } from './renderArena.js';
-import { describeBattleResult } from './resultText.js';
+import { describeOnlineResult } from './resultText.js';
 import { openModalDialog, closeModalDialog } from './dialog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -47,8 +47,7 @@ export function createOnlineBattleView({ session, combat, audio }) {
 
     /** Gedrückte Knöpfe sofort kennzeichnen, der Tick dazu läuft erst etwas später. */
     function markQueued() {
-        const pending = match.battle?.lockstep.pendingActions() ?? [];
-        const queued = new Set(pending.map((a) => (a.type === 'dash' ? 'Beine' : a.slot)));
+        const queued = new Set(match.pendingActions().map((a) => (a.type === 'dash' ? 'Beine' : a.slot)));
         document.querySelectorAll('#arena-controls button[data-slot]').forEach((button) => {
             const isQueued = queued.has(button.dataset.slot) && !button.disabled;
             button.classList.toggle('is-queued', isQueued);
@@ -95,15 +94,10 @@ export function createOnlineBattleView({ session, combat, audio }) {
         if (outcome.result) {
             combat.refresh(match.battle, match.battle.ownSide);
             audio.playResult(outcome.result);
-            const text = describeBattleResult(outcome.result, match.battle.sim);
-            const won = outcome.result.startsWith('win');
-            let heading = text.title;
-            if (outcome.surrendered && outcome.result !== 'draw') {
-                heading = won ? '🏆 Sieg – Gegner hat aufgegeben' : '🏳️ Aufgegeben – Niederlage';
-            }
-            title.textContent = heading;
+            const text = describeOnlineResult(outcome.result, outcome.surrendered, match.battle.sim);
+            title.textContent = text.title;
             title.className = `text-xl md:text-2xl font-black mb-3 ${text.toneClass}`;
-            reason.textContent = 'Freundschaftskampf: kein Schaden, keine Credits.';
+            reason.textContent = text.reason;
         } else {
             title.textContent = 'Ende ohne Wertung';
             title.className = 'text-xl md:text-2xl font-black mb-3 text-amber-400';
