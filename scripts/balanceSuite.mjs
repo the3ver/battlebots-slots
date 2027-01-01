@@ -4,7 +4,7 @@
  */
 import { ARENAS } from '../js/data/arenas.js';
 import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
-import { bossChecks, ladderChecks, summarizeProgressionRuns } from './balanceLadder.mjs';
+import { bossChecks, ladderChecks, summarizeProgressionRuns, summarizeSeedBlocks } from './balanceLadder.mjs';
 
 const MAIN_PAIRS = [
     ['Kategorie vs Zufall', 'category_smart', 'random'],
@@ -28,11 +28,15 @@ const TIER_PAIRS = [
     ['catVsWeak', 'Kat vs Schwach', 'category_smart', 'weakest_first'],
 ];
 
-const PROGRESSION_RUNS = 200;
 const PROGRESSION_CHUNK = 20;
+// Blocks 1 and 2 are the 200 runs all ladder targets use; the median up to boss 5 also
+// takes the other blocks, since a single block of seeds swings by several fights
+export const SEED_BLOCK_RUNS = 100;
+export const SEED_BLOCK_STARTS = Object.freeze([1, 101, 1001, 5001, 20001]);
+const BASE_BLOCKS = 2;
 
 /** Ladder runs with seeds startSeed..startSeed+count-1, spread over the pool. */
-export async function runLadderRuns(pool, { startSeed = 1, count = PROGRESSION_RUNS, overrides, options } = {}) {
+export async function runLadderRuns(pool, { startSeed, count, overrides, options }) {
     const tasks = [];
     for (let i = 0; i < count; i += PROGRESSION_CHUNK) {
         tasks.push(pool.run({
@@ -44,6 +48,11 @@ export async function runLadderRuns(pool, { startSeed = 1, count = PROGRESSION_R
         }));
     }
     return (await Promise.all(tasks)).flat();
+}
+
+export function runSeedBlocks(pool, { overrides, options, runsPerBlock = SEED_BLOCK_RUNS, starts = SEED_BLOCK_STARTS } = {}) {
+    return Promise.all(starts.map((startSeed) =>
+        runLadderRuns(pool, { startSeed, count: runsPerBlock, overrides, options })));
 }
 
 export async function runBalanceSuite(pool, { overrides } = {}) {
@@ -59,18 +68,19 @@ export async function runBalanceSuite(pool, { overrides } = {}) {
     const bossPromise = Promise.all(ARENAS.map((arena) =>
         pool.run({ type: 'boss', arenaId: arena.id, overrides })));
 
-    const [mainResults, tierResults, bossResults, runs] = await Promise.all([
+    const [mainResults, tierResults, bossResults, blocks] = await Promise.all([
         mainPromise,
         tierPromise,
         bossPromise,
-        runLadderRuns(pool, { overrides }),
+        runSeedBlocks(pool, { overrides }),
     ]);
-    const progressionSummary = summarizeProgressionRuns(runs);
-    const results = { mainResults, tierResults, bossResults, progressionSummary };
+    const progressionSummary = summarizeProgressionRuns(blocks.slice(0, BASE_BLOCKS).flat());
+    const boss5 = summarizeSeedBlocks(blocks);
+    const results = { mainResults, tierResults, bossResults, progressionSummary, boss5 };
     return { ...results, checks: evaluateTargets(results) };
 }
 
-export function evaluateTargets({ mainResults, tierResults, bossResults, progressionSummary }) {
+export function evaluateTargets({ mainResults, tierResults, bossResults, progressionSummary, boss5 }) {
     const byLabel = Object.fromEntries(mainResults.map((r) => [r.label, r]));
     const overallAvgDuration = mainResults.reduce((s, r) => s + r.avgDurationSec, 0) / mainResults.length;
     const humanVsAi = byLabel['Kategorie (Mensch ~400ms) vs KI'];
@@ -97,6 +107,6 @@ export function evaluateTargets({ mainResults, tierResults, bossResults, progres
             { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: pct(t.humanVsAi.strat1Pct) },
         ]),
         ...bossChecks(bossResults),
-        ...ladderChecks(progressionSummary),
+        ...ladderChecks(progressionSummary, boss5),
     ];
 }

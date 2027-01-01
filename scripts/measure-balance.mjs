@@ -1,6 +1,6 @@
 /**
  * Balance measurement script for Battlebots-Slots (Tasks 6 & 17).
- * Runs mirror matchups, 5 Boss balance checks, and 200 full ladder runs in parallel.
+ * Runs mirror matchups, 5 Boss balance checks, and 500 full ladder runs (5 seed blocks) in parallel.
  *
  * Usage: npm run balance
  */
@@ -11,7 +11,7 @@ import { runBalanceSuite } from './balanceSuite.mjs';
 
 const t0 = performance.now();
 const pool = createPool();
-const { mainResults, tierResults, bossResults, progressionSummary, checks } = await runBalanceSuite(pool);
+const { mainResults, tierResults, bossResults, progressionSummary, boss5, checks } = await runBalanceSuite(pool);
 await pool.close();
 
 const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
@@ -50,7 +50,7 @@ for (const b of bossResults) {
     );
 }
 
-console.log('\n=== Arenen-Leiter: Durchlauf-Simulation (200 Läufe ab 100 C) ===');
+console.log('\n=== Arenen-Leiter: Durchlauf-Simulation (Läufe ab 100 C) ===');
 console.log(
     `- Läufe: ${progressionSummary.totalRuns} | Abgeschlossen: ${progressionSummary.completed}/${progressionSummary.totalRuns} | Sackgassen: ${progressionSummary.deadEnds} | Notfall-Hilfen: ${progressionSummary.totalEmergencies}`
 );
@@ -59,6 +59,10 @@ console.log(
 );
 console.log(
     `- Kämpfe bis Boss 5: Median ${formatFights(progressionSummary.medianBoss5)} (P10=${formatFights(progressionSummary.p10Boss5)}, P90=${formatFights(progressionSummary.p90Boss5)})`
+);
+
+console.log(
+    `- Über ${boss5.runs} Läufe in ${boss5.blockMedians.length} Seed-Blöcken: Median ${formatFights(boss5.median)}, P90 ${formatFights(boss5.p90)} | Median je Block ${boss5.blockMedians.map(formatFights).join(' / ')}`
 );
 
 console.log(`\nLaufzeit: ${elapsedSec}s`);

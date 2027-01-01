@@ -133,10 +133,13 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
     }
 
     // 2. Attacks
-    const intactDefender = getIntactEntries(defender.parts);
-    const focusedTarget = (strategy === 'category_smart' || strategy === 'category_human')
-        ? pickFocusedCategoryTarget(attacker.parts, defender.parts)
-        : null;
+    // Only computed once a weapon actually fires: most ticks have none ready
+    let intact;
+    let focus;
+    const intactDefender = () => (intact ??= getIntactEntries(defender.parts));
+    const focusedTarget = () => (focus === undefined
+        ? (focus = pickFocusedCategoryTarget(attacker.parts, defender.parts))
+        : focus);
 
     let slotIdx = 0;
     for (const [slot, item] of Object.entries(attacker.parts || {})) {
@@ -170,7 +173,7 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
                 action.targetSlot = 'Rumpf';
             }
         } else if (strategy === 'always_weapons') {
-            const weapons = intactDefender
+            const weapons = intactDefender()
                 .filter(([s]) => s === 'L-Arm' || s === 'R-Arm')
                 .sort((a, b) => a[1].currentHP - b[1].currentHP);
             if (weapons.length > 0) {
@@ -179,12 +182,12 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
                 action.targetSlot = 'Rumpf';
             }
         } else if (strategy === 'weakest_first') {
-            if (intactDefender.length > 0) {
-                const weakest = [...intactDefender].sort((a, b) => a[1].currentHP - b[1].currentHP)[0];
+            if (intactDefender().length > 0) {
+                const weakest = [...intactDefender()].sort((a, b) => a[1].currentHP - b[1].currentHP)[0];
                 action.targetSlot = weakest[0];
             }
         } else if (strategy === 'category_smart' || strategy === 'category_human') {
-            if (focusedTarget) action.targetSlot = focusedTarget;
+            if (focusedTarget()) action.targetSlot = focusedTarget();
         }
         // strategy === 'random': leave action.targetSlot undefined
 

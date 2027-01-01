@@ -559,6 +559,19 @@ export function summarizeProgressionRuns(runs) {
     };
 }
 
+/** Median and P90 up to boss 5, pooled over all blocks and for each block. */
+export function summarizeSeedBlocks(blocks) {
+    const pooled = summarizeProgressionRuns(blocks.flat());
+    const perBlock = blocks.map(summarizeProgressionRuns);
+    return {
+        runs: pooled.totalRuns,
+        median: pooled.medianBoss5,
+        p90: pooled.p90Boss5,
+        blockMedians: perBlock.map((s) => s.medianBoss5),
+        blockP90s: perBlock.map((s) => s.p90Boss5),
+    };
+}
+
 export function bossChecks(bossResults) {
     return bossResults.flatMap((b) => {
         const minUnsuitable = b.arenaId === 1 ? 15 : 10;
@@ -583,7 +596,7 @@ export function bossChecks(bossResults) {
     });
 }
 
-export function ladderChecks(summary) {
+export function ladderChecks(summary, boss5) {
     return [
         {
             name: 'Durchlauf: Median bis Boss 1 (5..10 Kämpfe)',
@@ -596,9 +609,9 @@ export function ladderChecks(summary) {
             value: formatFights(summary.p90Boss1),
         },
         {
-            name: 'Durchlauf: Median bis Boss 5 über alle Läufe (30..60 Kämpfe)',
-            ok: summary.medianBoss5 >= 30 && summary.medianBoss5 <= 60,
-            value: formatFights(summary.medianBoss5),
+            name: `Durchlauf: Median bis Boss 5 über ${boss5.blockMedians.length} Seed-Blöcke (30..60 Kämpfe)`,
+            ok: boss5.median >= 30 && boss5.median <= 60,
+            value: `${formatFights(boss5.median)} (je Block ${boss5.blockMedians.map(formatFights).join(' / ')})`,
         },
         {
             name: `Durchlauf: mindestens 90 % schaffen Boss 5 in ${MAX_FIGHTS_PER_RUN} Kämpfen`,
