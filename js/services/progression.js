@@ -217,18 +217,17 @@ const isIntact = (part) => Boolean(part && (part.currentHP ?? 0) > 0);
 const isWeapon = (part) => part?.type === 'Waffe';
 
 /**
- * A robot can enter a battle without losing on tick 0 with >= 1 intact weapon
- * and, if a Rumpf is equipped, an intact one.
+ * A robot can enter a battle with >= 1 intact weapon. The Rumpf never matters: without an
+ * intact one the built-in Basis-Rumpf steps in (js/data/baseTorso.js).
  */
 export function isRobotBattleReady(robot) {
     if (!robot) return false;
-    const hasIntactWeapon = ['L-Arm', 'R-Arm'].some((slot) => isWeapon(robot[slot]) && isIntact(robot[slot]));
-    return hasIntactWeapon && (!robot['Rumpf'] || isIntact(robot['Rumpf']));
+    return ['L-Arm', 'R-Arm'].some((slot) => isWeapon(robot[slot]) && isIntact(robot[slot]));
 }
 
 /**
- * Can the player get battle ready by own means? Equipping and unequipping are free (so a
- * broken Rumpf never blocks), every other part may be sold, then a weapon repaired or bought.
+ * Can the player get battle ready by own means? Equipping is free, every other part may be
+ * sold, then a weapon repaired or bought.
  * Without a market offer yet (empty after a reload) the whole catalog counts.
  */
 function canBecomeBattleReady(player, marketItems, allParts) {
@@ -263,8 +262,7 @@ export function checkDeadEndStatus(player, marketItems = null, allParts = ALL_PA
 }
 
 /**
- * Free emergency loaner weapon so a player can NEVER get stuck. A broken Rumpf moves to
- * the inventory (an intact own one replaces it, a bot without Rumpf may fight). Own broken
+ * Free emergency loaner weapon so a player can NEVER get stuck. Own broken
  * parts stay unrepaired and the loaner has no sell value (see calculateSellPrice), so the
  * help cannot be turned into credits or free repairs.
  */
@@ -291,24 +289,17 @@ export function applyEmergencyRecovery(player, marketItems = null, allParts = AL
         player.robot[slot] = part;
     };
 
-    const arms = ['L-Arm', 'R-Arm'];
-    if (!arms.some((slot) => isWeapon(player.robot[slot]) && isIntact(player.robot[slot]))) {
-        // An intact own weapon first, then an earlier loaner (restored), else a new loaner
-        let weapon = takeFromInventory((p) => isWeapon(p) && isIntact(p))
-            || takeFromInventory((p) => isWeapon(p) && p.loaner);
-        if (!weapon) {
-            weapon = createPartInstance(EMERGENCY_WEAPON_ID, allParts);
-            weapon.loaner = true;
-            message = `Leihwaffe "${weapon.name}" erhalten`;
-        }
-        if (weapon.loaner) weapon.currentHP = weapon.stats.hp;
-        equip('L-Arm', weapon);
+    // An intact own weapon first, then an earlier loaner (restored), else a new loaner.
+    // A dead end means no intact weapon is equipped.
+    let weapon = takeFromInventory((p) => isWeapon(p) && isIntact(p))
+        || takeFromInventory((p) => isWeapon(p) && p.loaner);
+    if (!weapon) {
+        weapon = createPartInstance(EMERGENCY_WEAPON_ID, allParts);
+        weapon.loaner = true;
+        message = `Leihwaffe "${weapon.name}" erhalten`;
     }
-
-    if (player.robot['Rumpf'] && !isIntact(player.robot['Rumpf'])) {
-        equip('Rumpf', takeFromInventory((p) => p.slot === 'Rumpf' && isIntact(p)));
-        message += ' · Kaputten Rumpf abgelegt';
-    }
+    if (weapon.loaner) weapon.currentHP = weapon.stats.hp;
+    equip('L-Arm', weapon);
 
     return { success: true, reason: status.reason, message };
 }

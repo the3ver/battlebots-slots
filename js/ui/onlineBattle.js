@@ -6,7 +6,7 @@
 import { createOnlineMatch } from '../net/onlineMatch.js';
 import { unmountArena } from './renderArena.js';
 import { describeOnlineResult } from './resultText.js';
-import { openModalDialog, closeModalDialog } from './dialog.js';
+import { openModalDialog, closeModalDialog, cancelDialogs } from './dialog.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -73,6 +73,8 @@ export function createOnlineBattleView({ session, combat, audio }) {
 
     function startFight(battle) {
         closeResult();
+        // Ein offener Dialog ("Neues Spiel starten?") würde sonst über dem Kampf liegen
+        cancelDialogs();
         showArena(true);
         byId('arena-combat-badge').textContent = 'Online-Kampf';
         byId('arena-opponent-title').textContent = '⚔️ Gegner';

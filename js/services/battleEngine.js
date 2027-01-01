@@ -6,6 +6,9 @@
 import { ALL_PARTS } from '../data/parts.js';
 import { uuid } from '../utils/helpers.js';
 import { listPrice } from './pricing.js';
+import { currentPart } from './catalog.js';
+import { withBaseTorso } from '../data/baseTorso.js';
+import { ROBOT_SLOTS, SLOT_RULES, weaponDps } from './battleSim.js';
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
@@ -44,7 +47,8 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     };
 
     // 1. Zähle die vom Spieler ausgerüsteten Slots & Waffen
-    const playerSlots = Object.keys(playerRobot || {}).filter(s => playerRobot[s] !== null);
+    // Der Rumpf zählt immer mit: ohne gekauften tritt der Basis-Rumpf an
+    const playerSlots = Object.values(withBaseTorso(playerRobot)).filter(Boolean);
     const playerWeaponCount = (playerRobot?.['L-Arm'] ? 1 : 0) + (playerRobot?.['R-Arm'] ? 1 : 0);
     const playerHasLegs = !!playerRobot?.['Beine'];
     const playerHasEnergy = !!playerRobot?.['Energie'];
@@ -177,6 +181,45 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     }
 
     return opponent;
+}
+
+/**
+ * Opponent for a first-time player: the same slots, filled with parts that are no stronger
+ * than the own ones (weapons by damage per second, the rest by price). Each starts with
+ * `condition` times the maximum HP of the own part, so it holds out about as long.
+ */
+function generateRookieOpponent(playerRobot, condition, allParts, rng) {
+    const own = withBaseTorso(playerRobot);
+    const opponent = Object.fromEntries(ROBOT_SLOTS.map((slot) => [slot, null]));
+    for (const slot of ROBOT_SLOTS) {
+        const mine = currentPart(own[slot]);
+        if (!mine || mine.currentHP === 0) continue;
+        const hp = Math.max(1, Math.round(mine.stats.hp * condition));
+        const { expectedSlot } = SLOT_RULES[slot];
+        const pool = allParts.filter((p) => p.slot === expectedSlot);
+        // No stronger than the own part, and sturdy enough to start with `hp`
+        let candidates = pool.filter((p) => p.stats.hp >= hp && (expectedSlot === 'Arm'
+            ? weaponDps(p) <= weaponDps(mine) && weaponDps(p) >= weaponDps(mine) * 0.85
+                && Boolean(p.stats.energyCost) === Boolean(mine.stats.energyCost)
+            : p.cost <= mine.cost));
+        // The Basis-Rumpf has no equal: take the cheapest
+        if (candidates.length === 0) candidates = [pool.reduce((min, p) => (p.cost < min.cost ? p : min))];
+        const chosen = candidates[Math.floor(rng() * candidates.length)];
+        opponent[slot] = {
+            ...chosen,
+            instanceId: uuid(),
+            currentHP: Math.min(chosen.stats.hp, hp),
+        };
+    }
+    return opponent;
+}
+
+/** The opponent of a normal (not boss) fight in `arena`. */
+export function generateArenaOpponent(playerRobot, arena, allParts = ALL_PARTS, rng = Math.random) {
+    if (arena.rookie && getRobotPower(playerRobot) <= arena.powerRange.max) {
+        return generateRookieOpponent(playerRobot, arena.rookie.condition, allParts, rng);
+    }
+    return generateOpponent(playerRobot, allParts, rng, { powerRange: arena.powerRange });
 }
 
 export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, options = {}) {

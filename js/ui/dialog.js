@@ -319,6 +319,11 @@ export function showConfirm({
     });
 }
 
+/** Answers every open dialog with "cancel", e.g. when a fight takes over the screen. */
+export function cancelDialogs() {
+    [...activeModals].reverse().forEach((entry) => entry.onCancel?.());
+}
+
 export function resetDialogs() {
     while (activeModals.length > 0) {
         const entry = activeModals[activeModals.length - 1];

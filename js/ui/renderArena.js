@@ -2,6 +2,7 @@
  * Arena UI Rendering for Battlebots-Slots
  * Parameterized by simulation state and `ownSide` ('a' | 'b'); no access to global gameState.
  */
+import { BASE_TORSO_NOTE } from '../data/baseTorso.js';
 import { RARITY_CONFIG } from '../config/rarity.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
 import {
@@ -89,6 +90,7 @@ export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, s
             <div class="arena-part-top">
                 <span class="arena-part-slot">${shortSlot}</span>
                 ${badgesHtml}
+                ${part.baseTorso ? `<span class="arena-part-badge" title="${BASE_TORSO_NOTE}">fest</span>` : ''}
                 <span class="hp-display arena-part-hp">${Math.ceil(currentHP)}/${maxHP}</span>
             </div>
             ${titleLineHtml}

@@ -3,6 +3,29 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.7.1',
+        title: "Leichterer Einstieg",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🔩',
+                title: "Basis-Rumpf fest eingebaut",
+                description: "Ohne gekauften Rumpf kämpft dein Bot jetzt mit dem Basis-Rumpf: nur 60 HP, und ist er zerstört, ist der Kampf verloren. Bisher konnte ein Bot ohne Rumpf so gar nicht verlieren. Ein kaputter Rumpf sperrt den Kampf nicht mehr, der Basis-Rumpf springt ein."
+            },
+            {
+                icon: '🤖',
+                title: "Schrott-Bots in Arena 1",
+                description: "Die normalen Gegner der ersten Arena sind jetzt so ungeübt wie du: Sie zielen nicht, weichen nicht aus und starten leicht angeschlagen mit Teilen, die zu deinem Bot passen. Bis zum ersten Boss brauchst du 5 statt 3 Siege."
+            },
+            {
+                icon: '📶',
+                title: "Online nur mit gleichem Stand",
+                description: "Online verbinden sich nur Spieler mit derselben Regelversion. Lade die Seite neu, falls die Verbindung abgelehnt wird."
+            }
+        ]
+    },
+    {
         version: '1.7.0',
         title: "Online-Kampf gegen Freunde",
         date: 'Januar 2027',

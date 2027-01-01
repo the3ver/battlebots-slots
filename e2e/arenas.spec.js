@@ -136,20 +136,20 @@ test.describe('Arenen-Leiter & Bosse (Aufgabe 17)', () => {
         await seedAndReload(page, save);
 
         await page.click('#nav-arena');
-        await expect(page.locator('#ladder-arena-progress')).toContainText('0 / 3 Siege');
+        await expect(page.locator('#ladder-arena-progress')).toContainText('0 / 5 Siege');
         await expect(page.locator('#ladder-start-boss-btn')).toBeDisabled();
 
         await page.click('#ladder-start-battle-btn');
         await winCurrentFight(page);
 
         await expect(page.locator('#battle-result-title')).toContainText('Sieg');
-        await expect(page.locator('#battle-result-progress')).toContainText('1/3 Siege bis zum Boss');
+        await expect(page.locator('#battle-result-progress')).toContainText('1/5 Siege bis zum Boss');
         await page.click('#battle-result-close-btn');
 
         // Reload and verify persisted progress
         await page.reload();
         await page.click('#nav-arena');
-        await expect(page.locator('#ladder-arena-progress')).toContainText('1 / 3 Siege');
+        await expect(page.locator('#ladder-arena-progress')).toContainText('1 / 5 Siege');
     });
 
     test('Boss freigeschaltet, besiegt, Belohnung erhalten und nächste Arena offen', async ({ page }) => {
@@ -166,7 +166,7 @@ test.describe('Arenen-Leiter & Bosse (Aufgabe 17)', () => {
             progression: {
                 highestUnlockedArena: 1,
                 selectedArenaId: 1,
-                arenaWins: { '1': 3 },
+                arenaWins: { '1': 5 },
                 defeatedBosses: [],
                 completedLadder: false,
             },
@@ -294,7 +294,7 @@ test.describe('Schwarzmarkt-Angebot nach einem Kampf', () => {
         {
             name: 'Bosskampf',
             robot: strongBot,
-            wins: 3,
+            wins: 5,
             start: '#ladder-start-boss-btn',
             title: 'Sieg',
             finish: (page) => winCurrentFight(page),

@@ -47,7 +47,7 @@ describe('Jedes Angebot enthält eine bezahlbare Waffe', () => {
 describe('Notfall-Hilfe: nur eine Leihwaffe', () => {
     const noWeapons = ALL_PARTS.filter((p) => p.type !== 'Waffe').slice(0, 6);
 
-    it('gibt keinen Leihrumpf und legt einen kaputten Rumpf ab', () => {
+    it('gibt keinen Leihrumpf und lässt einen kaputten Rumpf, wo er ist', () => {
         const player = createInitialPlayer();
         player.credits = 0;
         const torso = ALL_PARTS.find((p) => p.id === 'arm001');
@@ -55,8 +55,8 @@ describe('Notfall-Hilfe: nur eine Leihwaffe', () => {
 
         expect(applyEmergencyRecovery(player, noWeapons, ALL_PARTS).success).toBe(true);
         expect(isRobotBattleReady(player.robot)).toBe(true);
-        expect(player.robot.Rumpf).toBeNull();
-        expect(player.inventory.map((p) => p.instanceId)).toEqual(['t']);
+        expect(player.robot.Rumpf).toMatchObject({ instanceId: 't', currentHP: 0 });
+        expect(player.inventory).toEqual([]);
     });
 
     it('hilft auch mit Geld, wenn das Angebot keine Waffe führt, und sagt warum', () => {

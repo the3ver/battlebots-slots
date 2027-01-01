@@ -6,6 +6,7 @@
  */
 
 import { RARITY_CONFIG } from '../config/rarity.js';
+import { BASE_TORSO_NOTE, withBaseTorso } from '../data/baseTorso.js';
 import { getRobotPower } from '../services/battleEngine.js';
 import { ROBOT_SLOTS, createLocalOnlineBotCopy } from '../net/botPayload.js';
 import { createOnlineSession, loadStoredOnlineSession } from '../net/onlineSession.js';
@@ -65,8 +66,9 @@ function renderBotCard(container, { title, powerId, bot, emptyText, accentClass,
     }
 
     const list = el('div', 'space-y-2');
+    const fighting = withBaseTorso(bot);
     for (const slot of ROBOT_SLOTS) {
-        const part = bot[slot];
+        const part = fighting[slot];
         const row = el(
             'div',
             'online-slot-row flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-gray-900/80 border border-gray-800'
@@ -90,7 +92,7 @@ function renderBotCard(container, { title, powerId, bot, emptyText, accentClass,
 
         const right = el('div', 'text-right font-mono text-[11px] text-gray-300');
         if (part) {
-            right.appendChild(el('div', 'text-yellow-400 font-bold', `${part.cost} C`));
+            right.appendChild(el('div', 'text-yellow-400 font-bold', part.baseTorso ? BASE_TORSO_NOTE : `${part.cost} C`));
             const statsText = formatPartStats(part);
             if (statsText) {
                 right.appendChild(el('div', 'text-[10px] text-gray-400', statsText));

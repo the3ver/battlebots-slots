@@ -396,6 +396,10 @@ describe('Arena Bugs Regression Suite (Issue #4 Task 1, migrated to battleSim)',
             elements['countdown-number'] = createFakeElement();
             elements['countdown-subtext'] = createFakeElement();
 
+            // Arena 2: Die Anfänger-Gegner aus Arena 1 haben ihre eigene Reaktionszeit
+            gameState.player.progression = {
+                highestUnlockedArena: 2, selectedArenaId: 2, arenaWins: {}, defeatedBosses: [1], completedLadder: false,
+            };
             mainModule.startBattle();
 
             // Advance 4000ms for the 3-2-1-KÄMPFEN countdown

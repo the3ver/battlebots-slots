@@ -6,7 +6,31 @@ import { SET_BONUSES } from '../data/setBonuses.js';
 import { getCategoryStrengthInfo } from '../data/weaponEffectiveness.js';
 import { calculateRepairCost, calculateSellPrice, getActiveSetBonuses } from '../services/workshop.js';
 import { currentPart, currentRobot } from '../services/catalog.js';
+import { ALL_PARTS } from '../data/parts.js';
+import { BASE_TORSO, BASE_TORSO_NOTE, withBaseTorso } from '../data/baseTorso.js';
 import { partViewerManager } from './partViewerManager.js';
+
+const WEAKEST_BOUGHT_TORSO_HP = Math.min(...ALL_PARTS.filter((p) => p.slot === 'Rumpf').map((p) => p.stats.hp));
+
+/** Slot card of the built-in torso, shown while no torso is equipped. */
+function baseTorsoSlotHtml() {
+    const { hp } = BASE_TORSO.stats;
+    return `
+        <div class="slot-circle slot-filled border-dashed" style="border-color: #6B7280">
+            <div class="part-preview part-preview--slot" data-part-preview-placeholder aria-hidden="true">
+                <span class="part-preview-fallback">${(TYPE_ICONS[BASE_TORSO.type] || '').replace('w-8 h-8', 'w-9 h-9')}</span>
+            </div>
+        </div>
+        <span class="slot-name-label text-gray-300">${BASE_TORSO.name}</span>
+        <div class="card p-1.5 mt-1 w-full text-xs text-left rounded-lg shadow border border-gray-700/60 bg-gray-900/90" data-base-torso>
+            <div class="flex justify-between items-center text-[9px] text-gray-400 font-mono">
+                <span>HP</span>
+                <span>${hp}/${hp}</span>
+            </div>
+            <div class="text-[9px] text-gray-300 mt-1">${BASE_TORSO_NOTE}. Ein gekaufter Rumpf hält ab ${WEAKEST_BOUGHT_TORSO_HP} HP aus.</div>
+        </div>
+    `;
+}
 
 export function renderWorkshop(player, handlers = {}) {
     // Display copy with today's values; the handlers act on the saved player by instanceId
@@ -85,6 +109,7 @@ export function renderRobotSlots(player, handlers = {}) {
                 <div class="card p-1.5 mt-1 w-full text-xs text-left rounded-lg shadow border border-gray-700/60 bg-gray-900/90">
                      ${setText}
                      ${strengthText}
+                     ${slotName === 'Rumpf' && currentHP <= 0 ? `<div class="text-[9px] text-amber-300" data-base-torso>Zerstört: Im Kampf springt der ${BASE_TORSO.name} ein (${BASE_TORSO.stats.hp} HP).</div>` : ''}
                      <div class="flex justify-between items-center text-[9px] text-gray-400 font-mono">
                         <span>HP</span>
                         <span>${Math.ceil(currentHP)}/${maxHP}</span>
@@ -110,6 +135,9 @@ export function renderRobotSlots(player, handlers = {}) {
                     if (handlers.onUnequip) handlers.onUnequip(slotName);
                 });
             }
+        } else if (slotName === 'Rumpf') {
+            slotEl.title = slotName;
+            slotEl.innerHTML = baseTorsoSlotHtml();
         } else {
             slotEl.title = slotName;
             slotEl.innerHTML = `
@@ -122,14 +150,15 @@ export function renderRobotSlots(player, handlers = {}) {
 
         slotsContainer.appendChild(slotEl);
 
-        if (item) {
+        const shown = item || (slotName === 'Rumpf' ? withBaseTorso(robot).Rumpf : null);
+        if (shown) {
             const previewEl = slotEl.querySelector('[data-part-preview-placeholder]');
             if (previewEl) {
                 partViewerManager.attach(slotsContainer, previewEl, {
-                    key: `slot:${slotName}:${item.instanceId || item.id}`,
-                    partId: item.id,
+                    key: `slot:${slotName}:${shown.instanceId || shown.id}`,
+                    partId: shown.id,
                     mode: 'fest',
-                    partData: item,
+                    partData: shown,
                 });
             }
         }

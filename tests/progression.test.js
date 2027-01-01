@@ -51,7 +51,8 @@ describe('Arenen-Leiter Daten (js/data/arenas.js)', () => {
         const bossNames = new Set();
 
         for (const arena of ARENAS) {
-            expect(arena.winsRequired).toBe(3);
+            // Arena 1: fünf Siege, weil ihre Gegner leicht sind (Aufgabe 27)
+            expect(arena.winsRequired).toBe(arena.id === 1 ? 5 : 3);
             expect(arena.boss.name).toBeTruthy();
             expect(bossNames.has(arena.boss.name)).toBe(false);
             bossNames.add(arena.boss.name);
@@ -137,15 +138,15 @@ describe('Arena-Matchmaking & Belohnungen', () => {
 });
 
 describe('Fortschritt, Bosse & Niederlagen', () => {
-    it('unlocks boss after 3 normal wins, defeats boss to unlock next arena + one-time reward', () => {
+    it('unlocks boss after 5 normal wins, defeats boss to unlock next arena + one-time reward', () => {
         const player = createInitialPlayer();
         expect(isBossUnlocked(player.progression, 1)).toBe(false);
         expect(isArenaUnlocked(player.progression, 2)).toBe(false);
 
-        for (let i = 1; i <= 3; i++) {
+        for (let i = 1; i <= 5; i++) {
             const out = recordArenaBattleOutcome(player, { arenaId: 1, isBoss: false, result: 'win' }, ALL_PARTS);
             expect(out.winsAfter).toBe(i);
-            expect(out.bossNewlyUnlocked).toBe(i === 3);
+            expect(out.bossNewlyUnlocked).toBe(i === 5);
         }
         expect(isBossUnlocked(player.progression, 1)).toBe(true);
 
@@ -221,9 +222,8 @@ describe('Keine Sackgasse (Dead-End Erkennung & Notfall-Hilfe)', () => {
         expect(rec.success).toBe(true);
         expect(isRobotBattleReady(player.robot)).toBe(true);
         expect(player.robot['L-Arm'].currentHP).toBe(player.robot['L-Arm'].stats.hp);
-        // The broken Rumpf stays broken and moves to the inventory
-        expect(player.robot['Rumpf']).toBeNull();
-        expect(player.inventory.find((p) => p.id === 'arm001').currentHP).toBe(0);
+        // The broken Rumpf stays equipped and broken, the Basis-Rumpf steps in
+        expect(player.robot['Rumpf']).toMatchObject({ id: 'arm001', currentHP: 0 });
     });
 
     it('grants only an emergency weapon when player has 0 credits and no parts at all', () => {

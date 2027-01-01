@@ -6,6 +6,7 @@
 import { BASE_ENERGY_MAX, BASE_ENERGY_REGEN } from '../config/constants.js';
 import { AI_TUNING, getCategoryMultiplier, isStrongAgainst } from '../data/weaponEffectiveness.js';
 import { getActiveSetBonuses } from './workshop.js';
+import { withBaseTorso } from '../data/baseTorso.js';
 
 export const TICK_MS = 50;
 export const DASH_ENERGY_COST = 8;
@@ -136,7 +137,7 @@ function calculateEnergyRegen(parts) {
 }
 
 function createSideState(robot, sideLabel) {
-    const parts = validateAndNormalizeParts(robot, sideLabel);
+    const parts = withBaseTorso(validateAndNormalizeParts(robot, sideLabel), sideLabel);
     const setBonuses = getActiveSetBonuses(parts);
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) -> senkt Waffen-Abklingzeit
@@ -843,6 +844,11 @@ function getIntactEntries(parts) {
         .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
 }
 
+/** Schaden je Sekunde ohne Kategorie-Bonus. */
+export function weaponDps(weapon) {
+    return (weapon.stats.damage || 10) / ((weapon.stats.cooldown || 2000) / 1000);
+}
+
 export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
     const intact = getIntactEntries(defenderParts);
     if (intact.length === 0) return null;
@@ -852,7 +858,6 @@ export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
         .filter((w) => w && w.type === 'Waffe' && typeof w.currentHP === 'number' && w.currentHP > 0 && w.stats);
     if (myWeapons.length === 0) return intact[0][0];
 
-    const weaponDps = (w) => (w.stats.damage || 10) / ((w.stats.cooldown || 2000) / 1000);
     const totalDpsFor = (slot) => myWeapons.reduce(
         (sum, w) => sum + weaponDps(w) * getCategoryMultiplier(w.category, slot),
         0
@@ -918,12 +923,32 @@ function hasIncomingThreat(state, attackerSide, defenderSide) {
 }
 
 /**
+ * Presses every weapon some time after it became ready (also the first time), never dashes
+ * and never picks a target, so each hit lands on a random intact part.
+ */
+function rookieInputs(state, side, { minDelayMs, maxDelayMs }) {
+    const attacker = state.sides[side];
+    const defender = state.sides[side === 'a' ? 'b' : 'a'];
+    return ['L-Arm', 'R-Arm'].flatMap((slot, index) => {
+        const weapon = attacker.parts[slot];
+        if (!weapon || weapon.type !== 'Waffe' || !(weapon.currentHP > 0)) return [];
+        const last = attacker.lastAttackMs[slot];
+        const readyMs = last === null ? 0 : last + getEffectiveCooldown(weapon, attacker, defender);
+        const delayMs = minDelayMs + (maxDelayMs - minDelayMs) * aiRoll(state.seed, last ?? 0, side, 500 + index);
+        return state.timeMs >= readyMs + delayMs ? [{ type: 'attack', slot }] : [];
+    });
+}
+
+/**
  * Pure deterministic opponent AI policy for `side`.
  * Uses focused category targeting and reactive dash with realistic imperfection
  * (error rate & reaction delay).
  *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
  * waits its initial start offset after countdown.
+ *
+ * With `options.rookie` ({ minDelayMs, maxDelayMs }) the side plays like a first-time
+ * player instead, see rookieInputs.
  */
 export function chooseInputs(state, side, options = {}) {
     if (!state || state.ended) return [];
@@ -931,6 +956,8 @@ export function chooseInputs(state, side, options = {}) {
     const attacker = state.sides?.[side];
     const defender = state.sides?.[defenderSide];
     if (!attacker || !defender) return [];
+
+    if (options?.rookie) return rookieInputs(state, side, options.rookie);
 
     const startDelays = options?.startDelays || null;
     const actions = [];

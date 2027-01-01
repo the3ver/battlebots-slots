@@ -17,6 +17,10 @@ const full = (part, slot, side) => part && {
     ...JSON.parse(JSON.stringify(part)), instanceId: `${side}-${slot}`, currentHP: part.stats.hp,
 };
 const robot = (parts, side) => Object.fromEntries(ROBOT_SLOTS.map((slot, i) => [slot, full(parts[i], slot, side) ?? null]));
+/** Bot-Aufbau wie im Online-Kampf. */
+const onlineRobot = (parts, side) => battleRobot(
+    createLocalOnlineBotCopy(Object.fromEntries(ROBOT_SLOTS.map((slot, i) => [slot, parts[i]]))), side,
+);
 const mixed = (n) => pools.map((pool, i) => pool[(n + i * 3) % pool.length]);
 const setParts = ALL_PARTS.filter((p) => p.setName);
 const withSet = (count, n) => {
@@ -59,6 +63,11 @@ function fights() {
     const rounds = builds.map((build, n) => ({ a: build, b: builds[(n + 5) % builds.length] }));
     const fullSet = builds.at(-1);
     for (let n = 0; n < 6; n++) rounds.push({ a: fullSet, b: builds[n * 3], focusB: 'Rumpf' });
+    // Ohne Rumpf tritt der Basis-Rumpf an: einseitig, beidseitig und über den Online-Weg
+    const bare = (build) => build.map((part, i) => (i === 2 ? null : part));
+    rounds.push({ a: bare(builds[1]), b: builds[2], focusB: 'Rumpf' });
+    rounds.push({ a: bare(builds[3]), b: bare(builds[4]), focusB: 'Rumpf' });
+    rounds.push({ a: bare(builds[5]), b: bare(builds[6]), focusB: 'Rumpf', online: true });
     return rounds;
 }
 
@@ -68,12 +77,9 @@ function fights() {
  */
 function protocolRules() {
     const frames = Array.from({ length: FRAME_LIMIT }, (_, frame) => decodeFrame(frame));
-    const online = (side, parts) => battleRobot(
-        createLocalOnlineBotCopy(Object.fromEntries(ROBOT_SLOTS.map((slot, i) => [slot, parts[i]]))), side,
-    );
     const builds = fixedBuilds();
     const surrenders = [['a'], ['b'], ['a', 'b']].map((who) => {
-        const sim = createBattle({ robotA: online('a', builds[0]), robotB: online('b', builds[1]), seed: 1 });
+        const sim = createBattle({ robotA: onlineRobot(builds[0], 'a'), robotB: onlineRobot(builds[1], 'b'), seed: 1 });
         const sumAtStart = checksumState(sim);
         const sides = ['a', 'b'].map((side) => createLockstep({ sim: structuredClone(sim), ownSide: side }));
         sides.forEach((lockstep, i) => {
@@ -95,15 +101,18 @@ function protocolRules() {
 export function runFixedFights() {
     const states = [[INPUT_DELAY_TICKS, CHECKSUM_INTERVAL_TICKS], protocolRules()];
     const eventTypes = new Set();
-    fights().forEach(({ a, b, focusB }, n) => {
-        const state = createBattle({ robotA: robot(a, 'a'), robotB: robot(b, 'b'), seed: 1000 + n });
+    let baseTorsoSides = 0;
+    fights().forEach(({ a, b, focusB, online }, n) => {
+        const build = online ? onlineRobot : robot;
+        const state = createBattle({ robotA: build(a, 'a'), robotB: build(b, 'b'), seed: 1000 + n });
+        baseTorsoSides += Object.values(state.sides).filter((side) => side.parts.Rumpf?.baseTorso).length;
         while (!state.ended && state.tick < 2400) {
             const events = step(state, { a: scripted(state.tick, 'a'), b: scripted(state.tick, 'b', focusB) });
             events.forEach((event) => eventTypes.add(event.type));
             if (state.tick % CHECKSUM_INTERVAL_TICKS === 0 || state.ended) states.push(snapshot(state));
         }
     });
-    return { states, eventTypes: [...eventTypes].sort() };
+    return { states, eventTypes: [...eventTypes].sort(), baseTorsoSides };
 }
 
 /** FNV-1a, ohne node:crypto, damit der Browser denselben Wert rechnen kann. */
