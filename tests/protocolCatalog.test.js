@@ -11,9 +11,9 @@ import { rulesFingerprint, runFixedFights } from './helpers/fixedFights.js';
 // Konstanten und Ablauf in battleSim.js, Eingabeformat und -verzögerung im Lockstep).
 const BY_PROTOCOL = {
     3: { catalog: 'ae70a35b47ae6930' },
-    4: { catalog: 'ae70a35b47ae6930', rules: '7940c30b' },
+    4: { catalog: 'ae70a35b47ae6930', rules: 'e7d39257' },
     // 5: Basis-Rumpf (js/data/baseTorso.js) in jedem Kampf ohne heilen Rumpf
-    5: { catalog: 'ae70a35b47ae6930', rules: '7940c30b', baseTorsoHp: 60 },
+    5: { catalog: 'ae70a35b47ae6930', rules: 'e7d39257', baseTorsoHp: 60 },
 };
 
 const fingerprint = () => createHash('sha256').update(JSON.stringify(ALL_PARTS.map((p) =>

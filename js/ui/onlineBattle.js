@@ -6,7 +6,7 @@
 import { createOnlineMatch } from '../net/onlineMatch.js';
 import { unmountArena } from './renderArena.js';
 import { describeOnlineResult } from './resultText.js';
-import { openModalDialog, closeModalDialog } from './dialog.js';
+import { openModalDialog, closeModalDialog, cancelDialogs } from './dialog.js';
 
 const byId = (id) => document.getElementById(id);
 
@@ -73,6 +73,8 @@ export function createOnlineBattleView({ session, combat, audio }) {
 
     function startFight(battle) {
         closeResult();
+        // Ein offener Dialog ("Neues Spiel starten?") würde sonst über dem Kampf liegen
+        cancelDialogs();
         showArena(true);
         byId('arena-combat-badge').textContent = 'Online-Kampf';
         byId('arena-opponent-title').textContent = '⚔️ Gegner';
@@ -121,8 +123,10 @@ export function createOnlineBattleView({ session, combat, audio }) {
         if (!rematch) return;
         rematch.disabled = !info.canReady;
         rematch.textContent = info.ready ? 'Warte auf Gegner…' : 'Revanche';
+        const { status: link, error, reconnectSecondsLeft } = session.getState();
         let status = '';
-        if (!info.connected) status = session.getState().error || 'Verbindung beendet.';
+        if (link === 'reconnecting') status = `Verbindung unterbrochen – noch ${reconnectSecondsLeft} s.`;
+        else if (link === 'ended') status = error || 'Verbindung beendet.';
         else if (info.peerReady) status = 'Gegner will eine Revanche.';
         byId('online-result-status').textContent = status;
     }
