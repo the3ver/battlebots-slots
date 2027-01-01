@@ -105,7 +105,7 @@ export const BOSS_MATCHUP_BUILDS = {
     },
 };
 
-function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
+function runBossFight(playerRobot, bossRobot, seed, swapped = false, fixedTarget = null) {
     const robotA = swapped ? bossRobot : playerRobot;
     const robotB = swapped ? playerRobot : bossRobot;
     const stratA = swapped ? 'ai' : 'category_human';
@@ -115,10 +115,12 @@ function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
     const startDelaysA = stratA === 'ai' ? createAiStartDelays(sim, 'a', seed) : null;
     const startDelaysB = stratB === 'ai' ? createAiStartDelays(sim, 'b', seed) : null;
 
+    const targetA = swapped ? null : fixedTarget;
+    const targetB = swapped ? fixedTarget : null;
     while (!sim.ended && sim.tick < MAX_TICKS) {
         step(sim, {
-            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA }),
-            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB }),
+            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA, fixedTarget: targetA }),
+            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB, fixedTarget: targetB }),
         });
     }
 
@@ -139,7 +141,7 @@ function torsoShare(side) {
     return torso ? torso.currentHP / torso.stats.hp : 0;
 }
 
-export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT, { builds } = {}) {
+export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT, { builds, fixedTarget } = {}) {
     const arena = getArenaById(arenaId);
     const buildCfg = builds || BOSS_MATCHUP_BUILDS[arenaId];
     const half = Math.floor(totalFights / 2);
@@ -157,7 +159,7 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT,
             const swapped = i >= half;
             const playerBot = buildRobotFromIds(partIds, 'p');
             const bossBot = buildMeasuredBoss(arenaId);
-            const res = runBossFight(playerBot, bossBot, seedOffset + i, swapped);
+            const res = runBossFight(playerBot, bossBot, seedOffset + i, swapped, fixedTarget);
             totalDur += res.durationSec;
             bossTorso += res.bossTorsoShare;
             playerTorso += res.playerTorsoShare;

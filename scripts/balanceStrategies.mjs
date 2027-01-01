@@ -168,7 +168,10 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
 
         const action = { type: 'attack', slot };
 
-        if (strategy === 'always_torso') {
+        if (options.fixedTarget && defender.parts?.[options.fixedTarget]?.currentHP > 0) {
+            // A player who taps this part and keeps it as the target while it stands
+            action.targetSlot = options.fixedTarget;
+        } else if (strategy === 'always_torso') {
             if (defender.parts?.['Rumpf'] && defender.parts['Rumpf'].currentHP > 0) {
                 action.targetSlot = 'Rumpf';
             }

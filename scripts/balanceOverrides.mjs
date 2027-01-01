@@ -7,11 +7,13 @@
  *   bossParts:        { 3: { 'R-Arm': 'wpn005' } },      // boss loadout in js/data/arenas.js
  *   rewardMultiplier: { 4: 2.4 },
  *   winsRequired:     { 5: 2 },                          // at most the value in arenas.js
+ *   marketWeight:     { episch: 8 },                     // js/config/rarity.js
  *   ai:    'full' | 'blind' | 'nodash',                  // see balanceStrategies.mjs
  *   human: 'full' | 'blind',
  * }
  */
 import { ALL_PARTS } from '../js/data/parts.js';
+import { RARITY_CONFIG } from '../js/config/rarity.js';
 import { getSlotHpMultiplier } from '../js/data/weaponEffectiveness.js';
 import { getArenaById } from '../js/data/arenas.js';
 import { buildBossRobot } from '../js/services/progression.js';
@@ -40,6 +42,13 @@ export function applyOverrides(overrides = {}) {
             else if (!STAT_KEYS.includes(key)) throw new Error(`Unknown stat: ${key}`);
             else part.stats[key] = key === 'hp' ? Math.round(value * getSlotHpMultiplier(part.slot)) : value;
         }
+    }
+    for (const [rarity, weight] of Object.entries(overrides.marketWeight || {})) {
+        const entry = RARITY_CONFIG[rarity];
+        if (!entry) throw new Error(`Unknown rarity: ${rarity}`);
+        const previous = entry.marketWeight;
+        undo.push(() => { entry.marketWeight = previous; });
+        entry.marketWeight = weight;
     }
     for (const id of Object.values(overrides.bossParts || {}).flatMap((slots) => Object.values(slots))) {
         findPart(id);

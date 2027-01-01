@@ -4,7 +4,13 @@
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 
-export function createPool(size = os.availableParallelism()) {
+/** BALANCE_WORKERS caps the threads on a machine that has other work to do. */
+export function defaultPoolSize(env = process.env, cores = os.availableParallelism()) {
+    const wanted = Number(env.BALANCE_WORKERS);
+    return Number.isInteger(wanted) && wanted > 0 ? wanted : cores;
+}
+
+export function createPool(size = defaultPoolSize()) {
     const idle = [];
     const queue = [];
     const pending = new Map();

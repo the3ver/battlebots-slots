@@ -5,11 +5,13 @@
 import { measureBossArena, runProgressionBatch } from './balanceLadder.mjs';
 import { measureMatchupBySpec } from './balanceMirror.mjs';
 import { applyOverrides } from './balanceOverrides.mjs';
+import { measurePartInBudget } from './balanceParts.mjs';
 
 const TASKS = {
     mirror: (t) => measureMatchupBySpec(t.spec),
     boss: (t) => measureBossArena(t.arenaId, t.totalFights, t.options),
     progression: (t) => runProgressionBatch(t.startSeed, t.count, t.options),
+    part: (t) => measurePartInBudget(t.partId, t.budget, t.pairs),
 };
 
 export function runTask(task) {
