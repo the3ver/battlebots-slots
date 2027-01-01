@@ -576,7 +576,7 @@ export function startBattle(options = {}) {
 }
 
 function applyBattleEventsToUI(events, sim) {
-    applyArenaEvents(events, sim, {
+    return applyArenaEvents(events, sim, {
         ownSide: 'a',
         onRevive: () => {
             showToast('🩸 Set-Bonus aktiviert: Rumpf-Wiederbelebung (+30% HP)!');
