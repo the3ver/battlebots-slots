@@ -103,7 +103,7 @@ export function createLockstep({ sim, ownSide }) {
             sim.timeMs = tick * sim.tickMs;
             sim.ended = true;
             const winner = frames.a.surrender && frames.b.surrender ? null : (frames.a.surrender ? 'b' : 'a');
-            sim.result = { winner, reason: winner === null ? 'draw' : 'surrender' };
+            sim.result = { winner, reason: 'surrender' };
             events = [{ type: 'end', ...sim.result }];
         } else {
             events = step(sim, { a: frames.a.actions, b: frames.b.actions });

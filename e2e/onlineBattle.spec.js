@@ -248,6 +248,58 @@ test.describe('Online-Kampf (Aufgabe 11)', () => {
         });
     }
 
+    test('Navigation ist im Online-Kampf gesperrt und danach wieder frei', async ({ browser }) => {
+        const match = await setup(browser);
+        const { host, guest } = match;
+        const navs = ['#nav-market', '#nav-workshop', '#nav-arena', '#nav-online'];
+
+        /** Tippt jeden Nav-Knopf und ruft navigateTo direkt: Beide bleiben im Kampf. */
+        async function cannotLeave() {
+            for (const page of [host, guest]) {
+                for (const nav of navs) {
+                    await page.locator(nav).click({ force: true });
+                }
+                await page.evaluate(async () => {
+                    const { navigateTo } = await import('/js/main.js');
+                    ['market', 'workshop', 'arena', 'online'].forEach(navigateTo);
+                });
+                await expect(page.locator('#arena-combat-panel')).toBeVisible();
+                await expect(resultTitle(page)).toBeHidden();
+                for (const nav of navs) await expect(page.locator(nav)).toBeDisabled();
+            }
+        }
+
+        await host.click('#online-ready-btn');
+        await guest.click('#online-ready-btn');
+        await expect(host.locator('#arena-countdown-overlay')).toBeVisible();
+        await cannotLeave(); // Countdown
+        await waitForFight(match);
+        await cannotLeave(); // Kampf
+
+        await guest.evaluate(() => {
+            Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await expect(host.locator('#arena-net-overlay')).toContainText('Gegner pausiert');
+        // Das Overlay verdeckt nur die Arena, nicht die Navigation.
+        await cannotLeave(); // Pause
+        await guest.evaluate(() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await expect(host.locator('#arena-net-overlay')).toBeHidden();
+
+        await fightToEnd([host, guest]);
+        // Ergebnisfenster bei laufender 15-s-Frist: noch nicht "beendet".
+        await match.hub.simulateDisconnect('guest');
+        await expect(host.locator('#online-result-status')).toContainText(/unterbrochen.*1[0-5] s/);
+        await host.click('#online-exit-btn');
+        for (const nav of navs) await expect(host.locator(nav)).toBeEnabled();
+        await host.click('#nav-market');
+        await expect(host.locator('#market-view')).toHaveClass(/active-view/);
+        await match.done();
+    });
+
     test('Abbruch ohne Rückkehr: nach 15 s Ende ohne Wertung', async ({ browser }) => {
         const match = await setup(browser);
         await startFight(match);

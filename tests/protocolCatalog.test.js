@@ -10,7 +10,7 @@ import { rulesFingerprint, runFixedFights } from './helpers/fixedFights.js';
 // Konstanten und Ablauf in battleSim.js, Eingabeformat und -verzögerung im Lockstep).
 const BY_PROTOCOL = {
     3: { catalog: 'ae70a35b47ae6930' },
-    4: { catalog: 'ae70a35b47ae6930', rules: '7940c30b' },
+    4: { catalog: 'ae70a35b47ae6930', rules: 'e7d39257' },
 };
 
 const fingerprint = () => createHash('sha256').update(JSON.stringify(ALL_PARTS.map((p) =>

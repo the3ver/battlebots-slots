@@ -4,6 +4,7 @@ import { createOnlineSession } from '../js/net/onlineSession.js';
 import { createMemoryTransportHub } from '../js/net/testTransport.js';
 import { checksumState } from '../js/net/lockstep.js';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { describeOnlineResult } from '../js/ui/resultText.js';
 
 const part = (id) => ({ ...ALL_PARTS.find((p) => p.id === id), instanceId: id, currentHP: 1 });
 const STRONG = { 'L-Arm': part('wpn014'), 'R-Arm': part('wpn015'), Rumpf: part('arm004'), Beine: null, Energie: part('pwr004') };
@@ -142,6 +143,66 @@ describe('Online-Kampf', () => {
             [{ result: 'loss', surrendered: true }],
             [{ result: 'win', surrendered: true }],
         ]);
+    });
+
+    it('beide geben im selben Tick auf: Unentschieden, weil beide aufgegeben haben', async () => {
+        await connect();
+        await startFight();
+        players.forEach((p) => p.match.surrender());
+        await run(1000);
+        for (const p of players) {
+            const { result, surrendered } = p.ends.at(-1);
+            expect(describeOnlineResult(result, surrendered, p.match.battle.sim))
+                .toMatchObject({ title: '🤝 Unentschieden', reason: 'Beide haben aufgegeben' });
+        }
+    });
+
+    it('ein erneut gezogener eigener Beitrag hängt die Revanche nicht auf', async () => {
+        await connect();
+        const draws = [[5, 5, 9], [6, 8]];
+        players.forEach((p, i) => {
+            p.match.dispose();
+            p.match = createOnlineMatch({ session: p.session, randomUint32: () => draws[i].shift() });
+        });
+        await startFight();
+        players[0].match.surrender();
+        await run(1000);
+        players.forEach((p) => p.match.ready());
+        await run(1000);
+        expect(players.map((p) => p.match.phase)).toEqual(['countdown', 'countdown']);
+    });
+
+    it('ein verlorenes abort wird auch nach "Revanche" wiederholt', async () => {
+        await connect();
+        const send = players[0].session.send;
+        let losing = true;
+        players[0].session.send = (packet) => (losing && packet.type === 'abort' ? true : send(packet));
+        players[0].match.dispose();
+        players[0].match = createOnlineMatch({ session: players[0].session });
+        await startFight();
+        const { id } = players[0].match.battle;
+        players[1].session.send({ type: 'in', r: id, s: 999, p: false, f: 1, i: [9999], k: 0 });
+        await run(20);
+        expect(players.map((p) => p.match.phase)).toEqual(['over', 'fight']);
+        players[0].match.ready();
+        losing = false;
+        await run(1000);
+        expect(players[1].ends).toEqual([{ result: null, message: ABORT_MESSAGES.invalid }]);
+    });
+
+    it('im Countdown gehen neben "ready" auch Eingaben raus', async () => {
+        await connect();
+        const sent = [];
+        const send = players[0].session.send;
+        players[0].session.send = (packet) => (sent.push(packet.type), send(packet));
+        players[0].match.dispose();
+        players[0].match = createOnlineMatch({ session: players[0].session });
+        // Der Gegner antwortet nach seinem "ready" nicht mehr.
+        players[0].match.ready();
+        players[1].session.send({ type: 'ready', n: 12 });
+        await run(1000);
+        expect(players[0].match.phase).toBe('countdown');
+        expect(sent.filter((type) => type === 'in').length).toBeGreaterThan(2);
     });
 
     it('ohne Waffe gibt es kein Bereit', async () => {

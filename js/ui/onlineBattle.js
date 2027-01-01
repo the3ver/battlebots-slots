@@ -121,8 +121,10 @@ export function createOnlineBattleView({ session, combat, audio }) {
         if (!rematch) return;
         rematch.disabled = !info.canReady;
         rematch.textContent = info.ready ? 'Warte auf Gegner…' : 'Revanche';
+        const { status: link, error, reconnectSecondsLeft } = session.getState();
         let status = '';
-        if (!info.connected) status = session.getState().error || 'Verbindung beendet.';
+        if (link === 'reconnecting') status = `Verbindung unterbrochen – noch ${reconnectSecondsLeft} s.`;
+        else if (link === 'ended') status = error || 'Verbindung beendet.';
         else if (info.peerReady) status = 'Gegner will eine Revanche.';
         byId('online-result-status').textContent = status;
     }

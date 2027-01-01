@@ -144,6 +144,13 @@ export function updateNavState() {
         navButtons.online.classList.toggle('opacity-40', battleActive);
         navButtons.online.classList.toggle('cursor-not-allowed', battleActive);
     }
+    // Im normalen Kampf bleibt "Kämpfen!" wie bisher, online würde es den Raum verlassen.
+    if (navButtons.arena) {
+        const locked = combat.isTakenOver();
+        navButtons.arena.disabled = locked;
+        navButtons.arena.classList.toggle('opacity-40', locked);
+        navButtons.arena.classList.toggle('cursor-not-allowed', locked);
+    }
     if (newGameBtn) {
         newGameBtn.disabled = battleActive;
         newGameBtn.classList.toggle('opacity-40', battleActive);
@@ -164,7 +171,8 @@ function leaveOnlineSession() {
 }
 
 export function navigateTo(viewName) {
-    if ((gameState.battleState?.active || gameState.battleState?.inCountdown || combat.isTakenOver()) && viewName !== 'arena') {
+    // Aus dem Online-Kampf führen nur "Aufgeben" und "Kampf verlassen".
+    if (combat.isTakenOver() || ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena')) {
         showToast("Gefecht läuft! Beende den Kampf oder nutze den Notausstieg.");
         return;
     }

@@ -62,12 +62,16 @@ export function createOnlineMatch({
     let myNonce = null;
     let peerNonce = null;
     const usedPeerNonces = new Set(); // verspätete Wiederholungen starten keinen Kampf
+    const usedOwnNonces = new Set(); // einen alten eigenen Wert überginge der Gegner
     let peerId = null;
     let battle = null; // { id, sim, ownSide, selectedTargetSlot, lockstep }
     let outcome = null; // { result, surrendered } oder { result: null, message }
     let timer = null;
     let lastDrive = 0;
-    let lastSent = 0;
+    // Je Nachrichtenart ein Zeitstempel, sonst verdrängt eine die Wiederholung der anderen.
+    let readySentAt = 0;
+    let inputsSentAt = 0;
+    let abortSentAt = 0;
     let lastProgress = 0;
     let pausedTotal = 0;
     let pausedInGap = 0; // davon seit dem letzten Tick schon gezählt
@@ -122,7 +126,7 @@ export function createOnlineMatch({
     }
 
     function sendReady() {
-        lastSent = now();
+        readySentAt = now();
         session.send({ type: 'ready', n: myNonce });
     }
 
@@ -131,7 +135,7 @@ export function createOnlineMatch({
         const { first, frames, ack } = lockstep.outgoing();
         const sum = lockstep.latestSum();
         const end = lockstep.final();
-        lastSent = now();
+        inputsSentAt = now();
         sendSeq++;
         session.send({
             type: 'in',
@@ -208,14 +212,14 @@ export function createOnlineMatch({
         lastDrive = time;
 
         if (!running()) {
-            if (myNonce !== null && time - lastSent >= RESEND_MS) sendReady();
-            if (aborted && time < aborted.until && time - lastSent >= RESEND_MS) {
-                lastSent = time;
+            if (myNonce !== null && time - readySentAt >= RESEND_MS) sendReady();
+            if (aborted && time < aborted.until && time - abortSentAt >= RESEND_MS) {
+                abortSentAt = time;
                 session.send({ type: 'abort', r: aborted.r, why: aborted.why });
             }
             return;
         }
-        if (!peerSeen && time - lastSent >= RESEND_MS) sendReady();
+        if (!peerSeen && time - readySentAt >= RESEND_MS) sendReady();
 
         let ticked = false;
         if (phase === 'fight') {
@@ -246,7 +250,7 @@ export function createOnlineMatch({
                 }
             }
         }
-        if (ticked || time - lastSent >= RESEND_MS) sendInputs();
+        if (ticked || time - inputsSentAt >= RESEND_MS) sendInputs();
         checkBattle();
 
         const shown = JSON.stringify([wait(), battle?.lockstep.surrenderPending]);
@@ -294,10 +298,14 @@ export function createOnlineMatch({
         }
     }
 
-    /** Eigener Seed-Beitrag, nie gleich dem des Gegners: Sonst nähmen beide dieselbe Seite. */
+    /**
+     * Eigener Seed-Beitrag: nie gleich dem des Gegners (sonst nähmen beide dieselbe Seite)
+     * und nie ein früherer eigener.
+     */
     function drawNonce() {
         let nonce = randomUint32();
-        while (nonce === peerNonce) nonce = randomUint32();
+        while (nonce === peerNonce || usedOwnNonces.has(nonce)) nonce = randomUint32();
+        usedOwnNonces.add(nonce);
         return nonce;
     }
 
