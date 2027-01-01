@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.5.0',
+        title: "Die Arena hat Ton",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🔊',
+                title: "Kämpfe zum Hören",
+                description: "Jede Waffenart klingt anders. Du hörst Treffer, Fehlschläge, zerstörte Teile, den Countdown, Sieg, Niederlage und Unentschieden, und auch deinen Einkauf."
+            },
+            {
+                icon: '🔇',
+                title: "Jederzeit abschaltbar",
+                description: "Der Lautsprecher-Knopf oben schaltet den Ton aus, auch mitten im Kampf. Das Spiel merkt sich deine Wahl."
+            }
+        ]
+    },
+    {
         version: '1.4.3',
         title: "Leichter antippen in der Arena",
         date: 'Dezember 2026',

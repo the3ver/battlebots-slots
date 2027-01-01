@@ -448,7 +448,7 @@ function flashArenaPartRow(partInstanceId, tone = 'hit') {
 }
 
 export function applyArenaEvents(events, sim, options = {}) {
-    if (!events || events.length === 0) return;
+    if (!events || events.length === 0) return [];
     const { onRevive } = options;
 
     const animations = mapEventsToAnimations(events, sim, lastHpSnapshot);
@@ -472,6 +472,7 @@ export function applyArenaEvents(events, sim, options = {}) {
     if (sim) {
         lastHpSnapshot = capturePartHpSnapshot(sim);
     }
+    return animations;
 }
 
 export function getArenaScene() {
