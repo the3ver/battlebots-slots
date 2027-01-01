@@ -54,6 +54,8 @@ import {
 import { renderArenaLadder, renderBattleResultProgress } from './ui/renderArenaLadder.js';
 import { emergencyBannerHtml } from './ui/emergencyBanner.js';
 import { resolveValidTargetSlot } from './ui/arenaViewModel.js';
+import { createAudioService } from './services/audio.js';
+import { bindSoundToggles } from './ui/soundToggle.js';
 
 
 // --- DOM ELEMENTE ---
@@ -109,6 +111,8 @@ const arenaOpponentTitle = document.getElementById('arena-opponent-title');
 const workshopEmergencyBanner = document.getElementById('workshop-emergency-banner');
 
 const newGameBtn = document.getElementById('new-game-btn');
+
+const audio = createAudioService();
 
 const autoSaver = createAutoSaver({
     save: savePlayerData,
@@ -336,6 +340,7 @@ function executeBuyItem(itemId) {
         const buyResult = buyMarketItem(player, ALL_PARTS, itemId);
         if (buyResult.success) {
             closeBuyConfirmationModal();
+            audio.play('buy');
             showToast(`"${buyResult.item.name}" gekauft!`);
         }
         return buyResult;
@@ -450,6 +455,7 @@ export function runArenaCountdown(onComplete) {
         numberEl.classList.remove('countdown-anim');
         void numberEl.offsetWidth; // Force reflow
         numberEl.classList.add('countdown-anim');
+        audio.play(step === steps[steps.length - 1] ? 'countdown_go' : 'countdown');
     };
 
     const nextStep = () => {
@@ -627,7 +633,7 @@ export function gameLoop(timestamp) {
         const aInputs = bs.pendingInputs.a.splice(0);
         const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays });
         const events = step(bs.sim, { a: aInputs, b: bInputs });
-        applyBattleEventsToUI(events, bs.sim);
+        audio.playBattle(applyBattleEventsToUI(events, bs.sim), bs.sim);
 
         if (bs.sim.ended) {
             updateEnergyBars(bs.sim);
@@ -697,6 +703,8 @@ export function endBattle(result) {
         }, ALL_PARTS);
         return { success: true };
     }, { render: false });
+
+    audio.playResult(isWinResult(result));
 
     // Markt-Angebot nach jedem Gefecht erneuern
     gameState.marketItems = createMarketOffer();
@@ -873,6 +881,9 @@ export async function restoreOrStartGame() {
 }
 
 export async function initializeGame() {
+    audio.attach();
+    bindSoundToggles(audio);
+
     // Event Delegation für Spieler-Aktionen (Angriff & Ausweich-Dash)
     document.addEventListener('click', (event) => {
         if (gameState.currentView !== 'arena') return;

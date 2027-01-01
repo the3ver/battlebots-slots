@@ -38,7 +38,7 @@
         </nav>
 
         <!-- Credits, Version & Save Actions -->
-        <div class="flex items-center space-x-2 sm:space-x-3">
+        <div class="hud-actions flex flex-wrap items-center justify-center gap-2 sm:gap-3">
             <button id="whats-new-btn" class="hud-chip py-1 px-2.5 hover:border-cyan-400 cursor-pointer flex items-center gap-1 transition-colors text-cyan-400 hover:text-cyan-300" title="Was gibt's Neues / Changelog ansehen">
                 <span id="app-version" class="text-[10px] font-bold font-mono"></span>
                 <span class="text-[10px]">✨</span>
@@ -49,6 +49,13 @@
                 <span id="player-credits" class="text-base md:text-lg font-black text-yellow-400 font-mono">100</span>
                 <span class="text-[10px] text-yellow-500 font-bold font-mono">C</span>
             </div>
+            <button type="button" class="btn btn-secondary sound-toggle" aria-pressed="false" aria-label="Ton stummschalten">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M11 5 6 9H3v6h3l5 4z"/>
+                    <path class="sound-toggle-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+                    <path class="sound-toggle-off" d="m16 9 6 6m0-6-6 6"/>
+                </svg>
+            </button>
             <button id="new-game-btn" type="button" class="btn btn-secondary text-xs flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] py-1 px-2.5 md:px-3" title="Neues Spiel starten" aria-label="Neues Spiel starten">
                 <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v6m3-3H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
@@ -162,7 +169,16 @@
                         <span id="arena-combat-badge" class="section-badge !border-red-500/50 !text-red-400 !bg-red-500/10 !mb-0 text-[10px]">Kampfarena</span>
                         <span class="text-[11px] text-red-400 font-mono animate-pulse hidden sm:inline">● LIVE COMBAT</span>
                     </div>
-                    <button id="arena-surrender-btn" type="button" class="btn btn-secondary arena-surrender-btn text-xs text-red-400 border-red-500/40 hover:!border-red-400">🏳️ Aufgeben</button>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" class="btn btn-secondary sound-toggle sound-toggle--arena" aria-pressed="false" aria-label="Ton stummschalten">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M11 5 6 9H3v6h3l5 4z"/>
+                                <path class="sound-toggle-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+                                <path class="sound-toggle-off" d="m16 9 6 6m0-6-6 6"/>
+                            </svg>
+                        </button>
+                        <button id="arena-surrender-btn" type="button" class="btn btn-secondary arena-surrender-btn text-xs text-red-400 border-red-500/40 hover:!border-red-400">🏳️ Aufgeben</button>
+                    </div>
                 </div>
 
                 <div class="arena-shell relative">
