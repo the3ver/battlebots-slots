@@ -4,6 +4,9 @@
  */
 import { ARENAS } from '../js/data/arenas.js';
 import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_SIDE_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
+import {
+    COARSE_FIGHTS, FINE_BUILDS, FINE_FIGHTS, listStartBuilds, startChecks, summarizeStartBuilds, winRateByFight,
+} from './balanceStart.mjs';
 import { bossChecks, ladderChecks, summarizeProgressionRuns, summarizeSeedBlocks } from './balanceLadder.mjs';
 
 const MAIN_PAIRS = [
@@ -55,6 +58,20 @@ export function runSeedBlocks(pool, { overrides, options, runsPerBlock = SEED_BL
         runLadderRuns(pool, { startSeed, count: runsPerBlock, overrides, options })));
 }
 
+/** Every start build of a new player, then the weakest ones again with more fights. */
+async function runStartBuilds(pool, { overrides }) {
+    const measure = async (builds, fights, chunk) => {
+        const tasks = [];
+        for (let i = 0; i < builds.length; i += chunk) {
+            tasks.push(pool.run({ type: 'start', builds: builds.slice(i, i + chunk), fights, overrides }));
+        }
+        return (await Promise.all(tasks)).flat();
+    };
+    const coarse = await measure(listStartBuilds(), COARSE_FIGHTS, 30);
+    const weakest = [...coarse].sort((a, b) => a.winPct - b.winPct).slice(0, FINE_BUILDS);
+    return summarizeStartBuilds(coarse, await measure(weakest, FINE_FIGHTS, 2));
+}
+
 export async function runBalanceSuite(pool, { overrides } = {}) {
     const mirror = (spec) => pool.run({ type: 'mirror', spec, overrides });
 
@@ -73,19 +90,26 @@ export async function runBalanceSuite(pool, { overrides } = {}) {
     const bossPromise = Promise.all(ARENAS.map((arena) =>
         pool.run({ type: 'boss', arenaId: arena.id, overrides })));
 
-    const [mainResults, tierResults, bossResults, blocks] = await Promise.all([
+    const beginnerPromise = runLadderRuns(pool, {
+        startSeed: 1, count: SEED_BLOCK_RUNS, overrides, options: { log: true, playerStrategy: 'beginner', maxFights: 5 },
+    });
+
+    const [mainResults, tierResults, bossResults, blocks, startSummary, beginnerRuns] = await Promise.all([
         mainPromise,
         tierPromise,
         bossPromise,
         runSeedBlocks(pool, { overrides }),
+        runStartBuilds(pool, { overrides }),
+        beginnerPromise,
     ]);
     const progressionSummary = summarizeProgressionRuns(blocks.slice(0, BASE_BLOCKS).flat());
     const boss5 = summarizeSeedBlocks(blocks);
-    const results = { mainResults, tierResults, bossResults, progressionSummary, boss5 };
+    const beginnerByFight = winRateByFight(beginnerRuns);
+    const results = { mainResults, tierResults, bossResults, progressionSummary, boss5, startSummary, beginnerByFight };
     return { ...results, checks: evaluateTargets(results) };
 }
 
-export function evaluateTargets({ mainResults, tierResults, bossResults, progressionSummary, boss5 }) {
+export function evaluateTargets({ mainResults, tierResults, bossResults, progressionSummary, boss5, startSummary }) {
     const byLabel = Object.fromEntries(mainResults.map((r) => [r.label, r]));
     const overallAvgDuration = mainResults.reduce((s, r) => s + r.avgDurationSec, 0) / mainResults.length;
     const humanVsAi = byLabel['Kategorie (Mensch ~400ms) vs KI'];
@@ -113,5 +137,6 @@ export function evaluateTargets({ mainResults, tierResults, bossResults, progres
         ]),
         ...bossChecks(bossResults),
         ...ladderChecks(progressionSummary, boss5),
+        ...startChecks(startSummary),
     ];
 }

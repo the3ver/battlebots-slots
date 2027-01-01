@@ -15,7 +15,7 @@ import { currentRobot } from './services/catalog.js';
 import { applyBattleDamage } from './data/baseTorso.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
-    generateOpponent,
+    generateArenaOpponent,
     calculateBattleRewards,
     isWinResult,
 } from './services/battleEngine.js';
@@ -494,7 +494,7 @@ export function startBattle(options = {}) {
 
     const opponent = isBoss
         ? buildBossRobot(arena.id, ALL_PARTS)
-        : generateOpponent(gameState.player.robot, ALL_PARTS, Math.random, { powerRange: arena.powerRange });
+        : generateArenaOpponent(gameState.player.robot, arena);
 
     if (arenaLadderPanel) arenaLadderPanel.classList.add('hidden');
     if (arenaCombatPanel) arenaCombatPanel.classList.remove('hidden');
@@ -512,6 +512,7 @@ export function startBattle(options = {}) {
     launchBattleWithOpponent(opponent, {
         arenaId: arena.id,
         isBoss,
+        rookie: isBoss ? undefined : arena.rookie,
     });
 }
 
@@ -531,7 +532,7 @@ export function gameLoop(timestamp) {
     while (bs.accumulatorMs >= bs.sim.tickMs && bs.active) {
         bs.accumulatorMs -= bs.sim.tickMs;
         const aInputs = bs.pendingInputs.a.splice(0);
-        const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays });
+        const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays, rookie: bs.meta?.rookie });
         const events = step(bs.sim, { a: aInputs, b: bInputs });
         combat.playEvents(events, bs.sim, 'a');
 

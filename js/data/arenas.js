@@ -13,7 +13,11 @@ export const ARENAS = Object.freeze([
         accent: 'amber',
         recommendedPower: 120,
         powerRange: Object.freeze({ min: 55, max: 165 }),
-        winsRequired: 3,
+        // Normale Gegner für Neulinge: zielen nicht, weichen nicht aus, drücken erst
+        // minDelayMs..maxDelayMs nach Bereitschaft. Bis powerRange.max spiegeln sie den Bot,
+        // jedes Teil mit `condition` der HP des eigenen.
+        rookie: Object.freeze({ condition: 0.9, minDelayMs: 500, maxDelayMs: 1600 }),
+        winsRequired: 5,
         rewardMultiplier: 1.0,
         boss: Object.freeze({
             id: 'boss_1',

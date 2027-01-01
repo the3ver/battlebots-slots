@@ -48,6 +48,9 @@ function restrictedView(state, side, mode) {
     return state;
 }
 
+/** A first-time player: 0.5 to 1.5 s late on every weapon, no dash, no target. */
+export const BEGINNER_TUNING = Object.freeze({ minDelayMs: 500, maxDelayMs: 1500 });
+
 function getIntactEntries(parts) {
     return ROBOT_SLOTS
         .map((slot) => [slot, parts?.[slot]])
@@ -95,6 +98,7 @@ export function createAiStartDelays(sim, side, seed) {
  * Deterministic policy dispatcher for balance measurements:
  * - 'ai': delegates directly to production chooseInputs()
  * - 'category_smart': focused category targeting without error rate
+ * - 'beginner': see BEGINNER_TUNING
  * - 'category_human': focused category targeting with ~400ms reaction delay & occasional missed dash
  * - 'always_torso': always targets 'Rumpf'
  * - 'always_weapons': always targets lowest-HP intact enemy weapon (fallback: Rumpf)
@@ -103,6 +107,7 @@ export function createAiStartDelays(sim, side, seed) {
  */
 export function chooseStrategyInputs(state, side, strategy = 'ai', options = {}) {
     if (!state || state.ended) return [];
+    if (strategy === 'beginner') return chooseInputs(state, side, { rookie: BEGINNER_TUNING });
     if (strategy === 'ai') {
         return chooseInputs(restrictedView(state, side, knowledge.ai), side, options);
     }

@@ -11,7 +11,7 @@ import { runBalanceSuite } from './balanceSuite.mjs';
 
 const t0 = performance.now();
 const pool = createPool();
-const { mainResults, tierResults, bossResults, progressionSummary, boss5, checks } = await runBalanceSuite(pool);
+const { mainResults, tierResults, bossResults, progressionSummary, boss5, startSummary, beginnerByFight, checks } = await runBalanceSuite(pool);
 await pool.close();
 
 const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
@@ -64,6 +64,10 @@ console.log(
 console.log(
     `- Über ${boss5.runs} Läufe in ${boss5.blockMedians.length} Seed-Blöcken: Median ${formatFights(boss5.median)}, P90 ${formatFights(boss5.p90)} | Median je Block ${boss5.blockMedians.map(formatFights).join(' / ')}`
 );
+
+console.log('\n=== Einstieg (Anfänger: 0,5 bis 1,5 s Reaktion, kein Dash, kein Ziel) ===');
+console.log(`- Erster Kampf über ${startSummary.builds} Startaufbauten: kleinster Wert ${startSummary.minPct.toFixed(1)}%, Mittel ${startSummary.meanPct.toFixed(1)}%`);
+console.log(`- Siegquote Kampf 1..5 im Durchlauf: ${beginnerByFight.map((p) => `${p.toFixed(0)}%`).join(' / ')}`);
 
 console.log(`\nLaufzeit: ${elapsedSec}s`);
 

@@ -919,12 +919,32 @@ function hasIncomingThreat(state, attackerSide, defenderSide) {
 }
 
 /**
+ * Presses every weapon some time after it became ready (also the first time), never dashes
+ * and never picks a target, so each hit lands on a random intact part.
+ */
+function rookieInputs(state, side, { minDelayMs, maxDelayMs }) {
+    const attacker = state.sides[side];
+    const defender = state.sides[side === 'a' ? 'b' : 'a'];
+    return ['L-Arm', 'R-Arm'].flatMap((slot, index) => {
+        const weapon = attacker.parts[slot];
+        if (!weapon || weapon.type !== 'Waffe' || !(weapon.currentHP > 0)) return [];
+        const last = attacker.lastAttackMs[slot];
+        const readyMs = last === null ? 0 : last + getEffectiveCooldown(weapon, attacker, defender);
+        const delayMs = minDelayMs + (maxDelayMs - minDelayMs) * aiRoll(state.seed, last ?? 0, side, 500 + index);
+        return state.timeMs >= readyMs + delayMs ? [{ type: 'attack', slot }] : [];
+    });
+}
+
+/**
  * Pure deterministic opponent AI policy for `side`.
  * Uses focused category targeting and reactive dash with realistic imperfection
  * (error rate & reaction delay).
  *
  * Optionally respects `options.startDelays` ({ [slot]: delayMs }) so the Arena opponent
  * waits its initial start offset after countdown.
+ *
+ * With `options.rookie` ({ minDelayMs, maxDelayMs }) the side plays like a first-time
+ * player instead, see rookieInputs.
  */
 export function chooseInputs(state, side, options = {}) {
     if (!state || state.ended) return [];
@@ -932,6 +952,8 @@ export function chooseInputs(state, side, options = {}) {
     const attacker = state.sides?.[side];
     const defender = state.sides?.[defenderSide];
     if (!attacker || !defender) return [];
+
+    if (options?.rookie) return rookieInputs(state, side, options.rookie);
 
     const startDelays = options?.startDelays || null;
     const actions = [];

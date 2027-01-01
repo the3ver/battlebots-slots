@@ -6,7 +6,7 @@ import { ALL_PARTS } from '../js/data/parts.js';
 import { RARITY_CONFIG } from '../js/config/rarity.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById } from '../js/data/arenas.js';
 import { createBattle, step, mapSimResultForSide } from '../js/services/battleSim.js';
-import { generateOpponent, calculateBattleRewards, getRobotPower, isWinResult } from '../js/services/battleEngine.js';
+import { generateArenaOpponent, calculateBattleRewards, getRobotPower, isWinResult } from '../js/services/battleEngine.js';
 import { generateMarketItems, buyMarketItem } from '../js/services/market.js';
 import { equipItem, unequipItem, repairItem, sellItem, calculateRepairCost, calculateSellPrice } from '../js/services/workshop.js';
 import {
@@ -207,7 +207,7 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT,
     };
 }
 
-function createMulberry32(seed) {
+export function createMulberry32(seed) {
     let a = seed >>> 0;
     return () => {
         a |= 0;
@@ -421,7 +421,7 @@ function isReadyForBoss(player, arena) {
     return getRobotPower(player.robot) >= arena.recommendedPower * (hasMatchingWeapon ? 0.85 : 1.1);
 }
 
-export function simulateSingleProgressionRun(seed, { log = false } = {}) {
+export function simulateSingleProgressionRun(seed, { log = false, playerStrategy = 'category_human', maxFights = MAX_FIGHTS_PER_RUN } = {}) {
     const rng = createMulberry32(seed * 7919 + 13);
     const player = {
         credits: 100,
@@ -440,7 +440,7 @@ export function simulateSingleProgressionRun(seed, { log = false } = {}) {
     const fightLog = [];
     const entered = new Set();
 
-    while (fights < MAX_FIGHTS_PER_RUN && !player.progression.completedLadder) {
+    while (fights < maxFights && !player.progression.completedLadder) {
         const goal = getArenaById(player.progression.highestUnlockedArena);
         if (!entered.has(goal.id)) {
             entered.add(goal.id);
@@ -462,17 +462,18 @@ export function simulateSingleProgressionRun(seed, { log = false } = {}) {
 
         const opponent = fightBoss
             ? buildMeasuredBoss(arenaId)
-            : generateOpponent(player.robot, ALL_PARTS, rng, { powerRange: arena.powerRange });
+            : generateArenaOpponent(player.robot, arena, ALL_PARTS, rng);
 
         fights++;
         const simSeed = (seed * 1000 + fights) >>> 0;
         const sim = createBattle({ robotA: player.robot, robotB: opponent, seed: simSeed });
         const startDelaysB = createAiStartDelays(sim, 'b', simSeed);
 
+        const rookie = fightBoss ? undefined : getArenaById(arenaId).rookie;
         while (!sim.ended && sim.tick < MAX_TICKS) {
             step(sim, {
-                a: chooseStrategyInputs(sim, 'a', 'category_human'),
-                b: chooseStrategyInputs(sim, 'b', 'ai', { startDelays: startDelaysB }),
+                a: chooseStrategyInputs(sim, 'a', playerStrategy),
+                b: chooseStrategyInputs(sim, 'b', 'ai', { startDelays: startDelaysB, rookie }),
             });
         }
 

@@ -6,6 +6,7 @@
 import { ALL_PARTS } from '../data/parts.js';
 import { uuid } from '../utils/helpers.js';
 import { listPrice } from './pricing.js';
+import { currentPart } from './catalog.js';
 import { withBaseTorso } from '../data/baseTorso.js';
 
 export function getRobotPower(robot) {
@@ -179,6 +180,46 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     }
 
     return opponent;
+}
+
+const damagePerSecond = (part) => part.stats.damage / part.stats.cooldown * 1000;
+
+/**
+ * Opponent for a first-time player: the same slots, filled with parts that are no stronger
+ * than the own ones (weapons by damage per second, the rest by price). Each starts with
+ * `condition` times the maximum HP of the own part, so it holds out about as long.
+ */
+function generateRookieOpponent(playerRobot, condition, allParts, rng) {
+    const own = withBaseTorso(playerRobot);
+    const opponent = { 'L-Arm': null, 'R-Arm': null, 'Rumpf': null, 'Beine': null, 'Energie': null };
+    for (const slot of Object.keys(opponent)) {
+        const mine = currentPart(own[slot]);
+        if (!mine || mine.currentHP === 0) continue;
+        const hp = Math.max(1, Math.round(mine.stats.hp * condition));
+        const pool = allParts.filter((p) => p.slot === ((slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot));
+        // No stronger than the own part, and sturdy enough to start with `hp`
+        let candidates = pool.filter((p) => p.stats.hp >= hp && (slot.endsWith('Arm')
+            ? damagePerSecond(p) <= damagePerSecond(mine) && damagePerSecond(p) >= damagePerSecond(mine) * 0.85
+                && Boolean(p.stats.energyCost) === Boolean(mine.stats.energyCost)
+            : p.cost <= mine.cost));
+        // The Basis-Rumpf has no equal: take the cheapest
+        if (candidates.length === 0) candidates = [pool.reduce((min, p) => (p.cost < min.cost ? p : min))];
+        const chosen = candidates[Math.floor(rng() * candidates.length)];
+        opponent[slot] = {
+            ...chosen,
+            instanceId: uuid(),
+            currentHP: Math.min(chosen.stats.hp, hp),
+        };
+    }
+    return opponent;
+}
+
+/** The opponent of a normal (not boss) fight in `arena`. */
+export function generateArenaOpponent(playerRobot, arena, allParts = ALL_PARTS, rng = Math.random) {
+    if (arena.rookie && getRobotPower(playerRobot) <= arena.powerRange.max) {
+        return generateRookieOpponent(playerRobot, arena.rookie.condition, allParts, rng);
+    }
+    return generateOpponent(playerRobot, allParts, rng, { powerRange: arena.powerRange });
 }
 
 export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, options = {}) {
