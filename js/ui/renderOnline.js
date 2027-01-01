@@ -11,11 +11,13 @@ import { ROBOT_SLOTS, createLocalOnlineBotCopy } from '../net/botPayload.js';
 import { createOnlineSession, loadStoredOnlineSession } from '../net/onlineSession.js';
 import { resolveInjectedTestTransport } from '../net/testTransport.js';
 import { showToast } from './toast.js';
+import { createOnlineBattleView } from './onlineBattle.js';
 
 let session = null;
 let unsubscribe = null;
 let currentGetPlayer = null;
 let skeletonBuilt = false;
+let battleView = null;
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -218,6 +220,17 @@ function buildViewSkeleton(root) {
 
     controlCard.appendChild(activeRow);
 
+    // Bereit für den Kampf (sichtbar, sobald verbunden)
+    const readyRow = el('div', 'hidden mt-3 flex flex-wrap items-center gap-3');
+    readyRow.id = 'online-ready-row';
+    const readyBtn = el('button', 'btn btn-danger py-2 px-5 text-sm min-h-[44px]', 'Bereit');
+    readyBtn.id = 'online-ready-btn';
+    readyBtn.type = 'button';
+    const readyStatus = el('span', 'text-xs font-mono text-gray-300', '');
+    readyStatus.id = 'online-ready-status';
+    readyRow.append(readyBtn, readyStatus);
+    controlCard.appendChild(readyRow);
+
     // Status-Zeile
     const statusBox = el('div', 'mt-3 px-3 py-2 rounded-lg text-xs font-mono border border-gray-800 bg-gray-900/70 text-cyan-300', '');
     statusBox.id = 'online-status';
@@ -328,7 +341,7 @@ function updateUI(state) {
     }
 }
 
-export function renderOnline(getPlayer) {
+export function renderOnline(getPlayer, { combat, audio }) {
     currentGetPlayer = getPlayer;
     const root = document.getElementById('online-view');
     if (!root) return;
@@ -345,6 +358,7 @@ export function renderOnline(getPlayer) {
             getLocalRobot: () => (typeof currentGetPlayer === 'function' ? currentGetPlayer()?.robot : null),
         });
         unsubscribe = session.onChange(updateUI);
+        battleView = createOnlineBattleView({ session, combat, audio });
 
         const stored = loadStoredOnlineSession();
         const codeInput = document.getElementById('online-code-input');
@@ -354,11 +368,16 @@ export function renderOnline(getPlayer) {
     }
 
     updateUI(session.getState());
+    battleView.update();
 }
 
 export function leaveOnlineIfActive() {
     if (session) {
         session.leave();
+    }
+    if (battleView) {
+        battleView.dispose();
+        battleView = null;
     }
     if (unsubscribe) {
         unsubscribe();

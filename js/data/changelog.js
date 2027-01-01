@@ -3,6 +3,34 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.7.0',
+        title: "Online-Kampf gegen Freunde",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '⚔️',
+                title: "Bot gegen Bot",
+                description: "Vorschau unter der Spieladresse mit ?online=1: Raum erstellen, Code weitergeben, beide drücken „Bereit“ und ihr kämpft in der Arena mit euren eigenen Bots. Danach Revanche oder Verlassen."
+            },
+            {
+                icon: '🛡️',
+                title: "Kein Risiko",
+                description: "Beide Bots treten voll repariert an. Es gibt keinen bleibenden Schaden, keine Credits und keinen Fortschritt, dein Spielstand bleibt wie er ist."
+            },
+            {
+                icon: '📶',
+                title: "Verbindung weg?",
+                description: "Kommt der Gegner innerhalb von 15 Sekunden zurück, geht der Kampf an derselben Stelle weiter. Liegt ein Handy gesperrt oder die App im Hintergrund, pausiert der Kampf für beide, höchstens eine Minute am Stück. Sonst endet er ohne Wertung."
+            },
+            {
+                icon: '🔄',
+                title: "Nur mit gleichem Stand",
+                description: "Online verbinden sich nur noch Spieler mit 1.7.0 oder neuer untereinander. Lade die Seite neu, falls die Verbindung abgelehnt wird."
+            }
+        ]
+    },
+    {
         version: '1.6.0',
         title: "Faire Preise & Blick auf den Gegner",
         date: 'Januar 2027',

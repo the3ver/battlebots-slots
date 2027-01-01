@@ -46,8 +46,9 @@
 - **💾 Speicherstand**:
   - Persistente Speicherung via `localStorage` (`roboArenaSave_v1`).
 
-- **🌐 Online-Verbindung (Vorschau über `?online=1`)**:
-  - Verbindet zwei Spieler per Raumcode über WebRTC (Trystero).
+- **🌐 Online-Kampf (Vorschau über `?online=1`)**:
+  - Verbindet zwei Spieler per Raumcode über WebRTC (Trystero). Drücken beide „Bereit“, kämpfen die eigenen Bots voll repariert in der Arena. Kein Schaden, keine Credits, kein Fortschritt.
+  - Bei Verbindungsabbruch 15 s Wartezeit, dann Ende ohne Wertung. Im Hintergrund oder bei gesperrtem Handy pausiert der Kampf höchstens 60 s am Stück (180 s je Kampf).
   - Datenschutz-/Netzwerk-Hinweis: Beim Öffnen einer Online-Verbindung kontaktiert der Browser öffentliche BitTorrent-Tracker (Signaling) sowie den TURN-Dienst (`starshooter-api.starshooter.workers.dev/api/turn`, bei Fehler Fallback auf STUN). Ohne aktiven Online-Raum finden diese Verbindungen nicht statt.
 
 ---

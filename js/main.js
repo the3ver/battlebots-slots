@@ -119,7 +119,7 @@ function currentBattle() {
     };
 }
 
-const combat = createArenaCombat({ audio, getBattle: currentBattle });
+const combat = createArenaCombat({ audio, getBattle: currentBattle, onTakeOver: () => updateNavState() });
 
 const autoSaver = createAutoSaver({
     save: savePlayerData,
@@ -128,7 +128,7 @@ const autoSaver = createAutoSaver({
 
 // --- NAVIGATION & ROUTING ---
 export function updateNavState() {
-    const battleActive = (gameState.battleState?.active || gameState.battleState?.inCountdown) || false;
+    const battleActive = (gameState.battleState?.active || gameState.battleState?.inCountdown) || combat.isTakenOver();
     if (navButtons.market) {
         navButtons.market.disabled = battleActive;
         navButtons.market.classList.toggle('opacity-40', battleActive);
@@ -164,7 +164,7 @@ function leaveOnlineSession() {
 }
 
 export function navigateTo(viewName) {
-    if ((gameState.battleState?.active || gameState.battleState?.inCountdown) && viewName !== 'arena') {
+    if ((gameState.battleState?.active || gameState.battleState?.inCountdown || combat.isTakenOver()) && viewName !== 'arena') {
         showToast("Gefecht läuft! Beende den Kampf oder nutze den Notausstieg.");
         return;
     }
@@ -270,7 +270,7 @@ export function renderAll() {
     } else if (gameState.currentView === 'online') {
         loadOnlineModule().then(({ renderOnline }) => {
             if (gameState.currentView === 'online') {
-                renderOnline(() => gameState.player);
+                renderOnline(() => gameState.player, { combat, audio });
             }
         });
     }

@@ -193,6 +193,14 @@
                         </div>
                     </div>
 
+                    <!-- Online-Kampf: Abbruch oder Pause des Gegners -->
+                    <div id="arena-net-overlay" class="arena-net-overlay hidden" role="alert">
+                        <h3 id="arena-net-title" class="text-lg font-black text-amber-300"></h3>
+                        <p id="arena-net-text" class="text-xs font-mono text-gray-200"></p>
+                        <button id="arena-net-leave-btn" type="button" class="btn btn-secondary dialog-btn px-5 text-xs text-red-400 border-red-500/40">Kampf verlassen</button>
+                    </div>
+                    <div id="arena-net-pill" class="arena-net-pill hidden" role="status"></div>
+
                     <div id="arena-container" class="arena-layout relative">
                         <!-- 3D / 2D Arena Stage -->
                         <div id="arena-stage-wrap" class="arena-stage-wrap card">
@@ -258,6 +266,19 @@
         <p id="battle-result-total" class="font-black text-xl text-yellow-400 mb-3"></p>
         <div id="battle-result-progress" class="mb-4 text-xs hidden"></div>
         <button id="battle-result-close-btn" type="button" class="btn btn-primary dialog-btn w-full text-xs">Zurück zur Werkstatt</button>
+    </div>
+</div>
+
+<!-- Modal für das Ergebnis eines Online-Kampfs -->
+<div id="online-result-modal" class="modal-backdrop hidden">
+    <div class="card app-dialog-panel app-dialog-panel--info p-5 md:p-6 rounded-2xl w-11/12 sm:w-96 text-center" role="dialog" aria-modal="true" aria-labelledby="online-result-title" aria-describedby="online-result-reason" tabindex="-1">
+        <h3 id="online-result-title" class="text-xl md:text-2xl font-black mb-3"></h3>
+        <p id="online-result-reason" class="mb-2 text-gray-300 text-xs font-semibold"></p>
+        <p id="online-result-status" class="mb-4 text-cyan-300 text-xs font-mono min-h-[1rem]" role="status"></p>
+        <div class="flex flex-wrap justify-center gap-3">
+            <button id="online-rematch-btn" type="button" class="btn btn-primary dialog-btn px-5 text-xs">Revanche</button>
+            <button id="online-exit-btn" type="button" class="btn btn-secondary dialog-btn px-5 text-xs">Verlassen</button>
+        </div>
     </div>
 </div>
 

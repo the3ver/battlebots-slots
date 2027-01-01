@@ -20,7 +20,9 @@ import { resolveArenaSides, resolveValidTargetSlot } from './arenaViewModel.js';
 
 const SURRENDER_CONFIRM_MIN_DELAY_MS = 400;
 
-export function createArenaCombat({ audio, getBattle }) {
+export function createArenaCombat({ audio, getBattle: getOwnBattle, onTakeOver = () => {} }) {
+    let takenOver = null; // der Online-Kampf liefert dann den laufenden Kampf
+    const getBattle = () => (takenOver ? takenOver() : getOwnBattle());
     let countdownTimerId = null;
     let surrenderConfirmTimerId = null;
     let surrenderArmed = false;
@@ -216,6 +218,11 @@ export function createArenaCombat({ audio, getBattle }) {
 
     return {
         bind,
+        takeOver(getOtherBattle) {
+            takenOver = getOtherBattle;
+            onTakeOver();
+        },
+        isTakenOver: () => takenOver !== null,
         runCountdown,
         cancelCountdown,
         resetSurrender,

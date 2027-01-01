@@ -11,12 +11,12 @@ const projects = [
     },
 ];
 
-// 3D-Specs zusätzlich in Firefox prüfen, sobald Firefox (und unter Linux ein Display/xvfb) verfügbar ist.
+// 3D-Specs und die Rechen-Gleichheit (Online-Kampf) zusätzlich in Firefox prüfen, sobald Firefox (und unter Linux ein Display/xvfb) verfügbar ist.
 // So bleibt CI ohne installiertes Firefox grün, bis .github/workflows/ci.yml erweitert wird.
 if (hasFirefox && hasDisplay) {
     projects.push({
         name: 'firefox-3d',
-        testMatch: /(flicker|modelle|partModels3d)\.spec\.js$/,
+        testMatch: /(flicker|modelle|partModels3d|onlineParity)\.spec\.js$/,
         use: { ...devices['Desktop Firefox'] },
     });
 }

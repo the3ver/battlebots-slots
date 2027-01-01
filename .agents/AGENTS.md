@@ -52,7 +52,11 @@ battlebots-slots/
    - Notausstieg / Aufgeben (`endBattle('surrender')`) zur Rettung intakter Teile.
    - Aktiver Ausweich-Dash (`performDash`) für 1.2s Evasionsfenster und passive Speed-/Dodge-Werte bei Beinteilen.
    - Kampfsperre für Navigation (`navigateTo`, `updateNavState`).
-5. **Testing**:
+5. **Online-Kampf (`js/net/`, `js/ui/onlineBattle.js`)**:
+   - Lockstep: Beide rechnen dieselbe Simulation, übertragen werden nur Eingaben je Tick (`lockstep.js`). Ablauf, Pause, Abbruch, Revanche in `onlineMatch.js`.
+   - Arena-Bedienung teilt sich der Online-Kampf mit dem normalen Kampf (`js/ui/arenaCombat.js`).
+   - Ändern sich Katalog oder Kampfregeln: `PROTOCOL_VERSION` erhöhen (`tests/protocolCatalog.test.js` wird sonst rot).
+6. **Testing**:
    - Unit-Tests: `npm test` (Vitest).
    - E2E-Tests: `npm run test:e2e` (Playwright).
    - Test-Suite: `npm run test:all`.
