@@ -1,6 +1,7 @@
 /**
  * Workshop Service for Battlebots-Slots
  */
+import { listPrice, resaleBasis } from './pricing.js';
 
 export function calculateRepairDiscount(tools = []) {
     return (tools || []).reduce((acc, tool) => {
@@ -19,7 +20,7 @@ export function calculateRepairCost(item, tools = []) {
 
     const totalDiscount = calculateRepairDiscount(tools);
     const missingRatio = (maxHP - currentHP) / maxHP;
-    const baseRepairCost = Math.ceil((item.cost / 2) * missingRatio);
+    const baseRepairCost = Math.ceil((resaleBasis(item) / 2) * missingRatio);
     const finalCost = Math.ceil(baseRepairCost * (1 - totalDiscount));
     return Math.max(1, finalCost);
 }
@@ -27,7 +28,7 @@ export function calculateRepairCost(item, tools = []) {
 export function calculateSellPrice(item, tools = []) {
     if (!item || item.loaner) return 0;
     const repairCost = calculateRepairCost(item, tools);
-    return Math.max(0, Math.ceil(item.cost * 0.75 - repairCost));
+    return Math.max(0, Math.ceil(resaleBasis(item) * 0.75 - repairCost));
 }
 
 export function equipItem(player, instanceId, preferredSlot = null) {
@@ -143,7 +144,7 @@ export function equipAll(player) {
             const targetType = (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
             const candidates = player.inventory.filter(i => i.slot === targetType);
             if (candidates.length > 0) {
-                candidates.sort((a, b) => (b.cost || 0) - (a.cost || 0));
+                candidates.sort((a, b) => listPrice(b) - listPrice(a));
                 const bestPart = candidates[0];
                 const res = equipItem(player, bestPart.instanceId, slot);
                 if (res.success) equippedCount++;

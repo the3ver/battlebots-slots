@@ -3,7 +3,7 @@
  * Used by `npm run balance` and, with overrides, by `npm run balance:report`.
  */
 import { ARENAS } from '../js/data/arenas.js';
-import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
+import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_SIDE_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
 import { bossChecks, ladderChecks, summarizeProgressionRuns, summarizeSeedBlocks } from './balanceLadder.mjs';
 
 const MAIN_PAIRS = [
@@ -59,7 +59,12 @@ export async function runBalanceSuite(pool, { overrides } = {}) {
     const mirror = (spec) => pool.run({ type: 'mirror', spec, overrides });
 
     const mainPromise = Promise.all(MAIN_PAIRS.map(([label, strat1, strat2]) =>
-        mirror({ label, strat1, strat2, totalFights: FIGHTS_PER_MAIN_PAIR })));
+        mirror({
+            label,
+            strat1,
+            strat2,
+            totalFights: strat1 === strat2 ? FIGHTS_PER_SIDE_PAIR : FIGHTS_PER_MAIN_PAIR,
+        })));
     const tierPromise = Promise.all(Object.keys(TIER_TEMPLATES).map(async (tier) => {
         const results = await Promise.all(TIER_PAIRS.map(([, label, strat1, strat2]) =>
             mirror({ label: `${tier}: ${label}`, strat1, strat2, tier, totalFights: FIGHTS_PER_TIER })));

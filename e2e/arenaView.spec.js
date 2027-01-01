@@ -351,6 +351,8 @@ test.describe('Neue 3D/2D Arena-Ansicht (Aufgabe 5)', () => {
         await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
         await page.goto('/');
         const saveData = makeEquippedSave();
+        // Unbekannte ID: Nur dann kommt der Name aus dem Spielstand statt aus dem Katalog
+        saveData.robot['L-Arm'].id = 'e2e-xss';
         saveData.robot['L-Arm'].name = xssName;
         await page.evaluate(({ version, save }) => {
             localStorage.clear();

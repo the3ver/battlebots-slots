@@ -2,8 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { meanInterval, shareInterval, quantileInterval, judgeWinShare, familyZ } from '../scripts/balanceStats.mjs';
 import { applyOverrides, buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from '../scripts/balanceOverrides.mjs';
 import { buildsForBudget, budgetsForPart, measurePartInBudget, summarizeParts } from '../scripts/balanceParts.mjs';
-import { budgetsWith } from '../scripts/balanceReportData.mjs';
-import { describeEffect } from '../scripts/balanceReportRender.mjs';
+import { budgetsWith, comparisonBudgets } from '../scripts/balanceReportData.mjs';
+import { describeEffect, partShares } from '../scripts/balanceReportRender.mjs';
 import { PROPOSALS } from '../scripts/balanceProposals.mjs';
 import { createPool, defaultPoolSize } from '../scripts/balancePool.mjs';
 import { chooseStrategyInputs } from '../scripts/balanceStrategies.mjs';
@@ -164,12 +164,17 @@ describe('Siegquote je Teil', () => {
 
     it('misst ein Teil nur in Preisstufen, in die es passt', () => {
         expect(budgetsForPart(part('wpn017'))).toEqual([2050]);
-        expect(budgetsForPart(part('wpn001'))).toEqual([150, 320, 650]);
+        expect(budgetsForPart(part('wpn001'))).toEqual([150, 320]);
     });
 
     it('wählt die Preisstufen nach dem überschriebenen Preis', () => {
         expect(budgetsWith('pwr012', { parts: { pwr012: { cost: 200 } } })).toEqual([650, 1150, 2050]);
-        expect(part('pwr012').cost).toBe(800);
+        expect(part('pwr012').cost).toBe(250);
+    });
+
+    it('vergleicht Ist und Vorschlag nur in Preisstufen, in die beide Preise passen', () => {
+        expect(comparisonBudgets('pwr012', { parts: { pwr012: { cost: 800 } } })).toEqual([2050]);
+        expect(comparisonBudgets('pwr012', {})).toEqual([650, 1150, 2050]);
     });
 
     it('ist bei gleichem Seed gleich und fasst die Stufen zusammen', () => {
@@ -188,6 +193,14 @@ describe('Wirkung eines Vorschlags', () => {
         const effect = describeEffect({ checks: [check('a', '1'), check('b', '9', false)] }, base);
         expect(effect).toMatchObject({ passed: 1, total: 2 });
         expect(effect.changed.map((c) => c.name)).toEqual(['b']);
+    });
+});
+
+describe('Siegquote geänderter Teile', () => {
+    it('zeigt "–", wenn die Ist-Messung fehlt', () => {
+        const row = { part: { id: 'wpn001', name: 'Bohrer' }, mean: 0.5, half: 0.02, fights: 100 };
+        expect(partShares({ parts: [row], partsBefore: [] })).toEqual(['Bohrer: 50,0 ±2,0 % (Ist –)']);
+        expect(partShares({ parts: [row], partsBefore: [row] })).toEqual(['Bohrer: 50,0 ±2,0 % (Ist 50,0 ±2,0 %)']);
     });
 });
 

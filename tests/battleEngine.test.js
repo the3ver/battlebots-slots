@@ -17,11 +17,11 @@ import {
 
 describe('Battle Engine & Simulation Service', () => {
     const mockPlayerRobot = {
-        'L-Arm': { id: 'wpn001', name: 'Bohrer', type: 'Waffe', slot: 'Arm', cost: 50, stats: { damage: 20, cooldown: 2000, hp: 50 }, currentHP: 50 },
+        'L-Arm': { id: 'test-wpn001', name: 'Bohrer', type: 'Waffe', slot: 'Arm', cost: 50, stats: { damage: 20, cooldown: 2000, hp: 50 }, currentHP: 50 },
         'R-Arm': null,
-        'Rumpf': { id: 'arm001', name: 'Panzer', type: 'Panzerung', slot: 'Rumpf', cost: 60, stats: { hp: 200 }, currentHP: 200 },
-        'Beine': { id: 'leg001', name: 'Räder', type: 'Antrieb', slot: 'Beine', cost: 30, stats: { hp: 100 }, currentHP: 100 },
-        'Energie': { id: 'pwr001', name: 'Batterie', type: 'Energie', slot: 'Energie', cost: 40, stats: { hp: 80, energyGen: 5, maxEnergy: 30 }, currentHP: 80 }
+        'Rumpf': { id: 'test-arm001', name: 'Panzer', type: 'Panzerung', slot: 'Rumpf', cost: 60, stats: { hp: 200 }, currentHP: 200 },
+        'Beine': { id: 'test-leg001', name: 'Räder', type: 'Antrieb', slot: 'Beine', cost: 30, stats: { hp: 100 }, currentHP: 100 },
+        'Energie': { id: 'test-pwr001', name: 'Batterie', type: 'Energie', slot: 'Energie', cost: 40, stats: { hp: 80, energyGen: 5, maxEnergy: 30 }, currentHP: 80 }
     };
 
     describe('getRobotPower', () => {
@@ -71,9 +71,9 @@ describe('Battle Engine & Simulation Service', () => {
 
         it('adapts slot count and budget for beginner bots (1 weapon + 1 torso)', () => {
             const beginnerBot = {
-                'L-Arm': { id: 'wpn001', cost: 20, type: 'Waffe', slot: 'Arm', stats: { hp: 30 } },
+                'L-Arm': { id: 'test-wpn001', cost: 20, type: 'Waffe', slot: 'Arm', stats: { hp: 30 } },
                 'R-Arm': null,
-                'Rumpf': { id: 'arm001', cost: 25, type: 'Panzerung', slot: 'Rumpf', stats: { hp: 120 } },
+                'Rumpf': { id: 'test-arm001', cost: 25, type: 'Panzerung', slot: 'Rumpf', stats: { hp: 120 } },
                 'Beine': null,
                 'Energie': null
             };

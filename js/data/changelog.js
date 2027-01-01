@@ -3,6 +3,44 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.6.0',
+        title: "Faire Preise & Blick auf den Gegner",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '⏱️',
+                title: "Wann schießt der Gegner?",
+                description: "In der Arena steht jetzt an jeder Waffe des Gegners, ob sie noch lädt (mit Restzeit), bereit ist oder ihr die Energie fehlt."
+            },
+            {
+                icon: '💰',
+                title: "Preise passen zur Stärke",
+                description: "Teurer: Vibro-Klinge (800), Vampirzähne (800), Klinge des Kriegsherrn (700), Phasen-Teleporter (800), Singularitäts-Reaktor (750), Vampirumhang (450). Billiger: Dyson-Fragment (250), Skorpionstachel (18), Rostiger Bohrer (10), Schrottplatten (8)."
+            },
+            {
+                icon: '⚛️',
+                title: "Stärkere Partikel-Kanone",
+                description: "Sie trifft jetzt mit 65 statt 50 Schaden. Gegen Boss 4 bist du damit nicht mehr chancenlos."
+            },
+            {
+                icon: '🧾',
+                title: "Deine alten Teile",
+                description: "Beim Verkaufen und Reparieren zählt der niedrigere Preis: der, den du bezahlt hast, oder der heutige. Für die Bot-Stärke und den Gegner zählt der heutige. Ihre Kampfwerte sind überall die heutigen, HP und Schäden bleiben."
+            },
+            {
+                icon: '📡',
+                title: "Online nur mit gleichem Stand",
+                description: "Online verbinden sich nur noch Spieler mit 1.6.0 oder neuer untereinander, damit beide denselben Bot mit denselben Werten sehen. Lade die Seite neu, falls die Verbindung abgelehnt wird."
+            },
+            {
+                icon: '🔋',
+                title: "Energie des Gegners lesbar",
+                description: "Am Telefon schneidet ein langer Gegnername die Energiezahl nicht mehr ab."
+            }
+        ]
+    },
+    {
         version: '1.5.0',
         title: "Die Arena hat Ton",
         date: 'Januar 2027',

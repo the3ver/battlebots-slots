@@ -5,10 +5,11 @@
  */
 import { ALL_PARTS } from '../data/parts.js';
 import { uuid } from '../utils/helpers.js';
+import { listPrice } from './pricing.js';
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
-    return Object.values(robot).reduce((sum, item) => sum + (item ? (item.cost || 0) : 0), 0);
+    return Object.values(robot).reduce((sum, item) => sum + listPrice(item), 0);
 }
 
 export function isWinResult(result) {

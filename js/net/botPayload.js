@@ -6,7 +6,7 @@
 
 import { ALL_PARTS } from '../data/parts.js';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const MAX_MESSAGE_BYTES = 4096;
 export const ROBOT_SLOTS = Object.freeze(['L-Arm', 'R-Arm', 'Rumpf', 'Beine', 'Energie']);
 

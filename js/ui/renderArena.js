@@ -8,10 +8,12 @@ import {
     resolveArenaSides,
     getSlotShortLabel,
     getArenaControlsState,
+    getEnemyWeaponStatus,
     capturePartHpSnapshot,
     mapEventsToAnimations,
     resolveValidTargetSlot,
     isTargetStrongForSide,
+    WEAPON_SLOTS,
 } from './arenaViewModel.js';
 import { mountArenaScene } from './arenaScene.js';
 
@@ -73,6 +75,15 @@ export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, s
         ? `<span class="arena-part-badges"><span class="arena-part-badge arena-part-badge--target ${isTargeted ? '' : 'hidden'}">🎯</span><span class="arena-part-badge arena-part-badge--strong ${isStrong ? '' : 'hidden'}">stark</span></span>`
         : '';
 
+    const titleHtml = `<div class="arena-part-title ${rarityConf.color}" title="${safeSlot}: ${safeName}">${safeName}</div>`;
+    const status = targetMeta.weaponStatus;
+    const titleLineHtml = status
+        ? `<div class="arena-part-line">
+                ${titleHtml}
+                <span class="arena-enemy-cd ${status.state === 'destroyed' ? 'hidden' : ''}" data-state="${status.state}" style="--cd-progress: ${status.progressPct}%">${escapeHtml(status.label)}</span>
+            </div>`
+        : titleHtml;
+
     return `
         <div class="card arena-part-row ${extraClasses}" id="part-${safeId}" data-side="${safeSide}" data-slot="${safeSlot}" data-role="${role}" data-part-state="${isDestroyed ? 'destroyed' : 'intact'}" data-targeted="${isTargeted ? 'true' : 'false'}" data-strong="${isStrong ? 'true' : 'false'}">
             <div class="arena-part-top">
@@ -80,7 +91,7 @@ export function createArenaPartHTML(part, _unusedOriginalPart, slot, isPlayer, s
                 ${badgesHtml}
                 <span class="hp-display arena-part-hp">${Math.ceil(currentHP)}/${maxHP}</span>
             </div>
-            <div class="arena-part-title ${rarityConf.color}" title="${safeSlot}: ${safeName}">${safeName}</div>
+            ${titleLineHtml}
             <div class="health-bar-bg arena-part-bar-bg">
                 <div class="health-bar-fill arena-part-bar-fill" style="width: ${hpPercentage}%; background-color: ${fillColor}"></div>
             </div>
@@ -214,6 +225,7 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         .map((slot) => createArenaPartHTML(enemyState.parts?.[slot] || null, null, slot, false, enemySide, {
             selectedTargetSlot,
             isStrong: isTargetStrongForSide(sim, ownSide, slot),
+            weaponStatus: getEnemyWeaponStatus(sim, enemySide, slot),
         }))
         .join('');
 
@@ -351,6 +363,18 @@ function updateActionButtonDOM(button, btnState, overlaySelector) {
     }
 }
 
+function updateEnemyWeaponStatusDOM(sim, enemySide) {
+    for (const slot of WEAPON_SLOTS) {
+        const el = document.querySelector(`#opponent-robot-parts .arena-part-row[data-slot="${slot}"] .arena-enemy-cd`);
+        const status = el && getEnemyWeaponStatus(sim, enemySide, slot);
+        if (!status) continue;
+        el.dataset.state = status.state;
+        el.textContent = status.label;
+        el.style.setProperty('--cd-progress', `${status.progressPct}%`);
+        el.classList.toggle('hidden', status.state === 'destroyed');
+    }
+}
+
 export function updateArenaTargetUI(battleState, options = {}) {
     const sim = resolveSimState(battleState);
     if (!sim?.sides) return null;
@@ -416,6 +440,8 @@ export function updateCooldownsAndButtons(battleState, options = {}) {
 
         const dashBtn = document.querySelector('button[data-action="player-dash"]');
         updateActionButtonDOM(dashBtn, controls.dash, '.cooldown-overlay');
+
+        updateEnemyWeaponStatusDOM(sim, enemySide);
     }
 
     if (activeArenaScene) {
