@@ -8,6 +8,7 @@ import { uuid } from '../utils/helpers.js';
 import { listPrice } from './pricing.js';
 import { currentPart } from './catalog.js';
 import { withBaseTorso } from '../data/baseTorso.js';
+import { ROBOT_SLOTS, SLOT_RULES, weaponDps } from './battleSim.js';
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
@@ -182,8 +183,6 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     return opponent;
 }
 
-const damagePerSecond = (part) => part.stats.damage / part.stats.cooldown * 1000;
-
 /**
  * Opponent for a first-time player: the same slots, filled with parts that are no stronger
  * than the own ones (weapons by damage per second, the rest by price). Each starts with
@@ -191,15 +190,16 @@ const damagePerSecond = (part) => part.stats.damage / part.stats.cooldown * 1000
  */
 function generateRookieOpponent(playerRobot, condition, allParts, rng) {
     const own = withBaseTorso(playerRobot);
-    const opponent = { 'L-Arm': null, 'R-Arm': null, 'Rumpf': null, 'Beine': null, 'Energie': null };
-    for (const slot of Object.keys(opponent)) {
+    const opponent = Object.fromEntries(ROBOT_SLOTS.map((slot) => [slot, null]));
+    for (const slot of ROBOT_SLOTS) {
         const mine = currentPart(own[slot]);
         if (!mine || mine.currentHP === 0) continue;
         const hp = Math.max(1, Math.round(mine.stats.hp * condition));
-        const pool = allParts.filter((p) => p.slot === ((slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot));
+        const { expectedSlot } = SLOT_RULES[slot];
+        const pool = allParts.filter((p) => p.slot === expectedSlot);
         // No stronger than the own part, and sturdy enough to start with `hp`
-        let candidates = pool.filter((p) => p.stats.hp >= hp && (slot.endsWith('Arm')
-            ? damagePerSecond(p) <= damagePerSecond(mine) && damagePerSecond(p) >= damagePerSecond(mine) * 0.85
+        let candidates = pool.filter((p) => p.stats.hp >= hp && (expectedSlot === 'Arm'
+            ? weaponDps(p) <= weaponDps(mine) && weaponDps(p) >= weaponDps(mine) * 0.85
                 && Boolean(p.stats.energyCost) === Boolean(mine.stats.energyCost)
             : p.cost <= mine.cost));
         // The Basis-Rumpf has no equal: take the cheapest

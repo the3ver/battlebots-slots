@@ -49,6 +49,12 @@ describe('Basis-Rumpf', () => {
         expect(byId(BASE_TORSO.id)).toBeUndefined();
     });
 
+    it('hat auf jeder Seite eine eigene instanceId', () => {
+        const robot = bot({ 'L-Arm': part('wpn001') });
+        const { a, b } = createBattle({ robotA: robot, robotB: robot }).sides;
+        expect(a.parts.Rumpf.instanceId).not.toBe(b.parts.Rumpf.instanceId);
+    });
+
     it('ersetzt keinen heilen gekauften Rumpf', () => {
         const side = createBattle({ robotA: bot({ Rumpf: part('arm001', { currentHP: 1 }) }), robotB: bot({}) }).sides.a;
         expect(side.parts.Rumpf).toMatchObject({ id: 'arm001', currentHP: 1 });

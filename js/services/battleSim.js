@@ -137,7 +137,7 @@ function calculateEnergyRegen(parts) {
 }
 
 function createSideState(robot, sideLabel) {
-    const parts = withBaseTorso(validateAndNormalizeParts(robot, sideLabel));
+    const parts = withBaseTorso(validateAndNormalizeParts(robot, sideLabel), sideLabel);
     const setBonuses = getActiveSetBonuses(parts);
 
     // 1. Passive Antriebs-Boni (Speed / Tempo) -> senkt Waffen-Abklingzeit
@@ -844,6 +844,11 @@ function getIntactEntries(parts) {
         .filter(([, p]) => p && typeof p.currentHP === 'number' && p.currentHP > 0);
 }
 
+/** Schaden je Sekunde ohne Kategorie-Bonus. */
+export function weaponDps(weapon) {
+    return (weapon.stats.damage || 10) / ((weapon.stats.cooldown || 2000) / 1000);
+}
+
 export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
     const intact = getIntactEntries(defenderParts);
     if (intact.length === 0) return null;
@@ -853,7 +858,6 @@ export function pickFocusedCategoryTarget(attackerParts, defenderParts) {
         .filter((w) => w && w.type === 'Waffe' && typeof w.currentHP === 'number' && w.currentHP > 0 && w.stats);
     if (myWeapons.length === 0) return intact[0][0];
 
-    const weaponDps = (w) => (w.stats.damage || 10) / ((w.stats.cooldown || 2000) / 1000);
     const totalDpsFor = (slot) => myWeapons.reduce(
         (sum, w) => sum + weaponDps(w) * getCategoryMultiplier(w.category, slot),
         0

@@ -13,7 +13,7 @@ const BY_PROTOCOL = {
     3: { catalog: 'ae70a35b47ae6930' },
     4: { catalog: 'ae70a35b47ae6930', rules: 'e7d39257' },
     // 5: Basis-Rumpf (js/data/baseTorso.js) in jedem Kampf ohne heilen Rumpf
-    5: { catalog: 'ae70a35b47ae6930', rules: 'e7d39257', baseTorsoHp: 60 },
+    5: { catalog: 'ae70a35b47ae6930', rules: 'c40131db', baseTorsoHp: 60 },
 };
 
 const fingerprint = () => createHash('sha256').update(JSON.stringify(ALL_PARTS.map((p) =>
@@ -29,6 +29,10 @@ describe('Protokollversion und Katalog', () => {
     it('die festen Kämpfe berühren jede Wirkung', () => {
         expect(runFixedFights().eventTypes)
             .toEqual(['damage', 'dash', 'dodge', 'end', 'energy_drain', 'heal', 'last_stand', 'reflect', 'revive']);
+    });
+
+    it('die festen Kämpfe treten auch mit Basis-Rumpf an', () => {
+        expect(runFixedFights().baseTorsoSides).toBe(5);
     });
 
     it('Kampfregeln ändern sich nur zusammen mit PROTOCOL_VERSION', () => {

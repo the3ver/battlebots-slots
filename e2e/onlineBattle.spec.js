@@ -47,15 +47,15 @@ async function openLobby(page, ids, viewport) {
     await page.click('#nav-online');
 }
 
-async function setup(browser, { hubOptions, hostViewport = PHONE, guestViewport = DESKTOP } = {}) {
+async function setup(browser, { hubOptions, hostViewport = PHONE, guestViewport = DESKTOP, hostBot = STRONG, guestBot = WEAK } = {}) {
     const hub = createPlaywrightTransportHub(hubOptions);
     const contexts = [await browser.newContext(), await browser.newContext()];
     const host = await hub.attachContext(contexts[0], 'host');
     const guest = await hub.attachContext(contexts[1], 'guest');
     const errors = [];
     [host, guest].forEach((page) => page.on('pageerror', (error) => errors.push(error.message)));
-    await openLobby(host, STRONG, hostViewport);
-    await openLobby(guest, WEAK, guestViewport);
+    await openLobby(host, hostBot, hostViewport);
+    await openLobby(guest, guestBot, guestViewport);
     await host.click('#online-create-btn');
     const code = (await host.locator('#online-room-code').textContent()).trim();
     await guest.fill('#online-code-input', code);
@@ -204,6 +204,31 @@ test.describe('Online-Kampf (Aufgabe 11)', () => {
         await expect(dialog).toHaveCount(0);
         await waitForFight(match);
         // done() prüft zudem, dass der Spielstand unverändert ist
+        await match.done();
+    });
+
+    test('beide ohne Rumpf: Schaden und Zerstörung landen in der richtigen Zeile', async ({ browser }) => {
+        const match = await setup(browser, {
+            hostBot: { ...STRONG, Rumpf: null },
+            guestBot: { ...WEAK, Rumpf: null },
+        });
+        const { host, guest } = match;
+        await startFight(match);
+        const torso = (page, list) => page.locator(`#${list}-robot-parts .arena-part-row[data-slot="Rumpf"]`);
+
+        await torso(host, 'opponent').click();
+        await weaponButton(host).click();
+        await expect(resultTitle(host)).toBeVisible({ timeout: 20000 });
+        await expect(resultTitle(guest)).toBeVisible();
+
+        for (const [page, hit, spared] of [[host, 'opponent', 'player'], [guest, 'player', 'opponent']]) {
+            await expect(torso(page, hit).locator('.hp-display')).toHaveText('0/60');
+            await expect(torso(page, hit)).toHaveAttribute('data-part-state', 'destroyed');
+            await expect(torso(page, spared).locator('.hp-display')).toHaveText('60/60');
+            await expect(torso(page, spared)).toHaveAttribute('data-part-state', 'intact');
+            const ids = await page.locator("[id^='part-']").evaluateAll((nodes) => nodes.map((node) => node.id));
+            expect(new Set(ids).size).toBe(ids.length);
+        }
         await match.done();
     });
 

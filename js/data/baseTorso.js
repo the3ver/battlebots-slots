@@ -16,15 +16,18 @@ export const BASE_TORSO = Object.freeze({
 
 export const BASE_TORSO_NOTE = 'Fest eingebaut';
 
-/** Der Bot, wie er antritt: ohne heilen Rumpf mit dem Basis-Rumpf. `robot` bleibt unverändert. */
-export function withBaseTorso(robot) {
+/**
+ * Der Bot, wie er antritt: ohne heilen Rumpf mit dem Basis-Rumpf. `robot` bleibt unverändert.
+ * `side` hält die instanceIds beider Seiten eines Kampfs auseinander, die Arena findet Zeilen darüber.
+ */
+export function withBaseTorso(robot, side = 'own') {
     if (robot?.Rumpf && robot.Rumpf.currentHP !== 0) return robot;
     return {
         ...robot,
         Rumpf: {
             ...BASE_TORSO,
             stats: { ...BASE_TORSO.stats },
-            instanceId: 'base-torso',
+            instanceId: `base-torso-${side}`,
             currentHP: BASE_TORSO.stats.hp,
         },
     };
