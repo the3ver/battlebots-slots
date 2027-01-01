@@ -4,71 +4,15 @@
  *
  * Usage: npm run balance
  */
-import os from 'node:os';
-import { Worker } from 'node:worker_threads';
 import { SLOT_HP_MULTIPLIER, WEAPON_EFFECTIVENESS, AI_TUNING } from '../js/data/weaponEffectiveness.js';
-import { FIGHTS_PER_MAIN_PAIR, FIGHTS_PER_TIER, TIER_TEMPLATES } from './balanceMirror.mjs';
-import { runLadderMeasurementsParallel, bossChecks, ladderChecks, formatFights } from './balanceLadder.mjs';
-
-function runMirrorBatchWorker(specs) {
-    return new Promise((resolve, reject) => {
-        const worker = new Worker(new URL('./balanceWorker.mjs', import.meta.url), {
-            workerData: { task: 'mirror_batch', specs },
-        });
-        worker.on('message', resolve);
-        worker.on('error', reject);
-        worker.on('exit', (code) => {
-            if (code !== 0) reject(new Error(`Mirror worker exited with code ${code}`));
-        });
-    });
-}
+import { formatFights } from './balanceLadder.mjs';
+import { createPool } from './balancePool.mjs';
+import { runBalanceSuite } from './balanceSuite.mjs';
 
 const t0 = performance.now();
-
-const mainSpecs = [
-    { label: 'Kategorie vs Zufall', strat1: 'category_smart', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Kategorie vs Immer Rumpf', strat1: 'category_smart', strat2: 'always_torso', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Kategorie vs Immer Waffen', strat1: 'category_smart', strat2: 'always_weapons', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Kategorie vs Schwächstes Teil', strat1: 'category_smart', strat2: 'weakest_first', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Immer Waffen vs Zufall', strat1: 'always_weapons', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Immer Waffen vs Gegner-KI', strat1: 'always_weapons', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Schwächstes Teil vs Zufall', strat1: 'weakest_first', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Schwächstes Teil vs Gegner-KI', strat1: 'weakest_first', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Kategorie (Mensch ~400ms) vs KI', strat1: 'category_human', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Gegner-KI vs Zufall', strat1: 'ai', strat2: 'random', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Spiegel (Kategorie)', strat1: 'category_smart', strat2: 'category_smart', totalFights: FIGHTS_PER_MAIN_PAIR },
-    { label: 'Spiegel (Gegner-KI)', strat1: 'ai', strat2: 'ai', totalFights: FIGHTS_PER_MAIN_PAIR },
-];
-
-const tierSpecs = Object.keys(TIER_TEMPLATES).flatMap((tier) => [
-    { label: `${tier}: Mensch vs KI`, strat1: 'category_human', strat2: 'ai', tier, totalFights: FIGHTS_PER_TIER },
-    { label: `${tier}: Kat vs Waffen`, strat1: 'category_smart', strat2: 'always_weapons', tier, totalFights: FIGHTS_PER_TIER },
-    { label: `${tier}: Kat vs Rumpf`, strat1: 'category_smart', strat2: 'always_torso', tier, totalFights: FIGHTS_PER_TIER },
-    { label: `${tier}: Kat vs Schwach`, strat1: 'category_smart', strat2: 'weakest_first', tier, totalFights: FIGHTS_PER_TIER },
-]);
-
-const allMirrorSpecs = [...mainSpecs, ...tierSpecs];
-const mirrorWorkers = Math.max(2, Math.min(6, os.cpus().length || 4));
-const mirrorBuckets = Array.from({ length: mirrorWorkers }, () => []);
-allMirrorSpecs.forEach((spec, idx) => {
-    mirrorBuckets[idx % mirrorWorkers].push(spec);
-});
-
-const [mirrorChunks, { bossResults, progressionSummary }] = await Promise.all([
-    Promise.all(mirrorBuckets.filter((b) => b.length > 0).map(runMirrorBatchWorker)),
-    runLadderMeasurementsParallel(),
-]);
-
-const allMirrorResults = mirrorChunks.flat();
-const mirrorByLabel = Object.fromEntries(allMirrorResults.map((r) => [r.label, r]));
-const mainResults = mainSpecs.map((s) => mirrorByLabel[s.label]);
-const tierResults = Object.keys(TIER_TEMPLATES).map((tier) => ({
-    tier,
-    humanVsAi: mirrorByLabel[`${tier}: Mensch vs KI`],
-    catVsWpn: mirrorByLabel[`${tier}: Kat vs Waffen`],
-    catVsTorso: mirrorByLabel[`${tier}: Kat vs Rumpf`],
-    catVsWeak: mirrorByLabel[`${tier}: Kat vs Schwach`],
-}));
+const pool = createPool();
+const { mainResults, tierResults, bossResults, progressionSummary, checks } = await runBalanceSuite(pool);
+await pool.close();
 
 const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
 
@@ -118,33 +62,6 @@ console.log(
 );
 
 console.log(`\nLaufzeit: ${elapsedSec}s`);
-
-const byLabel = Object.fromEntries(mainResults.map((r) => [r.label, r]));
-const overallAvgDuration = mainResults.reduce((s, r) => s + r.avgDurationSec, 0) / mainResults.length;
-const humanVsAi = byLabel['Kategorie (Mensch ~400ms) vs KI'];
-const mirrorCat = byLabel['Spiegel (Kategorie)'];
-const mirrorAi = byLabel['Spiegel (Gegner-KI)'];
-
-const checks = [
-    { name: 'Kategorie vs Zufall >= 60%', ok: byLabel['Kategorie vs Zufall'].strat1Pct >= 60, value: `${byLabel['Kategorie vs Zufall'].strat1Pct.toFixed(1)}%` },
-    { name: 'Kategorie vs Immer Rumpf >= 50%', ok: byLabel['Kategorie vs Immer Rumpf'].strat1Pct >= 50, value: `${byLabel['Kategorie vs Immer Rumpf'].strat1Pct.toFixed(1)}%` },
-    { name: 'Kategorie vs Immer Waffen >= 50%', ok: byLabel['Kategorie vs Immer Waffen'].strat1Pct >= 50, value: `${byLabel['Kategorie vs Immer Waffen'].strat1Pct.toFixed(1)}%` },
-    { name: 'Kategorie vs Schwächstes Teil >= 50%', ok: byLabel['Kategorie vs Schwächstes Teil'].strat1Pct >= 50, value: `${byLabel['Kategorie vs Schwächstes Teil'].strat1Pct.toFixed(1)}%` },
-    { name: 'Mensch-Kategorie vs KI 55..70%', ok: humanVsAi.strat1Pct >= 55 && humanVsAi.strat1Pct <= 70, value: `${humanVsAi.strat1Pct.toFixed(1)}%` },
-    { name: 'Ø Kampfdauer gesamt 20..60s', ok: overallAvgDuration >= 20 && overallAvgDuration <= 60, value: `${overallAvgDuration.toFixed(1)}s` },
-    { name: 'Ø Kampfdauer typischer Spieler (Mensch vs KI) 25..45s', ok: humanVsAi.avgDurationSec >= 25 && humanVsAi.avgDurationSec <= 45, value: `${humanVsAi.avgDurationSec.toFixed(1)}s` },
-    { name: 'Enden Rumpf & TKO je >= 30% (Mensch vs KI)', ok: humanVsAi.torsoPct >= 30 && humanVsAi.tkoPct >= 30, value: `Rumpf ${humanVsAi.torsoPct.toFixed(0)}% / TKO ${humanVsAi.tkoPct.toFixed(0)}%` },
-    { name: 'Seite A/B 50% ±3% (Spiegel Kategorie)', ok: Math.abs(mirrorCat.sideAPct - 50) <= 3, value: `A ${mirrorCat.sideAPct.toFixed(1)}% / B ${mirrorCat.sideBPct.toFixed(1)}%` },
-    { name: 'Seite A/B 50% ±3% (Spiegel KI)', ok: Math.abs(mirrorAi.sideAPct - 50) <= 3, value: `A ${mirrorAi.sideAPct.toFixed(1)}% / B ${mirrorAi.sideBPct.toFixed(1)}%` },
-    ...tierResults.flatMap((t) => [
-        { name: `${t.tier}: Kat vs Waffen >= 50%`, ok: t.catVsWpn.strat1Pct >= 50, value: `${t.catVsWpn.strat1Pct.toFixed(1)}%` },
-        { name: `${t.tier}: Kat vs Rumpf >= 50%`, ok: t.catVsTorso.strat1Pct >= 50, value: `${t.catVsTorso.strat1Pct.toFixed(1)}%` },
-        { name: `${t.tier}: Kat vs Schwach >= 50%`, ok: t.catVsWeak.strat1Pct >= 50, value: `${t.catVsWeak.strat1Pct.toFixed(1)}%` },
-        { name: `${t.tier}: Mensch vs KI 55..70%`, ok: t.humanVsAi.strat1Pct >= 55 && t.humanVsAi.strat1Pct <= 70, value: `${t.humanVsAi.strat1Pct.toFixed(1)}%` },
-    ]),
-    ...bossChecks(bossResults),
-    ...ladderChecks(progressionSummary),
-];
 
 console.log('\n=== Zielprüfung ===');
 let allOk = true;

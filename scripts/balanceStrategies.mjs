@@ -26,6 +26,28 @@ function strategyRoll(seed, tick, side, salt) {
     return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
 }
 
+// What the policies may know about the enemy's weapon timers. The arena shows no enemy
+// cooldowns, so 'blind' takes them away and 'nodash' never dashes.
+const knowledge = { ai: 'full', human: 'full' };
+
+export function setStrategyKnowledge({ ai = 'full', human = 'full' } = {}) {
+    knowledge.ai = ai;
+    knowledge.human = human;
+}
+
+// The real policy on a copy of the state: without enemy timers every intact, affordable
+// weapon looks ready, so the dash no longer follows the enemy's attacks
+function restrictedView(state, side, mode) {
+    if (mode === 'blind') {
+        const enemy = side === 'a' ? 'b' : 'a';
+        return { ...state, sides: { ...state.sides, [enemy]: { ...state.sides[enemy], lastAttackMs: {} } } };
+    }
+    if (mode === 'nodash') {
+        return { ...state, sides: { ...state.sides, [side]: { ...state.sides[side], lastDashMs: state.timeMs } } };
+    }
+    return state;
+}
+
 function getIntactEntries(parts) {
     return ROBOT_SLOTS
         .map((slot) => [slot, parts?.[slot]])
@@ -82,7 +104,7 @@ export function createAiStartDelays(sim, side, seed) {
 export function chooseStrategyInputs(state, side, strategy = 'ai', options = {}) {
     if (!state || state.ended) return [];
     if (strategy === 'ai') {
-        return chooseInputs(state, side, options);
+        return chooseInputs(restrictedView(state, side, knowledge.ai), side, options);
     }
 
     const defenderSide = side === 'a' ? 'b' : 'a';
@@ -101,7 +123,7 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
         const dashReady = attacker.lastDashMs === null || (state.timeMs - attacker.lastDashMs) >= DASH_COOLDOWN_MS;
         const isDashing = Boolean(attacker.dashUntilMs > 0 && state.timeMs < attacker.dashUntilMs);
         if (legsIntact && dashReady && !isDashing && availableEnergy >= DASH_ENERGY_COST) {
-            if (hasIncomingThreat(state, side, defenderSide)) {
+            if (hasIncomingThreat(restrictedView(state, side, knowledge.human), side, defenderSide)) {
                 if (strategyRoll(state.seed, state.tick, side, 101) < HUMAN_TUNING.dashChancePerTick) {
                     actions.push({ type: 'dash' });
                     availableEnergy -= DASH_ENERGY_COST;
