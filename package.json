@@ -10,7 +10,8 @@
     "test:e2e": "playwright test",
     "test:all": "vitest run && playwright test",
     "proof": "node scripts/proof.mjs",
-    "balance": "node scripts/measure-balance.mjs"
+    "balance": "node scripts/measure-balance.mjs",
+    "balance:report": "node scripts/balanceReport.mjs"
   },
   "keywords": [
     "browsergame",

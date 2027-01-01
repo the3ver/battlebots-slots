@@ -1,9 +1,7 @@
 /**
  * Boss balance & 200-run full ladder progression simulation for Battlebots-Slots.
- * Imported by scripts/measure-balance.mjs (and runnable standalone).
+ * Run through the task pool (scripts/balanceTasks.mjs).
  */
-import os from 'node:os';
-import { Worker } from 'node:worker_threads';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { RARITY_CONFIG } from '../js/config/rarity.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById } from '../js/data/arenas.js';
@@ -13,7 +11,6 @@ import { generateMarketItems, buyMarketItem } from '../js/services/market.js';
 import { equipItem, unequipItem, repairItem, sellItem, calculateRepairCost, calculateSellPrice } from '../js/services/workshop.js';
 import {
     createInitialProgression,
-    buildBossRobot,
     getArenaRewardMultiplier,
     isBossUnlocked,
     isBossDefeated,
@@ -22,13 +19,13 @@ import {
     isRobotBattleReady,
 } from '../js/services/progression.js';
 import { chooseStrategyInputs, createAiStartDelays } from './balanceStrategies.mjs';
+import { buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from './balanceOverrides.mjs';
 
 const MAX_TICKS = 4000;
 const FIGHTS_PER_BOSS_LOADOUT = 300; // 150 normal + 150 side-swapped
-const PROGRESSION_RUNS = 200;
 const MAX_FIGHTS_PER_RUN = 150;
 
-function clonePart(id, instanceId) {
+export function clonePart(id, instanceId) {
     if (!id) return null;
     const base = ALL_PARTS.find((p) => p.id === id);
     if (!base) throw new Error(`Unknown part: ${id}`);
@@ -39,7 +36,7 @@ function clonePart(id, instanceId) {
     };
 }
 
-function buildRobotFromIds(ids, prefix) {
+export function buildRobotFromIds(ids, prefix) {
     return {
         'L-Arm': clonePart(ids['L-Arm'], `${prefix}-larm`),
         'R-Arm': clonePart(ids['R-Arm'], `${prefix}-rarm`),
@@ -108,7 +105,7 @@ export const BOSS_MATCHUP_BUILDS = {
     },
 };
 
-function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
+function runBossFight(playerRobot, bossRobot, seed, swapped = false, fixedTarget = null) {
     const robotA = swapped ? bossRobot : playerRobot;
     const robotB = swapped ? playerRobot : bossRobot;
     const stratA = swapped ? 'ai' : 'category_human';
@@ -118,10 +115,12 @@ function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
     const startDelaysA = stratA === 'ai' ? createAiStartDelays(sim, 'a', seed) : null;
     const startDelaysB = stratB === 'ai' ? createAiStartDelays(sim, 'b', seed) : null;
 
+    const targetA = swapped ? null : fixedTarget;
+    const targetB = swapped ? fixedTarget : null;
     while (!sim.ended && sim.tick < MAX_TICKS) {
         step(sim, {
-            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA }),
-            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB }),
+            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA, fixedTarget: targetA }),
+            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB, fixedTarget: targetB }),
         });
     }
 
@@ -131,12 +130,20 @@ function runBossFight(playerRobot, bossRobot, seed, swapped = false) {
         won: isWinResult(mapped),
         draw: mapped === 'draw',
         durationSec: sim.timeMs / 1000,
+        reason: sim.result?.reason ?? 'timeout',
+        bossTorsoShare: torsoShare(sim.sides[swapped ? 'a' : 'b']),
+        playerTorsoShare: torsoShare(sim.sides[playerSide]),
     };
 }
 
-export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT) {
+function torsoShare(side) {
+    const torso = side.parts.Rumpf;
+    return torso ? torso.currentHP / torso.stats.hp : 0;
+}
+
+export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT, { builds, fixedTarget } = {}) {
     const arena = getArenaById(arenaId);
-    const buildCfg = BOSS_MATCHUP_BUILDS[arenaId];
+    const buildCfg = builds || BOSS_MATCHUP_BUILDS[arenaId];
     const half = Math.floor(totalFights / 2);
 
     const runSet = (partIds, seedOffset) => {
@@ -144,12 +151,21 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT)
         let losses = 0;
         let draws = 0;
         let totalDur = 0;
+        let bossTorso = 0;
+        let playerTorso = 0;
+        const durations = [];
+        const ends = {};
         for (let i = 0; i < totalFights; i++) {
             const swapped = i >= half;
             const playerBot = buildRobotFromIds(partIds, 'p');
-            const bossBot = buildBossRobot(arenaId, ALL_PARTS);
-            const res = runBossFight(playerBot, bossBot, seedOffset + i, swapped);
+            const bossBot = buildMeasuredBoss(arenaId);
+            const res = runBossFight(playerBot, bossBot, seedOffset + i, swapped, fixedTarget);
             totalDur += res.durationSec;
+            bossTorso += res.bossTorsoShare;
+            playerTorso += res.playerTorsoShare;
+            durations.push(res.durationSec);
+            const end = `${res.won ? 'Sieg' : res.draw ? 'Remis' : 'Niederlage'} ${res.reason}`;
+            ends[end] = (ends[end] || 0) + 1;
             if (res.won) wins++;
             else if (res.draw) draws++;
             else losses++;
@@ -161,6 +177,10 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT)
             losses,
             draws,
             avgDurationSec: totalDur / totalFights,
+            bossTorsoShare: bossTorso / totalFights,
+            playerTorsoShare: playerTorso / totalFights,
+            durations,
+            ends,
         };
     };
 
@@ -171,7 +191,7 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT)
         arenaId,
         arenaName: arena.name,
         bossName: arena.boss.name,
-        bossPower: getRobotPower(buildBossRobot(arenaId, ALL_PARTS)),
+        bossPower: getRobotPower(buildMeasuredBoss(arenaId)),
         recommendedPower: arena.recommendedPower,
         matchingLabel: buildCfg.matching.label,
         matchingPower: getRobotPower(buildRobotFromIds(buildCfg.matching.parts, 'm')),
@@ -181,6 +201,8 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT)
         unsuitableWinPct: unsuitable.winPct,
         deltaPct: matching.winPct - unsuitable.winPct,
         avgDurationSec: matching.avgDurationSec,
+        matching,
+        unsuitable,
     };
 }
 
@@ -205,7 +227,7 @@ const REPAIR_RESERVE = 0.2; // share of the bot value kept for the next repair b
 const slotType = (slot) => (slot === 'L-Arm' || slot === 'R-Arm') ? 'Arm' : slot;
 
 // Energy a weapon needs per second compared to what the robot's core supplies
-function isStarved(weapon, robot) {
+export function isStarved(weapon, robot) {
     if (!weapon.stats.energyCost) return false;
     const demand = weapon.stats.energyCost / (weapon.stats.cooldown / 1000);
     return demand > (robot.Energie?.stats.energyGen ?? 0) / 2 + 1;
@@ -402,7 +424,7 @@ function isReadyForBoss(player, arena) {
     return getRobotPower(player.robot) >= arena.recommendedPower * (hasMatchingWeapon ? 0.85 : 1.1);
 }
 
-export function simulateSingleProgressionRun(seed) {
+export function simulateSingleProgressionRun(seed, { log = false } = {}) {
     const rng = createMulberry32(seed * 7919 + 13);
     const player = {
         credits: 100,
@@ -418,9 +440,15 @@ export function simulateSingleProgressionRun(seed) {
     let emergencyRecoveries = 0;
     let deadEnd = false;
     let lossStreak = 0;
+    const fightLog = [];
+    const entered = new Set();
 
     while (fights < MAX_FIGHTS_PER_RUN && !player.progression.completedLadder) {
         const goal = getArenaById(player.progression.highestUnlockedArena);
+        if (!entered.has(goal.id)) {
+            entered.add(goal.id);
+            if (getWinsHeadStart(goal.id)) player.progression.arenaWins[String(goal.id)] = getWinsHeadStart(goal.id);
+        }
 
         const { usedEmergency } = simulatePlayerShopAndEquip(player, goal, rng, lossStreak);
         if (usedEmergency) emergencyRecoveries++;
@@ -436,7 +464,7 @@ export function simulateSingleProgressionRun(seed) {
         const playerPower = getRobotPower(player.robot);
 
         const opponent = fightBoss
-            ? buildBossRobot(arenaId, ALL_PARTS)
+            ? buildMeasuredBoss(arenaId)
             : generateOpponent(player.robot, ALL_PARTS, rng, { powerRange: arena.powerRange });
 
         fights++;
@@ -453,6 +481,7 @@ export function simulateSingleProgressionRun(seed) {
 
         const result = mapSimResultForSide(sim.result, 'a') || 'loss';
         lossStreak = isWinResult(result) ? 0 : lossStreak + 1;
+        if (log) fightLog.push({ arenaId, isBoss: fightBoss, won: isWinResult(result), durationSec: sim.timeMs / 1000 });
         const simPartsA = sim.sides.a.parts;
         for (const slot of Object.keys(player.robot)) {
             if (player.robot[slot]) {
@@ -462,7 +491,7 @@ export function simulateSingleProgressionRun(seed) {
 
         const playerCurrentHP = Object.values(player.robot).reduce((s, p) => s + (p ? p.currentHP : 0), 0);
         const playerStartHP = sim.sides.a.startHP;
-        const rewardMult = getArenaRewardMultiplier(arenaId, player.progression);
+        const rewardMult = getArenaRewardMultiplier(arenaId, player.progression) * getRewardFactor(arenaId);
         const rewards = calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, { rewardMultiplier: rewardMult });
         player.credits += rewards.totalReward;
 
@@ -483,6 +512,7 @@ export function simulateSingleProgressionRun(seed) {
         fightsToBoss5,
         emergencyRecoveries,
         highestArena: player.progression.highestUnlockedArena,
+        ...(log ? { fightLog } : {}),
     };
 }
 
@@ -493,10 +523,10 @@ export function median(values) {
     return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
 }
 
-export function runProgressionBatch(startSeed = 1, count = PROGRESSION_RUNS) {
+export function runProgressionBatch(startSeed, count, options) {
     const runs = [];
     for (let i = 0; i < count; i++) {
-        runs.push(simulateSingleProgressionRun(startSeed + i));
+        runs.push(simulateSingleProgressionRun(startSeed + i, options));
     }
     return runs;
 }
@@ -531,6 +561,19 @@ export function summarizeProgressionRuns(runs) {
     };
 }
 
+/** Median and P90 up to boss 5, pooled over all blocks and for each block. */
+export function summarizeSeedBlocks(blocks) {
+    const pooled = summarizeProgressionRuns(blocks.flat());
+    const perBlock = blocks.map(summarizeProgressionRuns);
+    return {
+        runs: pooled.totalRuns,
+        median: pooled.medianBoss5,
+        p90: pooled.p90Boss5,
+        blockMedians: perBlock.map((s) => s.medianBoss5),
+        blockP90s: perBlock.map((s) => s.p90Boss5),
+    };
+}
+
 export function bossChecks(bossResults) {
     return bossResults.flatMap((b) => {
         const minUnsuitable = b.arenaId === 1 ? 15 : 10;
@@ -555,7 +598,7 @@ export function bossChecks(bossResults) {
     });
 }
 
-export function ladderChecks(summary) {
+export function ladderChecks(summary, boss5) {
     return [
         {
             name: 'Durchlauf: Median bis Boss 1 (5..10 Kämpfe)',
@@ -568,9 +611,9 @@ export function ladderChecks(summary) {
             value: formatFights(summary.p90Boss1),
         },
         {
-            name: 'Durchlauf: Median bis Boss 5 über alle Läufe (30..60 Kämpfe)',
-            ok: summary.medianBoss5 >= 30 && summary.medianBoss5 <= 60,
-            value: formatFights(summary.medianBoss5),
+            name: `Durchlauf: Median bis Boss 5 über ${boss5.blockMedians.length} Seed-Blöcke (30..60 Kämpfe)`,
+            ok: boss5.median >= 30 && boss5.median <= 60,
+            value: `${formatFights(boss5.median)} (je Block ${boss5.blockMedians.map(formatFights).join(' / ')})`,
         },
         {
             name: `Durchlauf: mindestens 90 % schaffen Boss 5 in ${MAX_FIGHTS_PER_RUN} Kämpfen`,
@@ -583,68 +626,4 @@ export function ladderChecks(summary) {
             value: `${summary.deadEnds} Sackgassen`,
         },
     ];
-}
-
-function runWorkerTask(workerData) {
-    return new Promise((resolve, reject) => {
-        const worker = new Worker(new URL('./balanceWorker.mjs', import.meta.url), { workerData });
-        worker.on('message', resolve);
-        worker.on('error', reject);
-        worker.on('exit', (code) => {
-            if (code !== 0) reject(new Error(`Balance worker exited with code ${code}`));
-        });
-    });
-}
-
-export async function runLadderMeasurementsParallel({
-    fightsPerBossLoadout = FIGHTS_PER_BOSS_LOADOUT,
-    progressionRuns = PROGRESSION_RUNS,
-} = {}) {
-    const cpuCount = Math.max(2, Math.min(8, os.cpus().length || 4));
-    const batchCount = Math.min(cpuCount, 8);
-    const baseSize = Math.floor(progressionRuns / batchCount);
-    const remainder = progressionRuns % batchCount;
-
-    const bossPromises = ARENAS.map((arena) =>
-        runWorkerTask({ task: 'boss', arenaId: arena.id, totalFights: fightsPerBossLoadout })
-    );
-
-    const progPromises = [];
-    let seedCursor = 1;
-    for (let i = 0; i < batchCount; i++) {
-        const count = baseSize + (i < remainder ? 1 : 0);
-        if (count > 0) {
-            progPromises.push(runWorkerTask({ task: 'progression', startSeed: seedCursor, count }));
-            seedCursor += count;
-        }
-    }
-
-    const [bossResults, progBatches] = await Promise.all([
-        Promise.all(bossPromises),
-        Promise.all(progPromises),
-    ]);
-
-    const allRuns = progBatches.flat();
-    return {
-        bossResults,
-        progressionSummary: summarizeProgressionRuns(allRuns),
-    };
-}
-
-// Standalone quick run if executed directly
-if (process.argv[1] && process.argv[1].endsWith('balanceLadder.mjs')) {
-    const t0 = performance.now();
-    const { bossResults, progressionSummary } = await runLadderMeasurementsParallel();
-    console.log('=== Boss-Balance (je 300 Kämpfe, Mensch ~400ms vs Boss-KI) ===');
-    for (const res of bossResults) {
-        console.log(
-            `Arena ${res.arenaId} (${res.bossName}, ${res.bossPower}C): ` +
-            `Passend [${res.matchingLabel}, ${res.matchingPower}C]=${res.matchingWinPct.toFixed(1)}% | ` +
-            `Unpassend [${res.unsuitableLabel}, ${res.unsuitablePower}C]=${res.unsuitableWinPct.toFixed(1)}% | ` +
-            `Delta=${res.deltaPct >= 0 ? '+' : ''}${res.deltaPct.toFixed(1)}pp`
-        );
-    }
-    console.log('\n=== Durchlauf-Simulation (200 Läufe ab 100 C) ===');
-    console.log(progressionSummary);
-    console.log(`Laufzeit: ${((performance.now() - t0) / 1000).toFixed(2)}s`);
 }

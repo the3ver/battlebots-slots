@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { summarizeProgressionRuns, ladderChecks, bossChecks } from '../scripts/balanceLadder.mjs';
+import { summarizeProgressionRuns, summarizeSeedBlocks, ladderChecks, bossChecks } from '../scripts/balanceLadder.mjs';
 
 const run = (fightsToBoss1, fightsToBoss5) => ({
     fightsToBoss1,
@@ -22,12 +22,26 @@ describe('Durchlauf-Zusammenfassung', () => {
 
     it('verlangt mindestens 90 % beendete Läufe und P90 bis Boss 1 höchstens 20', () => {
         const good = Array.from({ length: 10 }, () => run(7, 45));
-        expect(failed(ladderChecks(summarizeProgressionRuns(good)))).toEqual([]);
+        expect(failed(ladderChecks(summarizeProgressionRuns(good), summarizeSeedBlocks([good])))).toEqual([]);
 
         const slow = [...good.slice(0, 8), run(36, null), run(36, null)];
-        const names = failed(ladderChecks(summarizeProgressionRuns(slow)));
+        const names = failed(ladderChecks(summarizeProgressionRuns(slow), summarizeSeedBlocks([slow])));
         expect(names.some((n) => n.includes('90 %'))).toBe(true);
         expect(names.some((n) => n.includes('P90 bis Boss 1'))).toBe(true);
+    });
+});
+
+describe('Seed-Blöcke bis Boss 5', () => {
+    const block = (fights) => Array.from({ length: 3 }, () => run(7, fights));
+
+    it('prüft den Median über alle Blöcke, nicht nur den ersten, und nennt jeden Block', () => {
+        const blocks = [block(55), block(70), block(72)];
+        const boss5 = summarizeSeedBlocks(blocks);
+        expect(boss5).toMatchObject({ runs: 9, median: 70, blockMedians: [55, 70, 72] });
+
+        const check = ladderChecks(summarizeProgressionRuns(blocks[0]), boss5)
+            .find((c) => c.name.includes('3 Seed-Blöcke'));
+        expect(check).toMatchObject({ ok: false, value: '70 (je Block 55 / 70 / 72)' });
     });
 });
 
