@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { meanInterval, shareInterval, quantileInterval, judgeWinShare, familyZ } from '../scripts/balanceStats.mjs';
 import { applyOverrides, buildMeasuredBoss, getRewardFactor, getWinsHeadStart } from '../scripts/balanceOverrides.mjs';
 import { buildsForBudget, budgetsForPart, measurePartInBudget, summarizeParts } from '../scripts/balanceParts.mjs';
-import { budgetsWith } from '../scripts/balanceReportData.mjs';
+import { budgetsWith, comparisonBudgets } from '../scripts/balanceReportData.mjs';
 import { describeEffect } from '../scripts/balanceReportRender.mjs';
 import { PROPOSALS } from '../scripts/balanceProposals.mjs';
 import { createPool, defaultPoolSize } from '../scripts/balancePool.mjs';
@@ -164,12 +164,17 @@ describe('Siegquote je Teil', () => {
 
     it('misst ein Teil nur in Preisstufen, in die es passt', () => {
         expect(budgetsForPart(part('wpn017'))).toEqual([2050]);
-        expect(budgetsForPart(part('wpn001'))).toEqual([150, 320, 650]);
+        expect(budgetsForPart(part('wpn001'))).toEqual([150, 320]);
     });
 
     it('wählt die Preisstufen nach dem überschriebenen Preis', () => {
         expect(budgetsWith('pwr012', { parts: { pwr012: { cost: 200 } } })).toEqual([650, 1150, 2050]);
-        expect(part('pwr012').cost).toBe(800);
+        expect(part('pwr012').cost).toBe(250);
+    });
+
+    it('vergleicht Ist und Vorschlag nur in Preisstufen, in die beide Preise passen', () => {
+        expect(comparisonBudgets('pwr012', { parts: { pwr012: { cost: 800 } } })).toEqual([2050]);
+        expect(comparisonBudgets('pwr012', {})).toEqual([650, 1150, 2050]);
     });
 
     it('ist bei gleichem Seed gleich und fasst die Stufen zusammen', () => {

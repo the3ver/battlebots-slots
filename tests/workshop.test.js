@@ -37,7 +37,7 @@ describe('Workshop Service', () => {
 
     describe('calculateRepairCost', () => {
         const item = {
-            id: 'wpn001',
+            id: 'test-part',
             cost: 100,
             stats: { hp: 100 },
             currentHP: 50
@@ -70,7 +70,7 @@ describe('Workshop Service', () => {
     describe('calculateSellPrice', () => {
         it('calculates 75% of cost minus repair cost', () => {
             const item = {
-                id: 'wpn001',
+                id: 'test-part',
                 cost: 100,
                 stats: { hp: 100 },
                 currentHP: 100

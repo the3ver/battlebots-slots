@@ -10,8 +10,8 @@ const ids = { bannerId: 'b', buttonId: 'k' };
 describe('Text der Notfall-Hilfe', () => {
     it('stimmt, wenn nur das Angebot zu teuer ist (Katalog-Waffe wäre erreichbar)', () => {
         const player = createInitialPlayer();
-        player.credits = 15;
-        const armor = { ...ALL_PARTS.find((p) => p.slot === 'Rumpf'), cost: 85, instanceId: 'r' };
+        player.credits = 9;
+        const armor = { ...ALL_PARTS.find((p) => p.slot === 'Rumpf'), id: 'test-rumpf', cost: 85, instanceId: 'r' };
         armor.currentHP = armor.stats.hp;
         player.inventory = [armor];
         const offer = ALL_PARTS.filter((p) => p.type === 'Waffe' && p.cost >= 80).slice(0, 6);

@@ -111,6 +111,12 @@ async function measureBossPairs(pool, arenaId, scale, overrides) {
     return { arenaId, standard, equal, fights };
 }
 
+/** Price steps a part can be measured in both as it is and with the overrides. */
+export function comparisonBudgets(partId, overrides) {
+    const after = budgetsWith(partId, overrides);
+    return budgetsWith(partId, {}).filter((budget) => after.includes(budget));
+}
+
 async function measureProposals(pool, scale) {
     const variants = [{ id: 'Ist', title: 'Ist-Stand', overrides: {} }, ...PROPOSALS];
     const pairs = Math.round(PAIRS_TO_CONFIRM * scale);
@@ -118,13 +124,17 @@ async function measureProposals(pool, scale) {
     // One after the other: each variant already fills the pool
     for (const variant of variants) {
         const changed = Object.keys(variant.overrides.parts || {});
-        const [suite, bosses, cells] = await Promise.all([
+        // The changed parts before and after: same pairs, same price steps
+        const measureChanged = (overrides) => Promise.all(changed.flatMap((id) =>
+            comparisonBudgets(id, variant.overrides).map((budget) =>
+                pool.run({ type: 'part', partId: id, budget, pairs, overrides }))));
+        const [suite, bosses, cells, cellsBefore] = await Promise.all([
             runBalanceSuite(pool, { overrides: variant.overrides }),
             Promise.all([3, 4].map((id) => measureBossPairs(pool, id, scale, variant.overrides))),
-            Promise.all(ALL_PARTS.filter((p) => changed.includes(p.id))
-                .flatMap((part) => partCells(pool, part, pairs, { overrides: variant.overrides }))),
+            measureChanged(variant.overrides),
+            measureChanged({}),
         ]);
-        results.push({ ...variant, checks: suite.checks, boss5: suite.boss5, bosses, parts: summarizeParts(cells) });
+        results.push({ ...variant, checks: suite.checks, boss5: suite.boss5, bosses, parts: summarizeParts(cells), partsBefore: summarizeParts(cellsBefore) });
     }
     return results;
 }
