@@ -1011,6 +1011,46 @@ body.arena-mode .cyber-nav {
     text-overflow: ellipsis;
 }
 
+.arena-part-line {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.arena-part-line .arena-part-title {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Gegnerwaffe: lädt (Restzeit, Füllstand), bereit oder ohne Energie. Text und Rahmen, nicht nur Farbe.
+   Nicht höher als die Titelzeile, sonst scrollt die Arena auf kleinen Telefonen. */
+.arena-enemy-cd {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 0.58rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 0 0.14rem;
+    border-radius: 0.25rem;
+    border: 1px solid rgba(148, 163, 184, 0.55);
+    color: #f1f5f9;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(90deg, rgba(100, 116, 139, 0.45) var(--cd-progress), transparent var(--cd-progress));
+}
+
+.arena-enemy-cd[data-state="ready"] {
+    border: 1px solid #f87171;
+    background: rgba(185, 28, 28, 0.65);
+    color: #fff;
+    text-transform: uppercase;
+}
+
+.arena-enemy-cd[data-state="energy"] {
+    border-color: rgba(34, 211, 238, 0.8);
+    color: #a5f3fc;
+}
+
 .arena-part-empty-label {
     font-size: 0.62rem;
     color: #6b7280;

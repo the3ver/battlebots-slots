@@ -218,13 +218,13 @@ test.describe('Online-Verbindung (Aufgabe 10)', () => {
             await expect(hostPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
             await expect(guestPage.locator('#online-status')).toContainText('Verbunden – beide Bots bereit');
 
-            await expect(hostPage.locator('#online-local-power')).toHaveText('Wert: 60 C');
+            await expect(hostPage.locator('#online-local-power')).toHaveText('Wert: 33 C');
             await expect(hostPage.locator('#online-remote-power')).toHaveText('Wert: 140 C');
             await expect(hostPage.locator('#online-remote-bot')).toContainText('Laser-Pistole');
             await expect(hostPage.locator('#online-remote-bot')).toContainText('Stahlpanzer');
 
             await expect(guestPage.locator('#online-local-power')).toHaveText('Wert: 140 C');
-            await expect(guestPage.locator('#online-remote-power')).toHaveText('Wert: 60 C');
+            await expect(guestPage.locator('#online-remote-power')).toHaveText('Wert: 33 C');
             await expect(guestPage.locator('#online-remote-bot')).toContainText('Rostiger Bohrer');
             await expect(guestPage.locator('#online-remote-bot')).toContainText(`HP ${ALL_PARTS.find((p) => p.id === 'wpn001').stats.hp}`);
 

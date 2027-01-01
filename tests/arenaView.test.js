@@ -10,6 +10,7 @@ import {
     mapEventsToAnimations,
     resolveValidTargetSlot,
     isTargetStrongForSide,
+    getEnemyWeaponStatus,
 } from '../js/ui/arenaViewModel.js';
 import { mountArenaScene } from '../js/ui/arenaScene.js';
 
@@ -445,5 +446,38 @@ describe('Arena Scene: Fehler-Abbau & Unentschieden-Callouts', () => {
         } finally {
             globalThis.document = origDocument;
         }
+    });
+});
+
+describe('Anzeige der Gegner-Abklingzeit', () => {
+    const sim = () => {
+        const weapon = (id) => {
+            const base = ALL_PARTS.find((p) => p.id === id);
+            return { ...structuredClone(base), instanceId: id, currentHP: base.stats.hp };
+        };
+        const robot = { 'L-Arm': weapon('wpn005'), 'R-Arm': weapon('wpn001') };
+        return createBattle({ robotA: robot, robotB: structuredClone(robot), seed: 1 });
+    };
+
+    it('ist vor dem ersten Schuss bereit und lädt danach mit Restzeit', () => {
+        const state = sim();
+        expect(getEnemyWeaponStatus(state, 'b', 'R-Arm')).toEqual({ state: 'ready', label: 'Bereit', progressPct: 100 });
+
+        step(state, { b: [{ type: 'attack', slot: 'R-Arm' }] });
+        state.timeMs += 500;
+        expect(getEnemyWeaponStatus(state, 'b', 'R-Arm')).toEqual({ state: 'cooldown', label: 'Lädt 1.5s', progressPct: 25 });
+        expect(getEnemyWeaponStatus(state, 'b', 'L-Arm').state).toBe('ready');
+
+        state.timeMs += 1500;
+        expect(getEnemyWeaponStatus(state, 'b', 'R-Arm').state).toBe('ready');
+    });
+
+    it('meldet fehlende Energie und zerstörte Waffen, ohne Waffe nichts', () => {
+        const state = sim();
+        state.sides.b.currentEnergy = 0;
+        expect(getEnemyWeaponStatus(state, 'b', 'L-Arm')).toMatchObject({ state: 'energy', label: 'E fehlt' });
+        state.sides.b.parts['L-Arm'].currentHP = 0;
+        expect(getEnemyWeaponStatus(state, 'b', 'L-Arm')).toMatchObject({ state: 'destroyed', label: '' });
+        expect(getEnemyWeaponStatus(state, 'b', 'Rumpf')).toBeNull();
     });
 });

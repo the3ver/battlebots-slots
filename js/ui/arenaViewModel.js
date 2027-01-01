@@ -136,6 +136,23 @@ export function getWeaponButtonState(sim, side, slot, selectedTargetSlot = null)
     };
 }
 
+const ENEMY_WEAPON_LABELS = Object.freeze({ destroyed: '', energy: 'E fehlt' });
+
+/**
+ * When can this enemy weapon fire again? Display only, same rules as the own buttons.
+ * `state`: 'ready' | 'cooldown' | 'energy' | 'destroyed'; null without a weapon.
+ */
+export function getEnemyWeaponStatus(sim, enemySide, slot) {
+    const weapon = getWeaponButtonState(sim, enemySide, slot);
+    if (!weapon.present) return null;
+    const state = weapon.reason || 'ready';
+    return {
+        state,
+        label: ENEMY_WEAPON_LABELS[state] ?? weapon.reasonLabel,
+        progressPct: weapon.progressPct,
+    };
+}
+
 /**
  * Computes the UI state for the Dash button (Beine).
  * Disabled reason priority: missing > destroyed > cooldown > energy.
