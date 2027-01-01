@@ -7,6 +7,7 @@ import {
 } from '../js/services/autoSave.js';
 import { createBattle, ROBOT_SLOTS } from '../js/services/battleSim.js';
 import { ALL_PARTS } from '../js/data/parts.js';
+import { currentRobot } from '../js/services/catalog.js';
 
 describe('AutoSave Coordinator (js/services/autoSave.js)', () => {
     it('persists player data and reports success without triggering error callback', () => {
@@ -398,5 +399,27 @@ describe('Save Validation & BattleSim Contract Parity (isValidPlayerSave <-> cre
                 `Mismatch for case "${label}": save=${validBySave}, sim=${validBySim}`
             ).toBe(validBySim);
         }
+    });
+});
+
+describe('Teil-ID passt zum Slot (#33)', () => {
+    const save = (robot, inventory = []) => ({ credits: 0, inventory, robot });
+    const part = (id, extra = {}) => ({ id, stats: { hp: 100 }, currentHP: 100, ...extra });
+    const startsFight = (player) => createBattle({ robotA: currentRobot(player.robot), robotB: {}, seed: 1 });
+
+    it('was geladen wird, startet auch einen Kampf: jedes Katalogteil in jedem Slot', () => {
+        for (const slot of ROBOT_SLOTS) {
+            for (const { id } of ALL_PARTS) {
+                const player = save({ [slot]: part(id) });
+                if (isValidPlayerSave(player)) expect(() => startsFight(player), `${id} in ${slot}`).not.toThrow();
+            }
+        }
+    });
+
+    it('lehnt ein Katalogteil im falschen Slot ab, auch mit gespeichertem slot/type', () => {
+        expect(isValidPlayerSave(save({ Rumpf: part('wpn001') }))).toBe(false);
+        expect(isValidPlayerSave(save({ Rumpf: part('wpn001', { slot: 'Rumpf', type: 'Panzerung' }) }))).toBe(false);
+        expect(isValidPlayerSave(save({}, [part('wpn001', { slot: 'Rumpf' })]))).toBe(false);
+        expect(isValidPlayerSave(save({ 'L-Arm': part('wpn001') }, [part('arm001')]))).toBe(true);
     });
 });

@@ -5,6 +5,7 @@
  */
 import { savePlayerData, loadPlayerData, hasSavedGame, clearSavedGame } from './storage.js';
 import { SLOT_RULES } from './battleSim.js';
+import { CATALOG, currentPart } from './catalog.js';
 import { TOTAL_ARENAS } from '../data/arenas.js';
 
 export const SAVE_ERROR_MESSAGE =
@@ -45,7 +46,16 @@ function isValidPart(part, slotRule = null) {
     }
     if (part.cost !== undefined && !isNonNegativeFinite(part.cost)) return false;
     if (!isValidSpecial(part.special)) return false;
-    return true;
+    return fitsCatalog(part, slotRule);
+}
+
+/** Bekannte IDs zählen mit Slot und Typ aus dem Katalog (currentPart), sie müssen passen. */
+function fitsCatalog(part, slotRule) {
+    const known = !part.loaner && CATALOG.get(part.id);
+    if (!known) return true;
+    const { slot, type } = currentPart(part);
+    if (slotRule) return slot === slotRule.expectedSlot && type === slotRule.expectedType;
+    return part.slot === undefined || part.slot === slot;
 }
 
 function isValidTool(tool) {
