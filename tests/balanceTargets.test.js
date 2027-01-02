@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { omissionChecks } from '../scripts/balanceOmission.mjs';
+import { beginnerBossChecks } from '../scripts/balanceBoss1.mjs';
 import { summarizeProgressionRuns, summarizeSeedBlocks, ladderChecks, bossChecks } from '../scripts/balanceLadder.mjs';
 
 const run = (fightsToBoss1, fightsToBoss5) => ({
@@ -58,5 +60,19 @@ describe('Boss-Zielprüfungen', () => {
         expect(failed(bossChecks([boss(1, 50, 16), boss(2, 50, 11)]))).toEqual([]);
         expect(failed(bossChecks([boss(1, 50, 14)]))).toHaveLength(1);
         expect(failed(bossChecks([boss(5, 50, 9)]))).toHaveLength(1);
+    });
+});
+
+describe('Ziele Weglassen und Boss 1 als Anfänger', () => {
+    it('wird über +10 Punkten rot und nennt den schlimmsten Slot', () => {
+        const arena = (to) => ({ arenaId: 2, pairs: 2, worst: { Rumpf: { from: 40, to: 30 }, Energie: { from: 40, to } } });
+        expect(failed(omissionChecks([arena(50)]))).toEqual([]);
+        const [check] = omissionChecks([arena(51)]);
+        expect(check).toMatchObject({ ok: false, value: '+11.0pp ohne Energie (40% -> 51%)' });
+    });
+
+    it('verlangt 10 bis 30 % gegen Boss 1', () => {
+        expect([9, 10, 30, 31].map((winPct) => beginnerBossChecks({ bots: 1, winPct })[0].ok))
+            .toEqual([false, true, true, false]);
     });
 });

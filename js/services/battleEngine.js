@@ -8,7 +8,9 @@ import { uuid } from '../utils/helpers.js';
 import { listPrice } from './pricing.js';
 import { currentPart } from './catalog.js';
 import { withBaseTorso } from '../data/baseTorso.js';
-import { ROBOT_SLOTS, SLOT_RULES, weaponDps } from './battleSim.js';
+import { ROBOT_SLOTS, SLOT_RULES, getEffectiveCooldown, weaponDps } from './battleSim.js';
+
+const RARITY_RANKS = { gewöhnlich: 1, selten: 2, super_selten: 3, episch: 4, legendär: 5 };
 
 export function getRobotPower(robot) {
     if (!robot) return 0;
@@ -82,10 +84,9 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
     }
 
     // Höchste Rarity-Stufe ermitteln, die der Spieler besitzt
-    const rarityRanks = { gewöhnlich: 1, selten: 2, super_selten: 3, episch: 4, legendär: 5 };
     const maxPlayerRarityRank = Object.values(playerRobot || {}).reduce((max, part) => {
         if (!part) return max;
-        return Math.max(max, rarityRanks[part.rarity] || 1);
+        return Math.max(max, RARITY_RANKS[part.rarity] || 1);
     }, 1);
 
     // 4. Teile für jeden Slot auswählen, die ins Budget und die Rarity-Klasse passen
@@ -101,7 +102,7 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
             p.slot === partType &&
             p.type !== 'Werkzeug' &&
             p.cost <= maxCostForThisSlot &&
-            (rarityRanks[p.rarity] || 1) <= maxPlayerRarityRank + 1
+            (RARITY_RANKS[p.rarity] || 1) <= maxPlayerRarityRank + 1
         );
 
         // Fallback: Wenn keine Kandidaten im Budget, nimm das günstigste Teil des Typs
@@ -146,7 +147,7 @@ export function generateOpponent(playerRobot, allParts = ALL_PARTS, rng = Math.r
                         p.slot === partType &&
                         p.type !== 'Werkzeug' &&
                         p.id !== currentPart.id &&
-                        (allowHigherRarity || (rarityRanks[p.rarity] || 1) <= maxPlayerRarityRank + 1)
+                        (allowHigherRarity || (RARITY_RANKS[p.rarity] || 1) <= maxPlayerRarityRank + 1)
                     );
 
                     for (const candidate of pool) {
@@ -214,12 +215,64 @@ function generateRookieOpponent(playerRobot, condition, allParts, rng) {
     return opponent;
 }
 
+/**
+ * The bot as the arena rates it when it builds an opponent, so that leaving a part out never
+ * brings a weaker one. An empty weapon, torso or leg slot counts as much as the priciest part.
+ * A core counts in full only if a weapon draws energy. Otherwise, and for an empty slot, it
+ * counts as the average of the other parts (a cheaper core as its own price).
+ */
+function matchmakingRobot(playerRobot) {
+    const others = Object.entries(playerRobot || {})
+        .filter(([slot, part]) => slot !== 'Energie' && part)
+        .map(([, part]) => currentPart(part));
+    const prices = others.map(listPrice);
+    const top = Math.max(0, ...prices);
+    const average = Math.round(prices.reduce((sum, price) => sum + price, 0) / (prices.length || 1));
+    const rarity = others.reduce(
+        (best, part) => (RARITY_RANKS[part.rarity] > RARITY_RANKS[best] ? part.rarity : best),
+        'gewöhnlich',
+    );
+    const usesEnergy = others.some((part) => part.stats?.energyCost);
+
+    return Object.fromEntries(ROBOT_SLOTS.map((slot) => {
+        const part = playerRobot?.[slot];
+        if (slot !== 'Energie') return [slot, part || { cost: top, rarity }];
+        if (part && usesEnergy) return [slot, part];
+        return [slot, { cost: part ? Math.min(listPrice(part), average) : average, rarity }];
+    }));
+}
+
 /** The opponent of a normal (not boss) fight in `arena`. */
 export function generateArenaOpponent(playerRobot, arena, allParts = ALL_PARTS, rng = Math.random) {
     if (arena.rookie && getRobotPower(playerRobot) <= arena.powerRange.max) {
         return generateRookieOpponent(playerRobot, arena.rookie.condition, allParts, rng);
     }
-    return generateOpponent(playerRobot, allParts, rng, { powerRange: arena.powerRange });
+    return generateOpponent(matchmakingRobot(playerRobot), allParts, rng, { powerRange: arena.powerRange });
+}
+
+/**
+ * A slow opponent: drops the attacks of `side` until a loaded weapon has also waited
+ * `windupMs` [min, max]. How long differs from strike to strike, but is the same for the same
+ * battle. The opening strike and the dash are not delayed.
+ */
+export function holdBackAttacks(sim, side, inputs, windupMs) {
+    if (!windupMs) return inputs;
+    const [min, max] = windupMs;
+    const own = sim.sides[side];
+    const enemy = sim.sides[side === 'a' ? 'b' : 'a'];
+    return inputs.filter((input) => {
+        const last = input.type === 'attack' ? own.lastAttackMs[input.slot] : null;
+        if (last === null || last === undefined) return true;
+        const wait = min + windupRoll(sim.seed, last, input.slot) * (max - min);
+        return sim.timeMs - last >= getEffectiveCooldown(own.parts[input.slot], own, enemy) + wait;
+    });
+}
+
+function windupRoll(seed, lastAttackMs, slot) {
+    let h = (seed ^ Math.imul(lastAttackMs + 1, 0x9E3779B1) ^ (slot === 'L-Arm' ? 17 : 91)) >>> 0;
+    h = Math.imul(h, 0x2C1B3C6D) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x297A2D39) >>> 0;
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
 export function calculateBattleRewards(result, opponent, playerStartHP, playerCurrentHP, options = {}) {

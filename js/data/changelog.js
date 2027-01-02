@@ -3,6 +3,24 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.7.2',
+        title: "Faire Gegner, neuer Eisenschädel",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '⚖️',
+                title: "Teile weglassen lohnt nicht mehr",
+                description: "Ab Arena 2 bekommst du keinen schwächeren Gegner mehr, nur weil du ein Teil ablegst. Wer mit nur einer Waffe antritt, trifft trotzdem auf zwei. Ein Energiekern ohne Energiewaffe macht den Gegner dafür weniger stark."
+            },
+            {
+                icon: '💀',
+                title: "Eisenschädel umgebaut",
+                description: "Der erste Boss hat jetzt nur noch einen Arm mit Abrissbirne, dicken Panzer und morsche Beine. Er ist träge: Nach dem Laden holt er noch 2,5 bis 3,5 Sekunden aus. Auch Neulinge können ihn schlagen."
+            }
+        ]
+    },
+    {
         version: '1.7.1',
         title: "Leichterer Einstieg",
         date: 'Januar 2027',

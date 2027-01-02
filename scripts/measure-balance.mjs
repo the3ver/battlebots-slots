@@ -11,7 +11,7 @@ import { runBalanceSuite } from './balanceSuite.mjs';
 
 const t0 = performance.now();
 const pool = createPool();
-const { mainResults, tierResults, bossResults, progressionSummary, boss5, startSummary, beginnerByFight, checks } = await runBalanceSuite(pool);
+const { mainResults, tierResults, bossResults, progressionSummary, boss5, startSummary, beginnerByFight, omission, beginnerBoss, checks } = await runBalanceSuite(pool);
 await pool.close();
 
 const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
@@ -68,6 +68,18 @@ console.log(
 console.log('\n=== Einstieg (Anfänger: 0,5 bis 1,5 s Reaktion, kein Dash, kein Ziel) ===');
 console.log(`- Erster Kampf über ${startSummary.builds} Startaufbauten: kleinster Wert ${startSummary.minPct.toFixed(1)}%, Mittel ${startSummary.meanPct.toFixed(1)}%`);
 console.log(`- Siegquote Kampf 1..5 im Durchlauf: ${beginnerByFight.map((p) => `${p.toFixed(0)}%`).join(' / ')}`);
+
+console.log('\n=== Ein Teil weglassen (normale Kämpfe, geübt): größter Gewinn je Slot in Punkten ===');
+console.log('| Arena | Paare | volle Zufallsaufbauten Ø Sieg% | R-Arm | Rumpf | Beine | Energie |');
+console.log('|---|---:|---:|---:|---:|---:|---:|');
+for (const o of omission) {
+    const cells = Object.values(o.worst).map((p) => `${(p.to - p.from).toFixed(1)} (${p.from.toFixed(0)} -> ${p.to.toFixed(0)}%)`);
+    console.log(`| ${o.arenaId} | ${o.pairs} | ${o.fullPct.toFixed(1)}% | ${cells.join(' | ')} |`);
+}
+
+console.log('\n=== Boss 1 als Anfänger ===');
+console.log(`- Siege mit den ${beginnerBoss.bots} Bots nach 5 Siegen: ${beginnerBoss.winPct.toFixed(1)}% (${beginnerBoss.fights} Kämpfe)`);
+console.log(`- Kämpfe bis zum ersten Sieg gegen Boss 1: Median ${formatFights(beginnerBoss.medianFights)}, P90 ${formatFights(beginnerBoss.p90Fights)} (${beginnerBoss.runs} Läufe)`);
 
 console.log(`\nLaufzeit: ${elapsedSec}s`);
 

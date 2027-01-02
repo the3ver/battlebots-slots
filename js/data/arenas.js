@@ -23,17 +23,25 @@ export const ARENAS = Object.freeze([
             id: 'boss_1',
             name: 'Eisenschädel',
             title: 'Rumpf-Brecher',
-            trait: 'Schweres Titan-Gehäuse, keine Energie-Systeme — hält frontal viel aus, hat aber keinen Energiekern.',
+            trait: 'Ein einziger Arm mit Abrissbirne unter dickem Panzer, auf morschen Beinen. Er ist träge: Nach dem Laden holt er noch 2,5 bis 3,5 Sekunden aus.',
             recommendedCategories: Object.freeze(['Schlag', 'Explosiv']),
             unsuitableCategories: Object.freeze(['Stich']),
-            weaknessHint: 'Schlag (+50 % gg. Rumpf) bricht seinen schweren Panzer; Stich hat kein Ziel ohne Energiekern.',
+            weaknessHint: 'Zerschlag seinen Arm, dann ist er wehrlos; mit Schlagwaffen geht das besser als mit Stich. Dash nicht, sobald seine Waffe bereit ist, sondern gut 2 Sekunden später.',
             parts: Object.freeze({
-                'L-Arm': 'wpn001',
-                'R-Arm': 'wpn004',
+                'L-Arm': 'wpn002',
+                'R-Arm': null,
                 'Rumpf': 'arm006',
-                'Beine': 'leg003',
+                'Beine': 'leg001',
                 'Energie': null,
             }),
+            // Eigene Werte dieses Bosses statt der Katalogwerte
+            stats: Object.freeze({
+                'L-Arm': Object.freeze({ damage: 11, hp: 506 }),
+                'Rumpf': Object.freeze({ hp: 735 }),
+                'Beine': Object.freeze({ hp: 53 }),
+            }),
+            // Wartet nach dem Laden so lange, bevor er zuschlägt
+            windupMs: Object.freeze([2500, 3500]),
             reward: Object.freeze({
                 credits: 100,
                 partId: 'wpn005',
@@ -174,8 +182,9 @@ export function getArenaById(arenaId) {
 
 export function getBossPartsSummary(boss, allParts = ALL_PARTS) {
     const byId = new Map(allParts.map((p) => [p.id, p]));
-    return Object.entries(boss?.parts || {}).map(([slot, partId]) => ({
-        slot,
-        part: partId ? (byId.get(partId) || null) : null,
-    }));
+    return Object.entries(boss?.parts || {}).map(([slot, partId]) => {
+        const part = partId ? byId.get(partId) : null;
+        if (!part) return { slot, part: null };
+        return { slot, part: { ...part, stats: { ...part.stats, ...boss.stats?.[slot] } } };
+    });
 }
