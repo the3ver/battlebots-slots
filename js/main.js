@@ -16,6 +16,7 @@ import { applyBattleDamage } from './data/baseTorso.js';
 import { equipItem, unequipItem, equipAll, unequipAll, repairItem, sellItem } from './services/workshop.js';
 import {
     generateArenaOpponent,
+    holdBackAttacks,
     calculateBattleRewards,
     isWinResult,
 } from './services/battleEngine.js';
@@ -521,6 +522,7 @@ export function startBattle(options = {}) {
         arenaId: arena.id,
         isBoss,
         rookie: isBoss ? undefined : arena.rookie,
+        windupMs: isBoss ? arena.boss.windupMs : undefined,
     });
 }
 
@@ -540,7 +542,8 @@ export function gameLoop(timestamp) {
     while (bs.accumulatorMs >= bs.sim.tickMs && bs.active) {
         bs.accumulatorMs -= bs.sim.tickMs;
         const aInputs = bs.pendingInputs.a.splice(0);
-        const bInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays, rookie: bs.meta?.rookie });
+        const aiInputs = chooseInputs(bs.sim, 'b', { startDelays: bs.aiStartDelays, rookie: bs.meta?.rookie });
+        const bInputs = holdBackAttacks(bs.sim, 'b', aiInputs, bs.meta?.windupMs);
         const events = step(bs.sim, { a: aInputs, b: bInputs });
         combat.playEvents(events, bs.sim, 'a');
 

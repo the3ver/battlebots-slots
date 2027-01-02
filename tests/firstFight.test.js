@@ -74,8 +74,8 @@ describe('Gegner für Neulinge in Arena 1', () => {
         }
     });
 
-    it('über der Arena-Spanne und ab Arena 2 bleibt der bisherige Gegnerbau', () => {
-        const strong = bot({ 'L-Arm': 'wpn009', Rumpf: 'arm007' });
+    it('über der Arena-Spanne und ab Arena 2 bleibt für volle Bots der bisherige Gegnerbau', () => {
+        const strong = bot({ 'L-Arm': 'wpn009', 'R-Arm': 'wpn003', Rumpf: 'arm007', Beine: 'leg001', Energie: 'pwr001' });
         expect(getRobotPower(strong)).toBeGreaterThan(arena1.powerRange.max);
         const compare = (robot, arena) => {
             const ids = (o) => Object.values(o).map((p) => p?.id ?? null);
@@ -83,7 +83,7 @@ describe('Gegner für Neulinge in Arena 1', () => {
                 .toEqual(ids(generateOpponent(robot, ALL_PARTS, () => 0.5, { powerRange: arena.powerRange })));
         };
         compare(strong, arena1);
-        compare(weak, getArenaById(2));
+        compare(bot({ 'L-Arm': 'wpn002', 'R-Arm': 'wpn003', Rumpf: 'arm002', Beine: 'leg003', Energie: 'pwr001' }), getArenaById(2));
         expect(getArenaById(2).rookie).toBeUndefined();
     });
 

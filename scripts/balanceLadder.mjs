@@ -106,11 +106,11 @@ export const BOSS_MATCHUP_BUILDS = {
     },
 };
 
-function runBossFight(playerRobot, bossRobot, seed, swapped = false, fixedTarget = null) {
+export function runBossFight(playerRobot, bossRobot, seed, { swapped = false, fixedTarget = null, windupMs, strategy = 'category_human' } = {}) {
     const robotA = swapped ? bossRobot : playerRobot;
     const robotB = swapped ? playerRobot : bossRobot;
-    const stratA = swapped ? 'ai' : 'category_human';
-    const stratB = swapped ? 'category_human' : 'ai';
+    const stratA = swapped ? 'ai' : strategy;
+    const stratB = swapped ? strategy : 'ai';
 
     const sim = createBattle({ robotA, robotB, seed });
     const startDelaysA = stratA === 'ai' ? createAiStartDelays(sim, 'a', seed) : null;
@@ -120,8 +120,8 @@ function runBossFight(playerRobot, bossRobot, seed, swapped = false, fixedTarget
     const targetB = swapped ? fixedTarget : null;
     while (!sim.ended && sim.tick < MAX_TICKS) {
         step(sim, {
-            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA, fixedTarget: targetA }),
-            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB, fixedTarget: targetB }),
+            a: chooseStrategyInputs(sim, 'a', stratA, { startDelays: startDelaysA, fixedTarget: targetA, windupMs }),
+            b: chooseStrategyInputs(sim, 'b', stratB, { startDelays: startDelaysB, fixedTarget: targetB, windupMs }),
         });
     }
 
@@ -160,7 +160,7 @@ export function measureBossArena(arenaId, totalFights = FIGHTS_PER_BOSS_LOADOUT,
             const swapped = i >= half;
             const playerBot = buildRobotFromIds(partIds, 'p');
             const bossBot = buildMeasuredBoss(arenaId);
-            const res = runBossFight(playerBot, bossBot, seedOffset + i, swapped, fixedTarget);
+            const res = runBossFight(playerBot, bossBot, seedOffset + i, { swapped, fixedTarget, windupMs: arena.boss.windupMs });
             totalDur += res.durationSec;
             bossTorso += res.bossTorsoShare;
             playerTorso += res.playerTorsoShare;
@@ -421,7 +421,7 @@ function isReadyForBoss(player, arena) {
     return getRobotPower(player.robot) >= arena.recommendedPower * (hasMatchingWeapon ? 0.85 : 1.1);
 }
 
-export function simulateSingleProgressionRun(seed, { log = false, playerStrategy = 'category_human', maxFights = MAX_FIGHTS_PER_RUN } = {}) {
+export function simulateSingleProgressionRun(seed, { log = false, playerStrategy = 'category_human', maxFights = MAX_FIGHTS_PER_RUN, untilBoss1 = false } = {}) {
     const rng = createMulberry32(seed * 7919 + 13);
     const player = {
         credits: 100,
@@ -440,7 +440,7 @@ export function simulateSingleProgressionRun(seed, { log = false, playerStrategy
     const fightLog = [];
     const entered = new Set();
 
-    while (fights < maxFights && !player.progression.completedLadder) {
+    while (fights < maxFights && !player.progression.completedLadder && !(untilBoss1 && fightsToBoss1 !== null)) {
         const goal = getArenaById(player.progression.highestUnlockedArena);
         if (!entered.has(goal.id)) {
             entered.add(goal.id);
@@ -470,16 +470,20 @@ export function simulateSingleProgressionRun(seed, { log = false, playerStrategy
         const startDelaysB = createAiStartDelays(sim, 'b', simSeed);
 
         const rookie = fightBoss ? undefined : getArenaById(arenaId).rookie;
+        const windupMs = fightBoss ? goal.boss.windupMs : undefined;
         while (!sim.ended && sim.tick < MAX_TICKS) {
             step(sim, {
                 a: chooseStrategyInputs(sim, 'a', playerStrategy),
-                b: chooseStrategyInputs(sim, 'b', 'ai', { startDelays: startDelaysB, rookie }),
+                b: chooseStrategyInputs(sim, 'b', 'ai', { startDelays: startDelaysB, rookie, windupMs }),
             });
         }
 
         const result = mapSimResultForSide(sim.result, 'a') || 'loss';
         lossStreak = isWinResult(result) ? 0 : lossStreak + 1;
-        if (log) fightLog.push({ arenaId, isBoss: fightBoss, won: isWinResult(result), durationSec: sim.timeMs / 1000 });
+        if (log) fightLog.push({
+            arenaId, isBoss: fightBoss, won: isWinResult(result), durationSec: sim.timeMs / 1000,
+            ...(fightBoss && { bot: Object.fromEntries(Object.entries(player.robot).map(([s, p]) => [s, p?.id ?? null])) }),
+        });
         const simPartsA = sim.sides.a.parts;
         applyBattleDamage(player.robot, simPartsA);
 

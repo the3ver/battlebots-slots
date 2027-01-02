@@ -10,6 +10,7 @@ import {
     getEffectiveCooldown,
     pickFocusedCategoryTarget,
 } from '../js/services/battleSim.js';
+import { holdBackAttacks } from '../js/services/battleEngine.js';
 
 export const HUMAN_TUNING = Object.freeze({
     dashChancePerTick: 0.18, // ~63% over a 250ms threat window (occasional missed dash)
@@ -109,7 +110,8 @@ export function chooseStrategyInputs(state, side, strategy = 'ai', options = {})
     if (!state || state.ended) return [];
     if (strategy === 'beginner') return chooseInputs(state, side, { rookie: BEGINNER_TUNING });
     if (strategy === 'ai') {
-        return chooseInputs(restrictedView(state, side, knowledge.ai), side, options);
+        const inputs = chooseInputs(restrictedView(state, side, knowledge.ai), side, options);
+        return holdBackAttacks(state, side, inputs, options.windupMs);
     }
 
     const defenderSide = side === 'a' ? 'b' : 'a';

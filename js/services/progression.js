@@ -3,7 +3,7 @@
  * Pure domain logic — no DOM access, no direct storage calls.
  */
 import { ALL_PARTS } from '../data/parts.js';
-import { ARENAS, TOTAL_ARENAS, getArenaById } from '../data/arenas.js';
+import { ARENAS, TOTAL_ARENAS, getArenaById, getBossPartsSummary } from '../data/arenas.js';
 import { isWinResult } from './battleEngine.js';
 import { calculateRepairCost, calculateSellPrice } from './workshop.js';
 import { getCheapestWeaponCost } from './market.js';
@@ -116,9 +116,9 @@ export function buildBossRobot(arenaId, allParts = ALL_PARTS) {
         'Beine': null,
         'Energie': null,
     };
-    for (const [slot, partId] of Object.entries(arena.boss.parts)) {
-        if (partId) {
-            robot[slot] = createPartInstance(partId, allParts, arena.boss.id);
+    for (const { slot, part } of getBossPartsSummary(arena.boss, allParts)) {
+        if (part) {
+            robot[slot] = createPartInstance(part.id, [part], arena.boss.id);
         }
     }
     return robot;
