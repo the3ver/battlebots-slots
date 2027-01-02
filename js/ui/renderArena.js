@@ -21,8 +21,23 @@ import { mountArenaScene } from './arenaScene.js';
 let activeArenaScene = null;
 let mountedSimRef = null;
 let mountedOwnSide = 'a';
+let mountedThemeKey = null;
 let lastHpSnapshot = null;
 const partFlashTimers = new Map();
+
+function applyArenaThemeToDOM(themeKey) {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (themeKey) {
+        document.body.dataset.arenaTheme = themeKey;
+    } else {
+        delete document.body.dataset.arenaTheme;
+    }
+}
+
+function clearArenaThemeFromDOM() {
+    if (typeof document === 'undefined' || !document.body) return;
+    delete document.body.dataset.arenaTheme;
+}
 
 function resolveSimState(battleState) {
     return battleState?.sim || battleState;
@@ -215,8 +230,11 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         : (battleState?.selectedTargetSlot ?? null);
     const selectedTargetSlot = resolveValidTargetSlot(sim, enemySide, rawSelectedTarget);
 
+    const themeKey = options.themeKey ?? null;
+
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.add('arena-mode');
+        applyArenaThemeToDOM(themeKey);
     }
 
     playerPartsEl.innerHTML = ROBOT_SLOTS
@@ -244,14 +262,15 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
 
     const stageEl = document.getElementById('arena-stage');
     if (stageEl) {
-        if (!activeArenaScene || mountedSimRef !== sim || mountedOwnSide !== ownSide) {
+        if (!activeArenaScene || mountedSimRef !== sim || mountedOwnSide !== ownSide || mountedThemeKey !== themeKey) {
             if (activeArenaScene) {
                 activeArenaScene.destroy();
                 activeArenaScene = null;
             }
             mountedSimRef = sim;
             mountedOwnSide = ownSide;
-            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide });
+            mountedThemeKey = themeKey;
+            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide, theme: options.theme });
         } else {
             activeArenaScene.syncFromSim(sim);
         }
@@ -517,8 +536,10 @@ export function unmountArena() {
         activeArenaScene = null;
     }
     mountedSimRef = null;
+    mountedThemeKey = null;
     lastHpSnapshot = null;
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.remove('arena-mode');
+        clearArenaThemeFromDOM();
     }
 }
