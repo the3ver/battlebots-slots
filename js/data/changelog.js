@@ -3,6 +3,29 @@
  */
 export const CHANGELOG_HISTORY = [
     {
+        version: '1.8.0',
+        title: "Fünf unverwechselbare Arenen",
+        date: 'Januar 2027',
+        badge: 'NEU',
+        highlights: [
+            {
+                icon: '🏟️',
+                title: "Eigene Kulisse für jede Arena",
+                description: "Jede der fünf Arenen hat jetzt ihr eigenes Farbschema und eine passende 3D-Kulisse: Schrottplatz-Grube mit Kran und staubigem Rostlicht, Funken-Schmiede mit Glut und Funken, Hochspannungs-Kuppel mit Tesla-Spulen und Blitzen, Blutmond-Zitadelle mit rotem Mond und Türmen sowie das Apex-Kolosseum mit Stadionrängen und Flutlicht."
+            },
+            {
+                icon: '🎨',
+                title: "Passende Farben in Leiter und Kampf",
+                description: "Auch die Karten in der Arenen-Leiter sowie Rahmen, Kopfzeile und Hintergrund im Kampf passen sich der jeweiligen Arena an. Im Online-Kampf bleibt das neutrale Design erhalten."
+            },
+            {
+                icon: '👁️',
+                title: "Klare Lesbarkeit & sanfte Effekte",
+                description: "Dein Bot bleibt grün, der Gegner rot und Treffer-Effekte stehen immer im Vordergrund. Bei aktivierter Option für reduzierte Bewegung bleiben Hintergrund-Effekte ruhig."
+            }
+        ]
+    },
+    {
         version: '1.7.1',
         title: "Leichterer Einstieg",
         date: 'Januar 2027',

@@ -3,6 +3,7 @@
  * Parameterized by simulation state and `ownSide` ('a' | 'b'); no access to global gameState.
  */
 import { BASE_TORSO_NOTE } from '../data/baseTorso.js';
+import { getArenaTheme, ARENA_THEME_CSS_VARS } from '../data/arenaThemes.js';
 import { RARITY_CONFIG } from '../config/rarity.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
 import {
@@ -21,8 +22,40 @@ import { mountArenaScene } from './arenaScene.js';
 let activeArenaScene = null;
 let mountedSimRef = null;
 let mountedOwnSide = 'a';
+let mountedThemeKey = null;
 let lastHpSnapshot = null;
 const partFlashTimers = new Map();
+
+function applyArenaThemeToDOM(theme) {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (theme?.key) {
+        document.body.dataset.arenaTheme = theme.key;
+    } else {
+        delete document.body.dataset.arenaTheme;
+    }
+    const style = document.body.style;
+    if (style && typeof style.setProperty === 'function' && theme?.cssVars) {
+        for (const varName of ARENA_THEME_CSS_VARS) {
+            const val = theme.cssVars[varName];
+            if (val !== undefined) {
+                style.setProperty(varName, val);
+            } else {
+                style.removeProperty(varName);
+            }
+        }
+    }
+}
+
+function clearArenaThemeFromDOM() {
+    if (typeof document === 'undefined' || !document.body) return;
+    delete document.body.dataset.arenaTheme;
+    const style = document.body.style;
+    if (style && typeof style.removeProperty === 'function') {
+        for (const varName of ARENA_THEME_CSS_VARS) {
+            style.removeProperty(varName);
+        }
+    }
+}
 
 function resolveSimState(battleState) {
     return battleState?.sim || battleState;
@@ -215,8 +248,15 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         : (battleState?.selectedTargetSlot ?? null);
     const selectedTargetSlot = resolveValidTargetSlot(sim, enemySide, rawSelectedTarget);
 
+    const arenaId = options.arenaId !== undefined
+        ? options.arenaId
+        : (battleState?.meta?.arenaId ?? null);
+    const theme = options.theme || getArenaTheme(arenaId);
+    const themeKey = theme.key;
+
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.add('arena-mode');
+        applyArenaThemeToDOM(theme);
     }
 
     playerPartsEl.innerHTML = ROBOT_SLOTS
@@ -244,14 +284,15 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
 
     const stageEl = document.getElementById('arena-stage');
     if (stageEl) {
-        if (!activeArenaScene || mountedSimRef !== sim || mountedOwnSide !== ownSide) {
+        if (!activeArenaScene || mountedSimRef !== sim || mountedOwnSide !== ownSide || mountedThemeKey !== themeKey) {
             if (activeArenaScene) {
                 activeArenaScene.destroy();
                 activeArenaScene = null;
             }
             mountedSimRef = sim;
             mountedOwnSide = ownSide;
-            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide });
+            mountedThemeKey = themeKey;
+            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide, theme });
         } else {
             activeArenaScene.syncFromSim(sim);
         }
@@ -517,8 +558,10 @@ export function unmountArena() {
         activeArenaScene = null;
     }
     mountedSimRef = null;
+    mountedThemeKey = null;
     lastHpSnapshot = null;
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.remove('arena-mode');
+        clearArenaThemeFromDOM();
     }
 }

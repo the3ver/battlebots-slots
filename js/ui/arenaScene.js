@@ -6,8 +6,10 @@
 import { createPartModel, hasPartModel } from '../models/factory.js';
 import { SLOT_ANCHORS } from '../models/conventions.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
+import { getArenaTheme, NEUTRAL_ARENA_THEME } from '../data/arenaThemes.js';
 import { resolveArenaSides, getSlotShortLabel, resolveValidTargetSlot } from './arenaViewModel.js';
 import { screenCandidates } from './screenPick.js';
+import { buildArenaBackdrop } from './arenaScenery.js';
 
 const CAMERA_FOV = 34;
 const BOT_X_OFFSET = 1.65;
@@ -93,11 +95,15 @@ const FALLBACK_2D_SLOT_COORDS = {
  * 2D Fallback Renderer (used when WebGL is unavailable).
  * Renders both bots facing each other with all 5 slots, hit/attack/dash/dodge/destroyed/KO visuals.
  */
-function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMotionFn) {
+function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMotionFn, stageConfig = NEUTRAL_ARENA_THEME) {
     container.dataset.renderMode = '2d';
+    container.dataset.arenaTheme = stageConfig?.key || 'neutral';
 
     const root = document.createElement('div');
     root.className = 'arena-2d-stage';
+    if (stageConfig?.cssVars?.['--arena-2d-bg'] && root.style) {
+        root.style.background = stageConfig.cssVars['--arena-2d-bg'];
+    }
     root.innerHTML = `
         <svg class="arena-2d-fx" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
             <line class="arena-2d-beam" x1="115" y1="90" x2="285" y2="90" />
@@ -338,6 +344,7 @@ function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMoti
         getPartObject,
         setSelectedTarget,
         pickPartAtClientPoint,
+        getRenderStats: () => ({ mode: '2d', calls: 0, triangles: 0, geometries: 0, textures: 0 }),
         destroy,
     };
 }
@@ -347,10 +354,68 @@ const TOUCH_TOLERANCE_PX = 22;
 // Obergrenze für die Rechenzeit eines Tipps.
 const MAX_PICK_RAYCASTS = 60;
 
+const DEFAULT_STAGE_CONFIG = NEUTRAL_ARENA_THEME;
+
+function buildArenaLighting(THREE, scene, lightCfg) {
+    scene.add(new THREE.AmbientLight(lightCfg.ambient, lightCfg.ambientIntensity));
+    scene.add(new THREE.HemisphereLight(lightCfg.hemiSky, lightCfg.hemiGround, lightCfg.hemiIntensity));
+
+    const keyLight = new THREE.DirectionalLight(lightCfg.key, lightCfg.keyIntensity);
+    keyLight.position.set(0.4, 5.2, 6.0);
+    scene.add(keyLight);
+
+    // Eigener Bot bleibt grün, Gegner rot — unverändert über alle Themen.
+    const ownRim = new THREE.DirectionalLight(0x34d399, 1.35);
+    ownRim.position.set(-4.2, 2.6, -2.0);
+    scene.add(ownRim);
+
+    const enemyRim = new THREE.DirectionalLight(0xf87171, 1.35);
+    enemyRim.position.set(4.2, 2.6, -2.0);
+    scene.add(enemyRim);
+}
+
+function buildArenaFloor(THREE, scene, trackGeo, trackMat, floorCfg) {
+    const floorGroup = new THREE.Group();
+    scene.add(floorGroup);
+
+    const deckGeo = trackGeo(new THREE.CylinderGeometry(3.7, 4.0, 0.16, 24));
+    const deckMat = trackMat(new THREE.MeshStandardMaterial({
+        color: floorCfg.deck,
+        metalness: floorCfg.deckMetalness,
+        roughness: floorCfg.deckRoughness,
+    }));
+    const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+    deckMesh.position.y = -0.09;
+    floorGroup.add(deckMesh);
+
+    const rimGeo = trackGeo(new THREE.TorusGeometry(3.72, 0.035, 8, 48));
+    const rimMat = trackMat(new THREE.MeshBasicMaterial({
+        color: floorCfg.rim,
+        transparent: true,
+        opacity: floorCfg.rimOpacity,
+    }));
+    const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+    rimMesh.rotation.x = Math.PI / 2;
+    rimMesh.position.y = -0.01;
+    floorGroup.add(rimMesh);
+
+    const dividerGeo = trackGeo(new THREE.BoxGeometry(0.04, 0.015, 4.8));
+    const dividerMat = trackMat(new THREE.MeshBasicMaterial({
+        color: floorCfg.divider,
+        transparent: true,
+        opacity: floorCfg.dividerOpacity,
+    }));
+    const dividerMesh = new THREE.Mesh(dividerGeo, dividerMat);
+    dividerMesh.position.y = 0.005;
+    floorGroup.add(dividerMesh);
+
+    return floorGroup;
+}
+
 /**
  * 3D WebGL Arena Renderer (single WebGL context for both bots).
  */
-function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isReducedMotionFn, onContextLost) {
+function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isReducedMotionFn, onContextLost, stageConfig = DEFAULT_STAGE_CONFIG) {
     const canvas = document.createElement('canvas');
     canvas.className = 'arena-3d-canvas';
     canvas.setAttribute('aria-hidden', 'true');
@@ -456,69 +521,31 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
 
     try {
         container.dataset.renderMode = 'webgl';
+        container.dataset.arenaTheme = stageConfig?.key || 'neutral';
         container.appendChild(canvas);
 
         renderer.setClearColor(0x000000, 0);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.18;
+        renderer.toneMappingExposure = stageConfig.exposure ?? DEFAULT_STAGE_CONFIG.exposure;
 
         const scene = new THREE.Scene();
+        if (stageConfig.fog && typeof THREE.Fog === 'function') {
+            scene.fog = new THREE.Fog(stageConfig.fog.color, stageConfig.fog.near, stageConfig.fog.far);
+        }
         const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1.7, 0.1, 50);
 
         const trackGeo = (g) => { ownedGeometries.push(g); return g; };
         const trackMat = (m) => { ownedMaterials.push(m); return m; };
 
     // --- Lighting ---
-    scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
-    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 1.45));
+    buildArenaLighting(THREE, scene, stageConfig.light || DEFAULT_STAGE_CONFIG.light);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.15);
-    keyLight.position.set(0.4, 5.2, 6.0);
-    scene.add(keyLight);
-
-    const ownRim = new THREE.DirectionalLight(0x34d399, 1.35);
-    ownRim.position.set(-4.2, 2.6, -2.0);
-    scene.add(ownRim);
-
-    const enemyRim = new THREE.DirectionalLight(0xf87171, 1.35);
-    enemyRim.position.set(4.2, 2.6, -2.0);
-    scene.add(enemyRim);
+    // --- Procedural 3D Backdrop & Scenery ---
+    const backdrop = buildArenaBackdrop(THREE, scene, trackGeo, trackMat, stageConfig.background || null);
 
     // --- Arena Floor & Pads ---
-    const floorGroup = new THREE.Group();
-    scene.add(floorGroup);
-
-    const deckGeo = trackGeo(new THREE.CylinderGeometry(3.7, 4.0, 0.16, 24));
-    const deckMat = trackMat(new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        metalness: 0.65,
-        roughness: 0.42,
-    }));
-    const deckMesh = new THREE.Mesh(deckGeo, deckMat);
-    deckMesh.position.y = -0.09;
-    floorGroup.add(deckMesh);
-
-    const rimGeo = trackGeo(new THREE.TorusGeometry(3.72, 0.035, 8, 48));
-    const rimMat = trackMat(new THREE.MeshBasicMaterial({
-        color: 0x0ea5e9,
-        transparent: true,
-        opacity: 0.55,
-    }));
-    const rimMesh = new THREE.Mesh(rimGeo, rimMat);
-    rimMesh.rotation.x = Math.PI / 2;
-    rimMesh.position.y = -0.01;
-    floorGroup.add(rimMesh);
-
-    const dividerGeo = trackGeo(new THREE.BoxGeometry(0.04, 0.015, 4.8));
-    const dividerMat = trackMat(new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.25,
-    }));
-    const dividerMesh = new THREE.Mesh(dividerGeo, dividerMat);
-    dividerMesh.position.y = 0.005;
-    floorGroup.add(dividerMesh);
+    const floorGroup = buildArenaFloor(THREE, scene, trackGeo, trackMat, stageConfig.floor || DEFAULT_STAGE_CONFIG.floor);
 
     // Shared materials for destroyed / hit flash states
     const destroyedMat = trackMat(new THREE.MeshStandardMaterial({
@@ -950,6 +977,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         updateCameraAndSize();
         const reduced = isReducedMotionFn();
         const nowSec = nowMs * 0.001;
+        backdrop?.update(dt, nowSec, reduced);
         applyBotFrame(bots[ownSide], dt, nowSec, reduced);
         applyBotFrame(bots[enemySide], dt, nowSec, reduced);
         updateTargetReticle(nowSec, reduced);
@@ -1226,6 +1254,16 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         cleanupResources(opts);
     }
 
+    function getRenderStats() {
+        return {
+            mode: 'webgl',
+            calls: renderer?.info?.render?.calls ?? 0,
+            triangles: renderer?.info?.render?.triangles ?? 0,
+            geometries: renderer?.info?.memory?.geometries ?? 0,
+            textures: renderer?.info?.memory?.textures ?? 0,
+        };
+    }
+
     // Initial render immediately
     renderSingleFrame(0, performance.now());
     ensureLoop();
@@ -1237,6 +1275,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         getPartObject,
         setSelectedTarget,
         pickPartAtClientPoint,
+        getRenderStats,
         onMotionChange,
         destroy,
     };
@@ -1256,6 +1295,7 @@ export function mountArenaScene(container, sim, options = {}) {
     if (!container || !sim?.sides) {
         return {
             getMode: () => 'none',
+            getRenderStats: () => ({ mode: 'none', calls: 0, triangles: 0, geometries: 0, textures: 0 }),
             syncFromSim() {},
             playAnimations() {},
             getPartObject: () => null,
@@ -1268,6 +1308,7 @@ export function mountArenaScene(container, sim, options = {}) {
     const { ownSide, enemySide } = resolveArenaSides(options.ownSide);
     const loadThree = options.loadThree || defaultLoadThree;
     const force2D = Boolean(options.force2D);
+    const stageConfig = options.theme || getArenaTheme(options.arenaId);
 
     let destroyed = false;
     let activeRenderer = null;
@@ -1404,7 +1445,7 @@ export function mountArenaScene(container, sim, options = {}) {
 
     function activateFallback2D() {
         if (destroyed || activeRenderer) return;
-        activeRenderer = create2DArenaRenderer(container, latestSim, ownSide, enemySide, isReducedMotion);
+        activeRenderer = create2DArenaRenderer(container, latestSim, ownSide, enemySide, isReducedMotion, stageConfig);
         flushPending();
     }
 
@@ -1441,7 +1482,8 @@ export function mountArenaScene(container, sim, options = {}) {
                     ownSide,
                     enemySide,
                     isReducedMotion,
-                    handleWebGLContextLost
+                    handleWebGLContextLost,
+                    stageConfig
                 );
                 if (webgl) {
                     activeRenderer = webgl;
@@ -1459,6 +1501,12 @@ export function mountArenaScene(container, sim, options = {}) {
     return {
         getMode() {
             return activeRenderer ? activeRenderer.mode : 'loading';
+        },
+        getRenderStats() {
+            if (!activeRenderer?.getRenderStats) {
+                return { mode: 'loading', calls: 0, triangles: 0, geometries: 0, textures: 0 };
+            }
+            return activeRenderer.getRenderStats();
         },
         syncFromSim(currentSim) {
             latestSim = currentSim;
@@ -1506,6 +1554,7 @@ export function mountArenaScene(container, sim, options = {}) {
             }
             container.innerHTML = '';
             delete container.dataset.renderMode;
+            delete container.dataset.arenaTheme;
         },
     };
 }
