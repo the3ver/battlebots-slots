@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { ALL_PARTS } from '../js/data/parts.js';
-import { getArenaById } from '../js/data/arenas.js';
-import { generateArenaOpponent, getRobotPower } from '../js/services/battleEngine.js';
+import { getArenaById, getBossPartsSummary } from '../js/data/arenas.js';
+import { generateArenaOpponent, getRobotPower, holdBackAttacks } from '../js/services/battleEngine.js';
+import { createBattle, getEffectiveCooldown } from '../js/services/battleSim.js';
+import { buildBossRobot } from '../js/services/progression.js';
 import { buildRobotFromIds } from '../scripts/balanceLadder.mjs';
 
 const arena2 = getArenaById(2);
@@ -35,5 +37,34 @@ describe('Gegnerbau ab Arena 2: Weglassen bringt keinen schwächeren Gegner', ()
     it('mit Energiewaffe zählt der Kern voll', () => {
         const laser = { ...FULL, 'L-Arm': 'wpn005' };
         expect(meanPower({ ...laser, Energie: 'pwr008' })).toBeGreaterThan(meanPower({ ...laser, Energie: 'pwr004' }) + 100);
+    });
+});
+
+describe('Boss 1: träge mit einem Arm', () => {
+    const boss = buildBossRobot(1, ALL_PARTS);
+    const summary = getBossPartsSummary(getArenaById(1).boss, ALL_PARTS);
+
+    it('kämpft mit eigenen Werten, Vorschau und Kampf zeigen dieselben, der Katalog bleibt', () => {
+        expect(boss['R-Arm']).toBeNull();
+        expect(boss['L-Arm'].stats).toMatchObject({ damage: 11, hp: 506 });
+        expect(boss.Rumpf.currentHP).toBe(735);
+        expect(summary.find((e) => e.slot === 'Rumpf').part.stats.hp).toBe(735);
+        expect(ALL_PARTS.find((p) => p.id === 'arm006').stats.hp).not.toBe(735);
+    });
+
+    it('wartet nach dem Laden 2,5 bis 3,5 s, nur der erste Schlag kommt sofort', () => {
+        const { windupMs } = getArenaById(1).boss;
+        const sim = createBattle({ robotA: boss, robotB: boss, seed: 3 });
+        const attack = [{ type: 'attack', slot: 'L-Arm' }, { type: 'dash' }];
+        expect(holdBackAttacks(sim, 'b', attack, windupMs)).toEqual(attack);
+        sim.sides.b.lastAttackMs['L-Arm'] = 0;
+        const ready = getEffectiveCooldown(sim.sides.b.parts['L-Arm'], sim.sides.b, sim.sides.a);
+        const heldAt = (wait) => {
+            sim.timeMs = ready + wait;
+            return holdBackAttacks(sim, 'b', attack, windupMs).length === 1;
+        };
+        expect(heldAt(windupMs[0] - 1)).toBe(true);
+        expect(heldAt(windupMs[1])).toBe(false);
+        expect(holdBackAttacks(sim, 'b', attack, undefined)).toEqual(attack);
     });
 });

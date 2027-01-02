@@ -1,4 +1,5 @@
 /** Runs the measurements of the balance report on the pool. */
+import { runOmission } from './balanceOmission.mjs';
 import { ALL_PARTS } from '../js/data/parts.js';
 import { ARENAS } from '../js/data/arenas.js';
 import { ROBOT_SLOTS } from '../js/services/battleSim.js';
@@ -139,15 +140,19 @@ async function measureProposals(pool, scale) {
     return results;
 }
 
+// Far more builds per arena than the omission target in npm run balance plays
+const OMISSION_SAMPLE = 60;
+
 export async function collectReport(pool, { scale = 1, proposals = false } = {}) {
     const runsPerBlock = Math.round(SEED_BLOCK_RUNS * scale);
     const bossFights = Math.round(BOSS_FIGHTS * scale);
-    const [partRounds, blocks, bossBuilds, wrongWeapon, knowledge] = await Promise.all([
+    const [partRounds, blocks, bossBuilds, wrongWeapon, knowledge, omission] = await Promise.all([
         measureParts(pool, scale),
         runSeedBlocks(pool, { runsPerBlock, options: { log: true } }),
         Promise.all(ARENAS.map((a) => bossTask(pool, a.id, bossFights, { builds: BOSS_MATCHUP_BUILDS[a.id] }))),
         measureWrongWeapon(pool, scale),
         measureKnowledge(pool, scale),
+        runOmission(pool, { sample: Math.round(OMISSION_SAMPLE * scale) }),
     ]);
     const runs = blocks.flat();
     return {
@@ -158,6 +163,7 @@ export async function collectReport(pool, { scale = 1, proposals = false } = {})
         bossFights,
         wrongWeapon,
         knowledge,
+        omission,
         boss5: summarizeSeedBlocks(blocks),
         ladder: summarizeProgressionRuns(runs),
         fights: runs.flatMap((r) => r.fightLog),

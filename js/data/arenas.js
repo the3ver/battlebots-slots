@@ -26,7 +26,7 @@ export const ARENAS = Object.freeze([
             trait: 'Ein einziger Arm mit Abrissbirne unter dickem Panzer, auf morschen Beinen. Er ist träge: Nach dem Laden holt er noch 2,5 bis 3,5 Sekunden aus.',
             recommendedCategories: Object.freeze(['Schlag', 'Explosiv']),
             unsuitableCategories: Object.freeze(['Stich']),
-            weaknessHint: 'Zerschlag seinen Arm, dann ist er wehrlos. Dash nicht, sobald seine Waffe bereit ist, sondern gut 2 Sekunden später.',
+            weaknessHint: 'Zerschlag seinen Arm, dann ist er wehrlos; mit Schlagwaffen geht das besser als mit Stich. Dash nicht, sobald seine Waffe bereit ist, sondern gut 2 Sekunden später.',
             parts: Object.freeze({
                 'L-Arm': 'wpn002',
                 'R-Arm': null,

@@ -251,6 +251,18 @@ export function summaryLines(data) {
     ];
 }
 
+function omissionSection({ omission }) {
+    return [
+        '## Ein Teil weglassen (Arena 2 bis 5, geübt)',
+        '',
+        'Größter Gewinn an Siegquote in Punkten, wenn dem Aufbau das Teil fehlt.',
+        '',
+        '| Arena | Paare | Ø Sieg% volle Zufallsaufbauten | R-Arm | Rumpf | Beine | Energie |',
+        '|---|---:|---:|---:|---:|---:|---:|',
+        ...omission.map((o) => `| ${o.arenaId} | ${o.pairs} | ${num(o.fullPct, 1)} | ${Object.values(o.worst).map((p) => num(p.to - p.from, 1)).join(' | ')} |`),
+    ].join('\n');
+}
+
 export function renderReport(data) {
     return [
         '# Balance-Bericht',
@@ -269,6 +281,8 @@ export function renderReport(data) {
         ladderSection(data),
         '',
         knowledgeSection(data),
+        '',
+        omissionSection(data),
         '',
         data.proposals
             ? proposalSection(data)
