@@ -3,6 +3,7 @@
  * Parameterized by simulation state and `ownSide` ('a' | 'b'); no access to global gameState.
  */
 import { BASE_TORSO_NOTE } from '../data/baseTorso.js';
+import { getArenaTheme, ARENA_THEME_CSS_VARS } from '../data/arenaThemes.js';
 import { RARITY_CONFIG } from '../config/rarity.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
 import {
@@ -25,18 +26,35 @@ let mountedThemeKey = null;
 let lastHpSnapshot = null;
 const partFlashTimers = new Map();
 
-function applyArenaThemeToDOM(themeKey) {
+function applyArenaThemeToDOM(theme) {
     if (typeof document === 'undefined' || !document.body) return;
-    if (themeKey) {
-        document.body.dataset.arenaTheme = themeKey;
+    if (theme?.key) {
+        document.body.dataset.arenaTheme = theme.key;
     } else {
         delete document.body.dataset.arenaTheme;
+    }
+    const style = document.body.style;
+    if (style && typeof style.setProperty === 'function' && theme?.cssVars) {
+        for (const varName of ARENA_THEME_CSS_VARS) {
+            const val = theme.cssVars[varName];
+            if (val !== undefined) {
+                style.setProperty(varName, val);
+            } else {
+                style.removeProperty(varName);
+            }
+        }
     }
 }
 
 function clearArenaThemeFromDOM() {
     if (typeof document === 'undefined' || !document.body) return;
     delete document.body.dataset.arenaTheme;
+    const style = document.body.style;
+    if (style && typeof style.removeProperty === 'function') {
+        for (const varName of ARENA_THEME_CSS_VARS) {
+            style.removeProperty(varName);
+        }
+    }
 }
 
 function resolveSimState(battleState) {
@@ -230,11 +248,15 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
         : (battleState?.selectedTargetSlot ?? null);
     const selectedTargetSlot = resolveValidTargetSlot(sim, enemySide, rawSelectedTarget);
 
-    const themeKey = options.themeKey ?? null;
+    const arenaId = options.arenaId !== undefined
+        ? options.arenaId
+        : (battleState?.meta?.arenaId ?? null);
+    const theme = options.theme || getArenaTheme(arenaId);
+    const themeKey = theme.key;
 
     if (typeof document !== 'undefined' && document.body?.classList) {
         document.body.classList.add('arena-mode');
-        applyArenaThemeToDOM(themeKey);
+        applyArenaThemeToDOM(theme);
     }
 
     playerPartsEl.innerHTML = ROBOT_SLOTS
@@ -270,7 +292,7 @@ export function renderArena(battleState, _originalPlayerRobot, _originalOpponent
             mountedSimRef = sim;
             mountedOwnSide = ownSide;
             mountedThemeKey = themeKey;
-            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide, theme: options.theme });
+            activeArenaScene = mountArenaScene(stageEl, sim, { ownSide, theme });
         } else {
             activeArenaScene.syncFromSim(sim);
         }

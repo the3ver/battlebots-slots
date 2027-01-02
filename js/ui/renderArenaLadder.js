@@ -3,6 +3,7 @@
  */
 import { ALL_PARTS } from '../data/parts.js';
 import { ARENAS, TOTAL_ARENAS, getArenaById, getBossPartsSummary } from '../data/arenas.js';
+import { getArenaTheme } from '../data/arenaThemes.js';
 import { RARITY_CONFIG } from '../config/rarity.js';
 import { getRobotPower } from '../services/battleEngine.js';
 import {
@@ -62,6 +63,8 @@ function renderArenaStepCard(arena, prog, isSelected) {
 
     const selectedClass = isSelected ? 'is-selected' : '';
     const lockedClass = unlocked ? '' : 'is-locked';
+    const theme = getArenaTheme(arena.id);
+    const ladderVars = `--ladder-bg: ${theme.ladder.bg}; --ladder-border: ${theme.ladder.border}; --ladder-selected-bg: ${theme.ladder.selectedBg}; --ladder-selected-border: ${theme.ladder.selectedBorder}; --ladder-accent: ${theme.ladder.accent};`;
 
     return `
         <button
@@ -69,6 +72,8 @@ function renderArenaStepCard(arena, prog, isSelected) {
             class="ladder-arena-btn ${selectedClass} ${lockedClass}"
             data-action="select-arena"
             data-arena-id="${arena.id}"
+            data-arena-theme="${escapeHtml(theme.key)}"
+            style="${ladderVars}"
             ${unlocked ? '' : 'disabled'}
             aria-pressed="${isSelected ? 'true' : 'false'}"
         >
@@ -77,7 +82,7 @@ function renderArenaStepCard(arena, prog, isSelected) {
                     <span class="text-base leading-none shrink-0" aria-hidden="true">${escapeHtml(arena.icon)}</span>
                     <div class="min-w-0">
                         <div class="text-xs font-bold text-white truncate">Arena ${arena.id}: ${escapeHtml(arena.name)}</div>
-                        <div class="text-[10px] text-gray-400 font-mono truncate">${escapeHtml(arena.theme)} · ~${arena.recommendedPower} C</div>
+                        <div class="text-[10px] ladder-arena-subtitle font-mono truncate">${escapeHtml(arena.theme)} · ~${arena.recommendedPower} C</div>
                     </div>
                 </div>
                 <div class="shrink-0">${statusBadge}</div>
@@ -129,6 +134,8 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
 
     const prog = normalizeProgression(player);
     const selectedArena = getArenaById(prog.selectedArenaId) || ARENAS[0];
+    const selectedTheme = getArenaTheme(selectedArena.id);
+    const detailVars = `--ladder-bg: ${selectedTheme.ladder.bg}; --ladder-border: ${selectedTheme.ladder.selectedBorder}; --ladder-accent: ${selectedTheme.ladder.accent};`;
     const playerPower = getRobotPower(player.robot);
     const battleReady = isRobotBattleReady(player.robot);
     const deadEnd = checkDeadEndStatus(player, marketItems, ALL_PARTS);
@@ -185,10 +192,10 @@ export function renderArenaLadder(player, marketItems = [], handlers = {}) {
             <!-- Rechte Spalte: Gewählte Arena, Stärke-Vergleich, Boss-Vorschau & Kampfstart -->
             <div class="lg:col-span-7 space-y-3" id="ladder-arena-detail">
                 <!-- Stärke-Vergleich & Startknöpfe -->
-                <div class="card p-3.5 border-cyan-500/30">
+                <div class="card p-3.5 ladder-detail-card" data-arena-theme="${escapeHtml(selectedTheme.key)}" style="${detailVars}">
                     <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
                         <div>
-                            <div class="text-xs font-mono text-cyan-400 uppercase tracking-wider">Arena ${selectedArena.id} · ${escapeHtml(selectedArena.theme)}</div>
+                            <div class="text-xs font-mono ladder-detail-kicker uppercase tracking-wider">Arena ${selectedArena.id} · ${escapeHtml(selectedArena.theme)}</div>
                             <h3 class="text-base font-black text-white">${escapeHtml(selectedArena.icon)} ${escapeHtml(selectedArena.name)}</h3>
                         </div>
                         <span class="px-2 py-1 rounded-lg text-[11px] font-bold font-mono border ${powerInfo.toneClass}">

@@ -6,8 +6,10 @@
 import { createPartModel, hasPartModel } from '../models/factory.js';
 import { SLOT_ANCHORS } from '../models/conventions.js';
 import { ROBOT_SLOTS } from '../services/battleSim.js';
+import { getArenaTheme, NEUTRAL_ARENA_THEME } from '../data/arenaThemes.js';
 import { resolveArenaSides, getSlotShortLabel, resolveValidTargetSlot } from './arenaViewModel.js';
 import { screenCandidates } from './screenPick.js';
+import { buildArenaBackdrop } from './arenaScenery.js';
 
 const CAMERA_FOV = 34;
 const BOT_X_OFFSET = 1.65;
@@ -93,11 +95,15 @@ const FALLBACK_2D_SLOT_COORDS = {
  * 2D Fallback Renderer (used when WebGL is unavailable).
  * Renders both bots facing each other with all 5 slots, hit/attack/dash/dodge/destroyed/KO visuals.
  */
-function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMotionFn) {
+function create2DArenaRenderer(container, sim, ownSide, enemySide, isReducedMotionFn, stageConfig = NEUTRAL_ARENA_THEME) {
     container.dataset.renderMode = '2d';
+    container.dataset.arenaTheme = stageConfig?.key || 'neutral';
 
     const root = document.createElement('div');
     root.className = 'arena-2d-stage';
+    if (stageConfig?.cssVars?.['--arena-2d-bg'] && root.style) {
+        root.style.background = stageConfig.cssVars['--arena-2d-bg'];
+    }
     root.innerHTML = `
         <svg class="arena-2d-fx" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
             <line class="arena-2d-beam" x1="115" y1="90" x2="285" y2="90" />
@@ -348,28 +354,7 @@ const TOUCH_TOLERANCE_PX = 22;
 // Obergrenze für die Rechenzeit eines Tipps.
 const MAX_PICK_RAYCASTS = 60;
 
-const DEFAULT_STAGE_CONFIG = Object.freeze({
-    exposure: 1.18,
-    light: Object.freeze({
-        ambient: 0xdbeafe,
-        ambientIntensity: 0.85,
-        hemiSky: 0xe0f2fe,
-        hemiGround: 0x1e293b,
-        hemiIntensity: 1.45,
-        key: 0xffffff,
-        keyIntensity: 2.15,
-    }),
-    floor: Object.freeze({
-        deck: 0x0f172a,
-        deckMetalness: 0.65,
-        deckRoughness: 0.42,
-        rim: 0x0ea5e9,
-        rimOpacity: 0.55,
-        divider: 0x38bdf8,
-        dividerOpacity: 0.25,
-    }),
-    fog: null,
-});
+const DEFAULT_STAGE_CONFIG = NEUTRAL_ARENA_THEME;
 
 function buildArenaLighting(THREE, scene, lightCfg) {
     scene.add(new THREE.AmbientLight(lightCfg.ambient, lightCfg.ambientIntensity));
@@ -536,6 +521,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
 
     try {
         container.dataset.renderMode = 'webgl';
+        container.dataset.arenaTheme = stageConfig?.key || 'neutral';
         container.appendChild(canvas);
 
         renderer.setClearColor(0x000000, 0);
@@ -554,6 +540,9 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
 
     // --- Lighting ---
     buildArenaLighting(THREE, scene, stageConfig.light || DEFAULT_STAGE_CONFIG.light);
+
+    // --- Procedural 3D Backdrop & Scenery ---
+    const backdrop = buildArenaBackdrop(THREE, scene, trackGeo, trackMat, stageConfig.background || null);
 
     // --- Arena Floor & Pads ---
     const floorGroup = buildArenaFloor(THREE, scene, trackGeo, trackMat, stageConfig.floor || DEFAULT_STAGE_CONFIG.floor);
@@ -988,6 +977,7 @@ function create3DArenaRenderer(THREE, container, sim, ownSide, enemySide, isRedu
         updateCameraAndSize();
         const reduced = isReducedMotionFn();
         const nowSec = nowMs * 0.001;
+        backdrop?.update(dt, nowSec, reduced);
         applyBotFrame(bots[ownSide], dt, nowSec, reduced);
         applyBotFrame(bots[enemySide], dt, nowSec, reduced);
         updateTargetReticle(nowSec, reduced);
@@ -1318,7 +1308,7 @@ export function mountArenaScene(container, sim, options = {}) {
     const { ownSide, enemySide } = resolveArenaSides(options.ownSide);
     const loadThree = options.loadThree || defaultLoadThree;
     const force2D = Boolean(options.force2D);
-    const stageConfig = options.theme || DEFAULT_STAGE_CONFIG;
+    const stageConfig = options.theme || getArenaTheme(options.arenaId);
 
     let destroyed = false;
     let activeRenderer = null;
@@ -1455,7 +1445,7 @@ export function mountArenaScene(container, sim, options = {}) {
 
     function activateFallback2D() {
         if (destroyed || activeRenderer) return;
-        activeRenderer = create2DArenaRenderer(container, latestSim, ownSide, enemySide, isReducedMotion);
+        activeRenderer = create2DArenaRenderer(container, latestSim, ownSide, enemySide, isReducedMotion, stageConfig);
         flushPending();
     }
 
@@ -1564,6 +1554,7 @@ export function mountArenaScene(container, sim, options = {}) {
             }
             container.innerHTML = '';
             delete container.dataset.renderMode;
+            delete container.dataset.arenaTheme;
         },
     };
 }
