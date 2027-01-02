@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  chromium:
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,8 +22,34 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify shard is non-empty
+        run: |
+          list_output=$(npx playwright test --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }} --list)
+          count=$(printf '%s\n' "$list_output" | awk '/^Total: / { print $2 }')
+          echo "Shard ${{ matrix.shard }}/${{ strategy.job-total }}: ${count:-0} tests"
+          if [ -z "$count" ] || [ "$count" -le 0 ]; then
+            echo "Shard ${{ matrix.shard }}/${{ strategy.job-total }} has no tests" >&2
+            exit 1
+          fi
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project=chromium
+      - run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   firefox-3d:
     runs-on: ubuntu-latest
@@ -43,12 +69,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [chromium, firefox-3d]
+    needs: [unit, chromium, firefox-3d]
     if: always()
     steps:
       - name: Verify all test jobs succeeded
         run: |
-          if [ "${{ needs.chromium.result }}" != "success" ] || [ "${{ needs.firefox-3d.result }}" != "success" ]; then
-            echo "Required job failed: chromium=${{ needs.chromium.result }}, firefox-3d=${{ needs.firefox-3d.result }}"
+          if [ "${{ needs.unit.result }}" != "success" ] || [ "${{ needs.chromium.result }}" != "success" ] || [ "${{ needs.firefox-3d.result }}" != "success" ]; then
+            echo "Required job failed: unit=${{ needs.unit.result }}, chromium=${{ needs.chromium.result }}, firefox-3d=${{ needs.firefox-3d.result }}"
             exit 1
           fi
